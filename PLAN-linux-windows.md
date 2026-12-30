@@ -55,6 +55,33 @@
   - A link with an empty `href` is plain text.
   - Open risk: GPUI must draw selectable rich text with inline links at acceptable quality. This decides whether the native view works.
 
+### P3b: Conversation View Proof
+- status: `done` (proof only)
+- owner: `ipavlidakis`
+- depends_on: `P3b: Conversation HTML Parser`
+- goal: show that GPUI can draw the parsed tree with selectable rich text and inline links, without a webview.
+- scope:
+  - [Native view](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/conversation_native.rs) in `pull_request_feature_ui`, without OS gates. The render fixture shows it (`proof-open`). The shipping Conversation does not use it.
+- verification:
+  - Result: yes, with limits. On macOS 27, posted mouse and key events in the render fixture selected across blocks, selected a word, copied, and opened a link. A drag from a link did not open it. An accessibility press on a link opened it.
+  - Release build, draw of a scrolled frame without GPU presentation: 100 comments, median 0.7 ms; one comment of 4,096 short blocks, median 0.7 ms; one paragraph of about 65,000 characters, median 4 ms.
+  - A content update keeps the selection, the Tab position and open `details` of unchanged comments. Tests cover a refresh, an inserted comment and a shorter body during a selection.
+  - The workspace tests, formatting, Clippy, the architecture check and `cargo check` of the crate for Linux and Windows passed.
+  - Unproven: Linux and Windows windows, a person at the mouse or with VoiceOver, drag autoscroll in a real window, the Linux primary selection and input methods.
+- notes:
+  - Accepted limit, right-to-left: text draws and copies correctly. The pinned GPUI draws no highlight for part of a right-to-left run, and the ends of such a selection are approximate.
+  - Not possible with the pinned `TextRun`: a baseline shift and a smaller inline code font. The view shows `x^2` and `x_2` for superscript and subscript.
+  - macOS keeps the webview until a person has tested the native view with VoiceOver. Text runs for reading by character and word are possible with GPUI synthetic children and are not implemented.
+  - Not done: images, row actions, reading by character or word for assistive technology, and keyboard text selection.
+  - macOS assistive technology gets no table rows or column headers, and no list item role.
+  - Link and note alert colours are the brand accent, and other colours follow the design tokens, where the page uses its own.
+- images, an optional later feature that needs the owner's approval:
+  - The app loads no body images today, so the placeholder matches it.
+  - GitHub's `bodyHTML` holds signed image URLs, which by third-party reports work for a few minutes without a token. A later client fetches them over HTTPS from an allowlist of GitHub's image hosts, never sends an `Authorization` header, limits bytes and pixels, skips SVG and re-reads the body when a URL expires.
+- gates before this view ships:
+  - A person tests it with a screen reader: VoiceOver on macOS, and also one on Linux and on Windows.
+  - The shared link opener for Linux and Windows refuses a URL with user-info. The view checks only the scheme.
+
 ### P1a: Portable Feature UI and Design-System Ports
 - status: `done`
 - owner: `ipavlidakis`
@@ -70,10 +97,24 @@
   - `cargo check --all-targets` from macOS passes for `gh_design_system` and the Settings, Notifications, Updater and Pull Request UI crates on Linux and Windows. `check` does not link or run.
   - Render fixture, light, before (`a18479e`) and after: Settings (General, GitHub, Notifications, Diagnostics) and the reviewer picker differ by at most 96 bytes a capture.
   - With the picker search field focused, posted Up, Down, Return, Command-Return and Escape events work. Space does not toggle, before or after. The same keys also work with the reservation removed, so this check cannot detect a missed reservation.
-  - Not run: tests on Linux and Windows, the Windows capture script, VoiceOver.
+  - The runners of #368 passed the crate tests on Linux and Windows and ran the Windows capture script.
+  - Not run: VoiceOver.
 - follow-on for P1b:
   - On Linux and Windows `native_view` returns `None`. The field that GPUI draws must prove that the picker's Up, Down, Return, Command-Return and Escape arrive through GPUI key dispatch.
-  - The architecture check fails when a crate outside the platform folders is gated to macOS and is not in `MACOS_ONLY`.
+  - The architecture check fails when a crate outside the platform folders is gated to macOS.
+- P1b slice S1 (shell port), ready for review:
+  - `platform_composition_ui` compiles on Linux and Windows. It reaches the window system through `ShellHost`; `shell_macos` is the macOS host. The pull request window, notifications and the updater stay macOS-only, with stand-ins in `src/absent/`.
+  - Verification: `cargo check` and Clippy for both targets, workspace tests (255 passed, 1 ignored), workspace Clippy, the architecture check and the render-fixture build pass. Render fixture, light, before and after: the dashboard and Settings (General, GitHub, Notifications, Diagnostics) frames are byte-identical.
+  - Follow-on: without a native sidebar, Settings on Linux and Windows cannot change panes. The `render-fixture` feature builds on macOS only.
+  - Reviewed and approved. Follow-ons from the review:
+    - S7 or S9: a `ShellHost` method that edits the dashboard `WindowOptions`, and a flag for a system that keeps a hidden dashboard window (default true). When it is false, the composition removes the window on hide and opens a new one on show. Linux needs both.
+    - S8 gate: hide the Notifications pane, or make it say that notifications are not available on this system. The stand-in does nothing and says nothing.
+    - S7: the application passes its real version. The updater stand-in shows 0.1.0.
+    - Each file in `src/absent/` gets one line that says what the user gets instead.
+- P1b slice S4 (shared rules), ready for review:
+  - `gh_platform::WebUrl` is the only input of `Platform::open_url`: `http` or `https`, a host, no user information. macOS gets the text unchanged and keeps its own check. Linux and Windows get only RFC 3986 characters and a plain ASCII or IPv6 host, so that an address cannot add browser switches. An address with a non-ASCII host opens on macOS only; its punycode form opens everywhere. `mailto` is refused, as before.
+  - `keys::bind` is the one place for the keys of the app, with Command on macOS and Control elsewhere and the menu keys last. The fields that GPUI draws get their keys only outside macOS.
+  - The app chooses the Linux monospace face at start.
 - follow-on for the app work (P4):
   - The first `-linux` or `-windows` crate must also be built and tested on its own OS in the portable workflow. The architecture check leaves platform crates out of the portable list, so nothing enforces this.
 
@@ -96,11 +137,30 @@
   - The pinned GPUI cannot place a managed X11 window: it sends no position hint, so Openbox chooses the position. An override-redirect window can be placed, but gets no keyboard. Placement needs `x11rb` or a GPUI change.
   - GPUI cannot use the activation token that a tray host provides, so a real Wayland desktop can refuse to focus the window.
   - GPUI panics when a compositor has no seat, or sends key modifiers before a keymap.
-  - Windows: enable GPUI's `windows-manifest` feature for PerMonitorV2. The P0 proof does not, so it is not DPI aware. GPUI applies the bounds of a hidden window only when GPUI shows it, so size the window before `ShowWindow`. The proof finds the window by title; the feature should use `raw-window-handle`.
+  - Windows: `gpui_platform` turns on GPUI's `windows-manifest` feature for every Windows build, so the apps are PerMonitorV2 aware without a line of their own. GPUI applies the bounds of a hidden window only when GPUI shows it, so size the window before `ShowWindow`. The proof finds the window by title; the feature should use `raw-window-handle`.
+
+### P4b: First App for Linux and Windows
+- status: `in_progress`
+- owner: `ipavlidakis` (worker, slice S7)
+- depends_on: `P1b`, `P4a`, `P3a`
+- goal: the dashboard runs on Linux and Windows as a normal window, on the in-process backend host.
+- scope:
+  - [`gh_desktop_app`](Applications/desktop): the normal-window shell and the host pump that both apps share. Thin binaries in [`Applications/linux`](Applications/linux/GHOrchestrator) and [`Applications/windows`](Applications/windows/GHOrchestrator).
+  - The window opens at 440 by 620 and its content fills it (`ShellHost::fills_window`). It does not size itself to the content, because a system that tiles or maximizes keeps its own size.
+  - Closing the window quits. Without a tray, nothing dismisses the dashboard (`ShellHost::can_dismiss_dashboard`).
+  - The `loopback-fixture` feature selects a loopback GitHub and a fake `gh`. It does not compile in a release build, and it sends only the fixture token.
+- gaps:
+  - No icon and no version resource on Windows. They need `embed-resource` as a direct dependency, which the owner has to approve.
+  - On Windows the app check replaces the opener, so `ShellExecuteW` does not run there.
+  - Settings cannot change panes (S8). No tray (P3c).
+  - The tray slice must open a new dashboard window when the stored handle is dead.
+  - Before a release, a person signs in with a real `gh` in a production build on each system.
+  - No check shows the Windows start-failure message, because it waits for a person.
+  - No title bar on a Wayland desktop without server decorations, such as GNOME: no close button and no way to move the window. S7b draws one. It is a gate before any Linux release.
 
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
-- owner: `ipavlidakis` (worker, slice 1: session commands)
+- owner: `ipavlidakis` (worker, slice 1: session commands; slices 2a and 2b: dashboard read path)
 - depends_on: `P0`
 - goal: replace the Swift layer between the UI and the Rust GitHub logic (HTTP, JSON messages, sessions, `gh` credentials) with one in-process Rust host. Linux and Windows use it first. macOS moves to it after parity.
 - design:
@@ -112,21 +172,60 @@
   - On macOS arm64: 17 host tests, the bridge's 49 tests on 1.91.1, Clippy, formatting and the architecture check passed. The staticlib exports the same `gh_` symbols.
   - [Golden replies](Packages/Cores/Backend-host/tests/fixtures/README.md) from the signed loopback app equal the host's replies.
   - [Runner results at `227a8b1`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52650272304): `ubuntu-latest` and `windows-latest` passed the portable workflow, with the host tests.
+- slice 2a scope: the session epoch on every scoped request, then `configure`, `synchronize`, `refresh`, cancel and the session end on a rejected token.
+- slice 2a verification:
+  - On macOS arm64: 29 host tests, the workspace tests and Clippy on 1.100.0, formatting and the architecture check passed. No runner has built it.
+  - Dashboard golden replies from the signed loopback app equal the host's replies.
+  - Verified in the Swift host: it ends the session when a `gh` read fails during a reconnect. The Rust host does the same.
+- slice 2b scope: `dashboardChecks`, the `HostPlatform` conversion trait of the bridge facade and Foundation-equivalent date and URL conversions.
+- slice 2b verification:
+  - On macOS arm64, rebased on `d53c3b4`: 38 host tests, the workspace tests (253) and Clippy on 1.100.0, the bridge's 49 tests on 1.91.1, formatting and the architecture check passed. The host tests passed 120 serial and 240 parallel repeats. No runner has built it.
+  - Check detail golden replies from the signed loopback app equal the host's replies.
+- slice 2b gaps:
+  - A URL with a host name outside ASCII is refused, because the host has no punycode. Foundation accepts it. The check is returned without its link.
+  - `url_parts` reports no host for a URL with user info, an address, punycode or other characters than a plain name. Foundation reports one. The bridge then matches no external job.
+  - Dates match `ISO8601DateFormatter` for seconds, day and hour ranges. The host is stricter than Foundation for inputs such as a lowercase `z`, text after `Z`, offsets without a colon or past 23:59, years before 1583, and fields of one digit. GitHub sends none of these.
+  - The conversions are tested on a list of inputs, not on all inputs.
+  - No golden reply for a cancelled check read, two concurrent reads, `changedSession` or `missingHead`. Host tests cover the first two.
+- slice 2a gaps:
+  - `configure` with an enabled notification rule returns `unavailable`. NFC normalization is needed in three places:
+    - the workflow and job filters in `configure` (`RustBackendSchedulerCodec.swift`);
+    - the bridge's conversion of names from GitHub and of the viewer identity (`RustBackendSettingsCodec.swift`);
+    - the settings name key (same file).
+  - The smallest correct option is `icu_normalizer` as a direct dependency. `idna` already compiles it in. The owner must approve it.
+  - Plan for the settings slice, in place of the Foundation name comparisons:
+    - Repository order uses a small natural-order comparison in std, checked against a golden list from Foundation.
+    - Job-name equality uses lowercase plus NFC with `icu_normalizer`, after the owner approves it.
+    - Display names use the same key and then code-point order.
+    - No `icu_collator`.
+- slice 3 scope: the settings reads of the Rust UI (repositories, repository check, workflows, job names) on a repositories scope, and the name comparisons of the bridge facade.
+- slice 3 verification:
+  - The replies equal those of the signed Swift host. Repository order equals a list of 520 names that Foundation sorted.
+  - On macOS arm64: the workspace tests and Clippy on 1.100.0, formatting and the architecture check passed. No runner has built it.
+- slice 3 gaps:
+  - Without NFC, composed and decomposed names stay apart: the host lists both workflows where Swift lists one.
+  - The missing NFC also affects job-name equality, not only workflow names.
+  - A number of 20 or more digits in a repository name sorts by value here, but not in Foundation.
+  - Display names sort by lowercase and code point, so an accented letter sorts after `z`, unlike Foundation.
+  - Insights are not ported, because the Rust UI does not ask for them. So there is no day start or time zone, and no new dependency.
+  - `synchronize` on a repositories scope returns `unavailable`. Swift returns an invalidation feed. The Rust UI does not send it.
+- for the wiring slice:
+  - Gate before any link opens on Linux or Windows: `url()` accepts `javascript:`, `data:`, `file:` and scheme-less URLs, as Foundation does. One shared Rust rule (`http` or `https`, a host, no user info) must stand in front of every `open_url`.
+  - The UI must not apply a reply of the old account to a new scope. Such a reply can arrive just after the host counts the session change.
+  - A `status` with no session expires every open scope. The UI must open its scopes again after it.
+  - The UI also synchronizes a diagnostics scope. The host returns `unavailable`.
+  - No golden reply for the `unavailable` wire reply or for two `status` calls that race at launch. A host test covers the race.
+  - At the pending-request limit, the host returns no request, as the Swift ABI does. `capacityExceeded` is not a wire reply there.
 - follow-on notes:
-  - The bridge asks its host for date, URL and collation conversions. The facade fails each one (`ponytail:` in `host.rs`). Dashboard or Settings needs a Rust conversion trait first. Collation can need a new dependency, so ask the owner.
+  - The bridge asks its host for collation, day boundaries and name forms for Settings. The facade fails each one (`ponytail:` in `host.rs`). Collation can need a new dependency, so ask the owner.
   - TLS trusts the `webpki-roots` set, not the system store. A network with a private certificate authority needs `ureq`'s `platform-verifier`, a new dependency.
   - `ureq` 3.6 uses `aws-lc-rs` for `rustls`. On Windows it assembles with NASM, and silently uses prebuilt objects when NASM is missing. The runner has NASM 2.16.01, so the workflow reports which one it found.
   - `gh` install locations on Linux and Windows are not yet checked on a real desktop.
-  - A rejected token in a later read must make `status` read `gh` again. The first read command adds this.
   - The C entry points and the facade each hold the body bound, the attempt counter and `wake_ms`. Share them later.
   - A request that is blocked in `ureq` keeps its thread and token until the transport timeout (12 s), also after cancel and shutdown.
 - required later:
-  - Before the first scoped command: each submit carries the scope id and a session epoch, and the engine rejects a mismatch.
   - Before release (P5a) and macOS adoption: the system trust store and proxy support. The trust store needs a new dependency, so it is an owner decision.
   - Before release: a production build cannot use `Endpoint::Loopback` with `GitHubCli` credentials.
-- golden gaps:
-  - No golden reply for `cancelled`, `staleGeneration`, `capacityExceeded`, `unavailable`, `invalidMessage`, a `status` on a scope other than the root, a `status` with a stale authority, or two `status` calls that race at launch.
-  - Not verified against the Swift host: that it ends the session when a `gh` read fails during a reconnect.
 - Swift to rewrite for later slices (lines at `a18479e`, to split the assignments):
 
 | Slice | Swift codecs in `XPC/Service` | Lines | Also |
@@ -138,3 +237,89 @@
 | Actions | `Actions` (110), `ActionsLog` (102), `ActionsWrite` (217) | 429 | Log tickets and retries |
 
   Each slice also needs its part of `RustBackendRuntime.swift` (1350), `RustFrontendBackendScope.swift` (187) and the wire types in `XPC/Shared/BackendProtocol`.
+
+### P3a: Monospace Family and GPUI Text Field
+- status: `in_progress` (first part of P3a; menu, sidebar and icons are separate)
+- owner: `ipavlidakis`
+- depends_on: `P1a`
+- goal: code is monospace on Linux and Windows, and a text field that GPUI draws implements `TextFieldPort` there. macOS keeps its AppKit field and its fonts.
+- scope:
+  - `family::monospace` in the design system. A Linux shell calls `family::choose` at startup.
+  - `GpuiControls` and `bind_text_field_keys` in the design system.
+  - The window proof holds the field and takes real input on X11 and Windows.
+- gate: before an app uses the field, it needs correct grapheme and word boundaries. `text_field/boundaries.rs` steps by `char` and splits words at white space, so the caret can stand inside an emoji or a composed letter. A segmentation dependency needs the owner's approval. No app uses the field yet.
+- follow-on:
+  - Files changed uses the fixed SF Mono advance (`native_diff/columns.rs`). Measure the advance before that view ships on Linux or Windows.
+  - The app must call `family::choose` at start. Only the window proof calls it.
+  - A pending `set_value` shows only after the parent redraws.
+  - Production key bindings, a real input method and a screen reader run are open.
+  - The Octicons step adds the search icon of a search field on all systems.
+  - Primary-selection paste (middle click) on Linux.
+  - Caret blink. The caret is solid.
+- verification:
+  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (246 passed, 1 ignored) pass.
+  - `cargo check --all-targets` from macOS passes for the design system and the Pull Request UI on Linux and Windows.
+  - In a test window the reviewer picker's Up, Down, Return, Ctrl-Return and Escape arrive through GPUI key dispatch while the field has the focus. The test focuses the field itself, because a test window draws no next frame.
+  - An off-screen render on macOS showed the field, its focus ring, caret and selection, and equal widths for `i` and `W`.
+  - [Runner results at `3ec4a94`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52656119559): the window proof passed on X11, Wayland and Windows. X11 and Windows took the injected input and reported `1 threeone three`. The monospace faces were DejaVu Sans Mono and Consolas.
+  - Not run: a real input method, a screen reader, injected input on Wayland.
+
+### P3a S5: Octicons Icon Source
+- status: `done` (ready for review)
+- owner: `ipavlidakis`
+- goal: give Linux and Windows an `IconSource` for the SF Symbol names that the portable UI uses.
+- scope: [`octicons`](Packages/SharedUI/DesignSystemUI/src/octicons.rs) draws [Octicons 19.44.0](Packages/SharedUI/DesignSystemUI/octicons/README.md) with GPUI's SVG renderer, without a new dependency. The window proof shows every icon. macOS keeps SF Symbols.
+- verification:
+  - On macOS: a test fails when a symbol name in a portable UI or core crate has no icon. Each icon draws at 14, 18, 21 and 28 px in its tint. The window proof drew them in light and dark.
+  - Unproven: a Linux or Windows window.
+- follow-on notes:
+  - Draw `magnifyingglass` in the drawn text field (#370 is merged).
+  - The Linux and Windows applications call `set_icon_source(&Octicons)` when they exist.
+  - `ellipsis.circle`, `eye.fill` and both filter names have no exact Octicon. An active filter draws our `filter-badge`, the `filter` Octicon with a dot.
+
+### P3a: GPUI Menu
+- status: `in_progress` (second part of P3a; local branch on top of the text field)
+- owner: `ipavlidakis`
+- depends_on: `P3a: Monospace Family and GPUI Text Field`
+- goal: a menu that GPUI draws implements `MenuPort` for Linux and Windows. macOS keeps its AppKit menu.
+- decisions:
+  - `MenuPort::show_menu` and the viewer's `ShowMenu` take `&mut Window` and `&mut App`, because a drawn menu changes both.
+  - A window draws its menu with `menu_layer`. `focus::root` and the viewer window include it.
+  - `gh_presentation::menu::Menu` has no submenus and no icons, and no current caller sets a shortcut. The menu shows shortcut hints with Ctrl for the Command key.
+  - A menu cannot extend past its window. It moves inside and scrolls. In the small tray window a long menu (repository filter, Sort) covers much of the popover and scrolls, where the macOS menu extends past it.
+- scope:
+  - `GpuiMenus`, `bind_menu_keys` and `menu_layer` in the design system.
+  - The window proof opens a context menu and a control menu, and X11 and Windows drive both with real input.
+- gaps:
+  - GPUI has no disabled state for accessibility. A disabled item adds "unavailable" to its label.
+  - A checked item is a checked menu item. The model cannot tell that an unchecked item can be checked.
+  - While a menu is open, keys with Ctrl, Alt or the platform key do nothing, except Alt-F4.
+- gate (P3c): a Linux or Windows composition must bind the menu keys last and test the menu with the production bindings. A binding for the whole window that comes later takes the key: Escape then goes to the app and the menu stays open.
+- verification:
+  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (255 passed, 1 ignored) pass.
+  - `cargo check --all-targets` from macOS passes for the design system and the feature UI crates on Linux and Windows.
+  - Tests cover the keyboard, type-ahead, focus return, one completion for each dismissal, and a long menu at a corner.
+  - An off-screen render on macOS showed both menus inside the window.
+  - macOS render fixture, with the menu replaced by a 3 s event-tracking loop that redraws GPUI: six choose and dismiss rounds through `ShowMenu` and `MenuPort` without a borrow panic.
+  - Not run: the window proof and its injected input on Linux and Windows, a screen reader.
+- before the next macOS release:
+  - A person opens one real macOS menu, chooses an item and dismisses it once. The check above did not use real mouse or keyboard tracking.
+
+### P4a: Platform Services for Linux and Windows
+- status: `in_progress`
+- owner: `ipavlidakis` (worker, slice S6)
+- depends_on: `P1a`
+- goal: the `Platform` and `Storage` ports work on Linux and Windows. No app uses the adapters yet.
+- scope:
+  - [`gh_platform_linux`](Packages/Cores/Platform-linux): settings below `XDG_CONFIG_HOME` or `~/.config` with mode 0600, `xdg-open`, and an XDG autostart entry.
+  - [`gh_platform_windows`](Packages/Cores/Platform-windows): settings below `%APPDATA%`, `ShellExecuteW`, the current user's `Run` key and name collation.
+  - Portable workflow steps that build and test each crate on its own system.
+  - The tray and single instance are not part of this entry.
+- follow-on notes:
+  - Both adapters open `gh_platform::WebUrl::argument()` (slice S4). The rule is only there.
+  - `login_enabled` reads the real state. The `Platform` port has no read, so the app does not call it yet.
+  - Linux name order is case-insensitive and numeric-aware, by code point, not by locale. ICU is not approved.
+  - Linux `appearance().dark` is always false. No view reads it.
+  - A real desktop has not opened a URL or started the app at login.
+  - Autostart uses `current_exe()`. In an AppImage that is a temporary mount path, so packaging (P5) must use `$APPIMAGE` if we ship one.
+  - `compare_names` here and the repository order in `gh_backend_host` do the same job. Share one function when both are on `main`.

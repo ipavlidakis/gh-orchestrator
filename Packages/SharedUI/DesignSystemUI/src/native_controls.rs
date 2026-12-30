@@ -2,14 +2,16 @@ use gpui::{AnyElement, App, Bounds, FocusHandle, NativeView, Pixels, Rgba, Windo
 
 use gh_presentation::menu::Menu;
 
-/// Shows a menu below the anchor in window coordinates. Completion runs once
+/// Shows a menu below the anchor in window coordinates. An empty anchor is a
+/// point, for a context menu. Completion runs once
 /// with the selected ID, or `None` if dismissed or the window is unavailable.
 pub trait MenuPort {
     fn show_menu(
         &self,
         model: &Menu,
         anchor: Bounds<Pixels>,
-        window: &Window,
+        window: &mut Window,
+        cx: &mut App,
         completion: Box<dyn FnOnce(Option<String>)>,
     );
 }

@@ -2,12 +2,14 @@
 
 #![allow(dead_code)] // Each test target uses a part of this.
 
+pub mod golden;
+
 use gh_backend::{Backend, Message, ScopeId};
 use gh_backend_host::{Config, Endpoint, GitHubCli, HostBackend, SystemClock, UreqTransport};
 use gh_models::dashboard::Authority;
 use serde_json::{Value, json};
 use std::cell::RefCell;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -99,10 +101,68 @@ impl Drop for FakeGh {
 
 /// What the loopback server does with the next request.
 pub enum Answer {
+    /// Only for a request whose lowercased head contains the text. These go first.
+    At(&'static str, Box<Answer>),
+    /// Waits for the test before the inner answer.
+    Gated(Receiver<()>, Box<Answer>),
     Json(u16, Vec<u8>),
+    /// A status, extra header lines that each end with CRLF, and a body.
+    Headed(u16, String, Vec<u8>),
     Redirect(String),
     /// Waits for the test, then answers. Dropping the sender closes the connection.
     Hold(Receiver<Vec<u8>>),
+}
+
+/// A clock that a test can move forward.
+#[derive(Default)]
+pub struct Clocked {
+    system: SystemClock,
+    pub ahead_ms: std::sync::atomic::AtomicU64,
+}
+
+impl gh_backend_host::Clock for Clocked {
+    fn monotonic_ms(&self) -> u64 {
+        self.system.monotonic_ms() + self.ahead_ms.load(Ordering::SeqCst)
+    }
+
+    fn unix_ms(&self) -> u64 {
+        self.system.unix_ms() + self.ahead_ms.load(Ordering::SeqCst)
+    }
+}
+
+/// The reply as the Swift host words it.
+pub fn wire(outcome: Outcome) -> Value {
+    if !outcome.success {
+        return outcome.value;
+    }
+    match outcome.authority {
+        Some(authority) => json!({"authority": authority.to_string(), "reply": outcome.value}),
+        None => json!({"reply": outcome.value}),
+    }
+}
+
+/// The synthetic GraphQL reply of the loopback fixture, from the Swift dashboard corpus.
+pub fn corpus(name: &str) -> Vec<u8> {
+    let responses: Value = serde_json::from_str(include_str!(
+        "../../../../GitHubCore/Tests/GitHubCoreTests/Fixtures/DashboardParity/responses.json"
+    ))
+    .unwrap();
+    responses[name].to_string().into_bytes()
+}
+
+/// The quota headers that the fixture sends with a page.
+pub fn quota(remaining: u32, reset_in: u64) -> String {
+    let now = std::time::SystemTime::UNIX_EPOCH
+        .elapsed()
+        .unwrap()
+        .as_secs();
+    format!(
+        "x-ratelimit-resource: graphql\r\nx-ratelimit-limit: 5000\r\n\
+         x-ratelimit-used: {}\r\nx-ratelimit-remaining: {remaining}\r\n\
+         x-ratelimit-reset: {}\r\n",
+        5000 - remaining,
+        now + reset_in
+    )
 }
 
 pub fn account(login: &str) -> Vec<u8> {
@@ -144,6 +204,17 @@ impl Server {
         self.answers.lock().unwrap().push(answer);
     }
 
+    /// A queued answer that nothing asked for would let a golden case pass by accident.
+    pub fn assert_all_used(&self) {
+        let answers = self.answers.lock().unwrap();
+        let at = |answer: &Answer| match answer {
+            Answer::At(text, _) => *text,
+            _ => "next",
+        };
+        let unused: Vec<_> = answers.iter().map(at).collect();
+        assert!(unused.is_empty(), "unused answers: {unused:?}");
+    }
+
     pub fn hold(&self) -> Sender<Vec<u8>> {
         let (release, held) = mpsc::channel();
         self.answer(Answer::Hold(held));
@@ -173,21 +244,45 @@ fn serve(
         }
         head.push_str(&line.to_ascii_lowercase());
     }
+    // A close with unread data resets the connection, and the client loses the answer.
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:"))
+        .map_or(0, |length| length.trim().parse().unwrap());
+    if reader.read_exact(&mut vec![0; length]).is_err() {
+        return;
+    }
     let answer = {
         let mut answers = answers.lock().unwrap();
-        (!answers.is_empty()).then(|| answers.remove(0))
+        let routed = |answer: &Answer| matches!(answer, Answer::At(..));
+        let at = answers
+            .iter()
+            .position(|answer| matches!(answer, Answer::At(text, _) if head.contains(text)))
+            .or_else(|| answers.iter().position(|answer| !routed(answer)));
+        at.map(|at| answers.remove(at))
     };
     count.fetch_add(1, Ordering::SeqCst);
     let _ = heads.send(head);
-    let (status, extra, body) =
-        match answer.unwrap_or_else(|| Answer::Json(200, account("fixture"))) {
-            Answer::Json(status, body) => (status, String::new(), body),
-            Answer::Redirect(location) => (302, format!("location: {location}\r\n"), Vec::new()),
-            Answer::Hold(held) => match held.recv() {
-                Ok(body) => (200, String::new(), body),
-                Err(_) => return,
-            },
-        };
+    let mut answer = answer.unwrap_or_else(|| Answer::Json(200, account("fixture")));
+    if let Answer::Gated(released, next) = answer {
+        if released.recv().is_err() {
+            return;
+        }
+        answer = *next;
+    }
+    if let Answer::At(_, next) = answer {
+        answer = *next;
+    }
+    let (status, extra, body) = match answer {
+        Answer::At(..) | Answer::Gated(..) => return,
+        Answer::Json(status, body) => (status, String::new(), body),
+        Answer::Headed(status, headers, body) => (status, headers, body),
+        Answer::Redirect(location) => (302, format!("location: {location}\r\n"), Vec::new()),
+        Answer::Hold(held) => match held.recv() {
+            Ok(body) => (200, String::new(), body),
+            Err(_) => return,
+        },
+    };
     let head = format!(
         "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n{extra}\r\n",
         body.len()
@@ -257,13 +352,22 @@ impl Caller {
         authority: Option<uuid::Uuid>,
         name: &str,
     ) -> (gh_backend::Ticket, Slot) {
+        self.send(scope, authority, json!({ name: {} }))
+    }
+
+    pub fn send(
+        &mut self,
+        scope: ScopeId,
+        authority: Option<uuid::Uuid>,
+        command: Value,
+    ) -> (gh_backend::Ticket, Slot) {
         let slot = Slot::default();
         let filled = slot.clone();
         let authority = authority.map(|authority| Authority(authority.into_bytes()));
         let ticket = self.host.submit(
             scope,
             authority,
-            json!({ name: {} }),
+            command,
             Box::new(move |_, message, wire| {
                 let outcome = match message {
                     Message::Success(success) => Outcome {
@@ -284,6 +388,15 @@ impl Caller {
             }),
         );
         (ticket.expect("an accepted request"), slot)
+    }
+
+    /// Waits until the host has a finished request, and does not deliver it.
+    pub fn woken(&self) {
+        self.wake.recv_timeout(WAIT).expect("a finished request");
+    }
+
+    pub fn try_woken(&self) -> bool {
+        self.wake.try_recv().is_ok()
     }
 
     /// Runs deliveries until `slot` is filled.

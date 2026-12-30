@@ -2,7 +2,14 @@
 
 //! Platform services and values shared by frontend composition and views.
 
+mod program;
+mod web_url;
+
+pub use program::path_locations;
+
 use std::{cmp::Ordering, io, path::Path};
+
+pub use web_url::WebUrl;
 
 #[derive(Clone, Copy)]
 pub struct Appearance {
@@ -12,7 +19,7 @@ pub struct Appearance {
 
 /// Desktop services used on the UI thread.
 pub trait Platform {
-    fn open_url(&self, url: &str);
+    fn open_url(&self, url: &WebUrl);
     fn appearance(&self) -> Appearance;
     fn set_dock_visible(&self, visible: bool);
     fn set_login_enabled(&self, enabled: bool);

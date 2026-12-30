@@ -22,7 +22,7 @@ pub type MountTextField = fn(
 ) -> Option<Box<dyn TextFieldHandle>>;
 
 pub type ShowMenu =
-    fn(&Menu, Bounds<Pixels>, &Window, Box<dyn FnOnce(Option<String>, &mut App)>, &App);
+    fn(&Menu, Bounds<Pixels>, &mut Window, Box<dyn FnOnce(Option<String>, &mut App)>, &mut App);
 
 pub struct Commands {
     pub handle: fn(u64, &App) -> Option<WindowHandle<Viewer>>,

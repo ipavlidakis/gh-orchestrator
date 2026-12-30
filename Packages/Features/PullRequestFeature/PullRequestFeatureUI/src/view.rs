@@ -3,6 +3,7 @@ mod checks;
 mod chrome;
 mod comments;
 mod conversation;
+pub mod conversation_native;
 mod documents;
 mod files;
 mod menus;
@@ -246,7 +247,8 @@ impl gpui::Render for Viewer {
             .gap_0()
             .text_color(p.foreground)
             .child(self.toolbar(p, window.viewport_size().width < px(1000.)))
-            .child(self.status(p));
+            .child(self.status(p))
+            .child(gh_design_system::menu_layer());
         match self.state.section {
             Section::Conversation => {
                 self.request_avatars();

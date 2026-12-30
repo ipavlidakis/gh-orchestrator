@@ -15,7 +15,8 @@ use std::rc::Rc;
 const PATH: &str = "Sources/Branches.swift";
 const NEXT: &str = "Tests/BranchCache/Fixtures/BranchCacheTests.swift";
 
-fn install(cx: &mut TestAppContext) {
+/// Commands and a host that do nothing.
+pub(crate) fn test_commands() -> Commands {
     let native_host = NativeHost {
         supports_toolbar_glass: |_| false,
         layout_toolbar_glass: |_, _, _, _| {},
@@ -38,7 +39,7 @@ fn install(cx: &mut TestAppContext) {
         drop_card: |_, _| {},
         load_avatar: |_, _| {},
     };
-    let commands = Commands {
+    Commands {
         handle: |_, _| None,
         drive: Rc::new(|_, _| {}),
         open_browser: Rc::new(|_, _| {}),
@@ -56,8 +57,11 @@ fn install(cx: &mut TestAppContext) {
         submit_picker: Rc::new(|_, _| {}),
         failure: |_| String::new(),
         native_host,
-    };
-    cx.update(|cx| cx.set_global(commands));
+    }
+}
+
+fn install(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(test_commands()));
 }
 
 /// An added file with lines of one text.

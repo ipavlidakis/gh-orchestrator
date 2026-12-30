@@ -62,6 +62,11 @@ pub trait Host: Clone + 'static {
     fn resize(&self, height: f32, window: &mut Window, cx: &mut App);
     fn dismiss(&self, cx: &mut App);
     fn menu_port() -> &'static dyn MenuPort;
+    /// A normal window: the dashboard takes the size of the window, and does
+    /// not ask for the size of its content.
+    fn fills_window() -> bool {
+        false
+    }
 }
 
 /// The width of the menu bar panel.
@@ -105,7 +110,7 @@ impl<H: Host> Dashboard<H> {
         focus_first(&self.focus, window, cx);
     }
 
-    fn listing(&mut self, data: &Data<'_>, p: Palette, cx: &Context<Self>) -> Div {
+    fn listing(&mut self, data: &Data<'_>, p: Palette, width: f32, cx: &Context<Self>) -> Div {
         let sections = data
             .dashboard
             .visible_sections_with(data.settings, H::compare_names);
@@ -121,6 +126,7 @@ impl<H: Host> Dashboard<H> {
         let unwatched =
             data.settings.category == Category::AllOpen && data.settings.repositories.is_empty();
         column()
+            .when(H::fills_window(), |body| body.flex_1())
             .min_h_0()
             .px(px(12.))
             .py(px(12.))
@@ -180,7 +186,7 @@ impl<H: Host> Dashboard<H> {
                     host.act(Action::OpenSettings, cx)
                 })))
             })
-            .when_some(self.repository_list(sections, data, p, cx), |body, list| {
+            .when_some(self.repository_list(sections, data, p, width, cx), |body, list| {
                 body.child(list)
             })
     }
@@ -190,6 +196,7 @@ impl<H: Host> Dashboard<H> {
         sections: Vec<gh_models::dashboard::RepositorySection<'_>>,
         data: &Data<'_>,
         p: Palette,
+        width: f32,
         cx: &Context<Self>,
     ) -> Option<gpui::List> {
         enum Item {
@@ -309,14 +316,24 @@ impl<H: Host> Dashboard<H> {
                         row.address.number
                     ))
                     // The list measures its height without a width, so wrapped lines need one.
-                    .w(px(WIDTH - 24.))
+                    .w(px(width - 24.))
                     .child(pull_request(host.clone(), row, *first, *last, p))
                     .into_any_element(),
             })
-            .with_sizing_behavior(ListSizingBehavior::Infer)
+            .with_sizing_behavior(if H::fills_window() {
+                ListSizingBehavior::Auto
+            } else {
+                ListSizingBehavior::Infer
+            })
             .w_full()
             .min_h_0()
-            .max_h(px(max_height)),
+            .map(|list| {
+                if H::fills_window() {
+                    list.flex_1()
+                } else {
+                    list.max_h(px(max_height))
+                }
+            }),
         )
     }
 

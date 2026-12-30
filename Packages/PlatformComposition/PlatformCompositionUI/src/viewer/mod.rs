@@ -97,10 +97,10 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         }),
         appearance: platform::appearance,
         compare_names: platform::compare_names,
-        show_menu: |model, anchor, window, completion, _cx| {
+        show_menu: |model, anchor, window, completion, cx| {
             #[cfg(feature = "render-fixture")]
             if std::env::var_os("GHO_FRONTEND_VIEWER_MENU_FIXTURE").is_some() {
-                fixture::show_menu(model, anchor, window, completion, _cx);
+                fixture::show_menu(model, anchor, window, completion, cx);
                 return;
             }
             use gh_design_system::MenuPort;
@@ -108,6 +108,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 model,
                 anchor,
                 window,
+                cx,
                 Box::new(move |choice| platform::update(|cx| completion(choice, cx))),
             );
         },

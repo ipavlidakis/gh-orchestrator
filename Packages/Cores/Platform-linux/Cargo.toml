@@ -1,0 +1,9 @@
+[package]
+name = "gh_platform_linux"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Also built for tests on other Unix systems, where the unit tests can run.
+[target.'cfg(unix)'.dependencies]
+gh_platform = { path = "../Platform" }

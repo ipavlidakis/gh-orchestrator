@@ -62,23 +62,23 @@ impl Host for DashboardHost {
     }
 
     fn has_glass() -> bool {
-        gh_platform_macos::dashboard_has_glass()
+        platform::shell().has_glass()
     }
 
     fn glass_layout(bounds: Option<gpui::Bounds<gpui::Pixels>>, filtered: bool, warning: bool) {
-        gh_platform_macos::dashboard_glass(bounds.map(native_frame), filtered, warning);
+        platform::shell().dashboard_glass(bounds, filtered, warning);
     }
 
     fn glass_outline(index: u8, color: gpui::Rgba) {
-        gh_platform_macos::dashboard_glass_outline(index, color.into());
+        platform::shell().dashboard_glass_outline(index, color);
     }
 
     fn category_glass(bounds: Option<gpui::Bounds<gpui::Pixels>>, selection: &str) {
-        gh_platform_macos::dashboard_category_glass(bounds.map(native_frame), selection);
+        platform::shell().category_glass(bounds, selection);
     }
 
     fn category_glass_outline(color: gpui::Rgba) {
-        gh_platform_macos::dashboard_category_glass_outline(color.into());
+        platform::shell().category_glass_outline(color);
     }
 
     fn palette(window: &Window) -> Palette {
@@ -101,24 +101,19 @@ impl Host for DashboardHost {
         updater::has_update(cx)
     }
 
+    fn fills_window() -> bool {
+        platform::shell().fills_window()
+    }
+
     fn resize(&self, height: f32, window: &mut Window, cx: &mut App) {
         crate::resize_dashboard(&self.0, height, window, cx);
     }
 
     fn menu_port() -> &'static dyn gh_design_system::MenuPort {
-        &gh_design_system_macos::NativeControls
+        platform::shell().menu_port()
     }
 
     fn dismiss(&self, cx: &mut App) {
         crate::dismiss_dashboard(&self.0, true, cx);
     }
-}
-
-fn native_frame(bounds: gpui::Bounds<gpui::Pixels>) -> [f64; 4] {
-    [
-        f64::from(f32::from(bounds.origin.x)),
-        f64::from(f32::from(bounds.origin.y)),
-        f64::from(f32::from(bounds.size.width)),
-        f64::from(f32::from(bounds.size.height)),
-    ]
 }

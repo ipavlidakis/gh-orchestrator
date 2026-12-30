@@ -3,9 +3,10 @@ use super::{
     Body, NativeDiff,
     columns::{ADVANCE, Columns},
     line::Display,
-    paint::{FONT, shape},
+    paint::shape,
     pointer::Hit,
 };
+use gh_design_system::family;
 use gh_design_system::{Copy, SelectAll};
 use gpui::{ClipboardItem, Context, SharedString, Window, font, px};
 use pull_request_feature_core::native_diff::{FileDiff, Layout, RowKind};
@@ -60,7 +61,7 @@ impl Text {
 }
 
 /// The word, the space, or the sign at a byte.
-fn word(text: &str, at: usize) -> Range<usize> {
+pub(in crate::view) fn word(text: &str, at: usize) -> Range<usize> {
     let kind = |character: char| match character {
         _ if character.is_alphanumeric() || character == '_' => 0,
         _ if character.is_whitespace() => 1,
@@ -96,7 +97,12 @@ impl NativeDiff {
         let display = Display::new(diff.line(diff.rows[row]), visible(&columns, left));
         let x = hit.x - columns.gutter - ADVANCE + left - display.column as f32 * ADVANCE;
         let runs = [(display.text.len(), self.theme.text)];
-        let line = shape(display.text.clone(), &runs, &font(FONT), window);
+        let line = shape(
+            display.text.clone(),
+            &runs,
+            &font(family::monospace()),
+            window,
+        );
         let at = line.closest_index_for_x(px(x.max(0.)));
         (hit.line, display.source(at))
     }

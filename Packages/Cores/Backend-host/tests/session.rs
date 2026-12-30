@@ -2,7 +2,7 @@
 
 mod support;
 
-use gh_backend::{Backend, Scope};
+use gh_backend::{Backend, Scope, ScopeId};
 use gh_backend_host::{
     CliFailure, Clock, Config, Credentials, Endpoint, GitHubCli, Request, Response, SystemClock,
     Token, Transport, TransportError,
@@ -374,4 +374,47 @@ fn a_dead_engine_ends_every_request() {
         backend("unavailable"),
         "also a later request"
     );
+}
+
+#[test]
+fn a_scope_of_the_old_session_never_runs_on_the_new_one() {
+    let (server, gh) = (Server::new(), FakeGh::new());
+    let mut caller = Caller::new(&server, &gh);
+    assert!(caller.request("status").success);
+    let scope = caller.host.open(Scope::Diagnostics).unwrap();
+    while caller.try_woken() {}
+
+    let (_, connected) = caller.submit("connectGitHubCLI");
+    // The engine now has the new session. This thread has not seen the change.
+    caller.woken();
+    let (_, late) = caller.submit_on(scope, None, "status");
+    assert_eq!(caller.wait(&late).value, backend("staleGeneration"));
+    assert!(caller.wait(&connected).success);
+    assert!(
+        caller
+            .host
+            .submit(scope, None, json!({"status": {}}), Box::new(|_, _, _| {}))
+            .is_none()
+    );
+}
+
+#[test]
+fn pending_requests_are_limited_and_session_changes_keep_two_places() {
+    let (server, gh) = (Server::new(), FakeGh::new());
+    let mut caller = Caller::new(&server, &gh);
+    let mut submit = |command: &str| {
+        let host = &mut caller.host;
+        host.submit(
+            ScopeId::ROOT,
+            None,
+            json!({ command: {} }),
+            Box::new(|_, _, _| {}),
+        )
+    };
+    for _ in 0..64 {
+        assert!(submit("unknown").is_some());
+    }
+    assert!(submit("unknown").is_none());
+    assert!(submit("connectGitHubCLI").is_some() && submit("connectGitHubCLI").is_some());
+    assert!(submit("connectGitHubCLI").is_none());
 }

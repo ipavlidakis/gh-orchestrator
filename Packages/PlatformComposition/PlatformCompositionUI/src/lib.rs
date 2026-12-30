@@ -1,4 +1,3 @@
-#![cfg(target_os = "macos")]
 #![forbid(unsafe_code)]
 
 mod backend;
@@ -9,18 +8,39 @@ mod dashboard;
 mod failure;
 #[cfg(feature = "render-fixture")]
 mod fixture;
-mod notifications;
+mod keys;
 mod platform;
 mod settings;
+mod shell;
 mod storage;
-mod updater;
-mod viewer;
-use gh_backend::dashboard as wire;
 
-use gh_design_system::{BackTab, Press, Tab, WindowChrome};
+#[cfg(target_os = "macos")]
+mod notifications;
+#[cfg(target_os = "macos")]
+mod shell_macos;
+#[cfg(target_os = "macos")]
+mod updater;
+#[cfg(target_os = "macos")]
+mod viewer;
+
+// Stand-ins for what only macOS has for now.
+#[cfg(not(target_os = "macos"))]
+#[path = "absent/notifications.rs"]
+mod notifications;
+#[cfg(not(target_os = "macos"))]
+#[path = "absent/updater.rs"]
+mod updater;
+#[cfg(not(target_os = "macos"))]
+#[path = "absent/viewer.rs"]
+mod viewer;
+
+use gh_backend::dashboard as wire;
+pub use shell::{SettingsSidebar, ShellHost, WindowEvent};
+
+use gh_design_system::{WindowChrome, family};
 use gpui::{
-    App, AppContext, Bounds, KeyBinding, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, px, size,
+    App, AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions, px, size,
 };
 use platform_composition_core::frontend::{Effect, Event, Frontend};
 use std::sync::Arc;
@@ -29,11 +49,7 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc};
 const DASHBOARD_WIDTH: f32 = dashboard_feature_ui::WIDTH;
 const DASHBOARD_LIMIT: f32 = 620.;
 
-use dashboard_feature_ui::Dismiss;
-use pull_request_feature_ui::{
-    PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
-    RefreshPullRequest,
-};
+use pull_request_feature_ui::RefreshPullRequest;
 
 struct CompositionState {
     frontend: Frontend,
@@ -74,8 +90,21 @@ pub fn end_on_panic() {
     }));
 }
 
-pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) {
-    gh_design_system::set_icon_source(&platform::Symbols);
+/// Starts the app with the shell of macOS.
+#[cfg(target_os = "macos")]
+pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, synthetic: bool) {
+    start_with(cx, adapters, &shell_macos::MacShell, path, synthetic);
+}
+
+pub fn start_with(
+    cx: &mut App,
+    adapters: Adapters,
+    shell: &'static dyn ShellHost,
+    path: PathBuf,
+    _synthetic: bool,
+) {
+    platform::install_shell(shell);
+    gh_design_system::set_icon_source(shell.icons());
     let (document, settings_read_error) = storage::load(adapters.storage.as_ref(), &path);
     let composition = &Rc::new_cyclic(|weak| {
         RefCell::new(CompositionState {
@@ -97,22 +126,13 @@ pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) 
             synthetic: _synthetic,
         })
     });
-    cx.bind_keys([
-        KeyBinding::new("tab", Tab, None),
-        KeyBinding::new("shift-tab", BackTab, None),
-        KeyBinding::new("enter", Press, None),
-        KeyBinding::new("space", Press, None),
-        KeyBinding::new("escape", Dismiss, None),
-        KeyBinding::new("escape", PickerCancel, Some(PICKER)),
-        KeyBinding::new("cmd-enter", PickerApply, Some(PICKER)),
-        KeyBinding::new("up", PickerUp, Some(PICKER_RESULTS)),
-        KeyBinding::new("down", PickerDown, Some(PICKER_RESULTS)),
-        KeyBinding::new("enter", PickerToggle, Some(PICKER_RESULTS)),
-        KeyBinding::new("cmd-r", RefreshPullRequest, None),
-    ]);
+    keys::bind(!cfg!(target_os = "macos"), cx);
+    family::choose(cx);
     platform::install_services(adapters.platform);
-    gh_design_system_macos::install_menus(
-        [gpui::Menu::new("View").items([gpui::MenuItem::action("Refresh", RefreshPullRequest)])],
+    shell.install_menus(
+        vec![
+            gpui::Menu::new("View").items([gpui::MenuItem::action("Refresh", RefreshPullRequest)]),
+        ],
         cx,
     );
     #[cfg(feature = "render-fixture")]
@@ -184,10 +204,12 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
     options.is_resizable = false;
     options.is_minimizable = false;
     options.window_background = WindowBackgroundAppearance::Blurred;
+    platform::shell().window_options(&mut options, true);
+    let shown = options.show;
     let window_composition = composition.clone();
     let open = cx.open_window(options, move |window, cx| {
         platform::observe_appearance(window);
-        platform::watch(window, true);
+        platform::watch(window, true, cx);
         cx.new(|cx| {
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
@@ -197,7 +219,12 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
     let composition = composition.clone();
     cx.spawn(async move |cx| {
         if let Ok(handle) = open.await {
-            cx.update(|_| composition.borrow_mut().dashboard = Some(handle));
+            cx.update(|cx| {
+                composition.borrow_mut().dashboard = Some(handle);
+                if shown {
+                    dispatch(&composition, Event::DashboardVisibility(true), cx);
+                }
+            });
         }
     })
     .detach();
@@ -208,12 +235,15 @@ fn toggle_dashboard(composition: &crate::Composition, cx: &mut App) {
         let state = composition.borrow();
         (state.dashboard_height, state.dashboard)
     };
+    if handle.is_none() && !platform::shell().keeps_hidden_dashboard() {
+        open_dashboard(composition, cx);
+        return;
+    }
     if let Some(window) = handle {
         let visible = window
             .update(cx, |view, window, cx| {
                 if platform::visible(window) {
-                    platform::dashboard(window, false, height, true);
-                    view.close_menu(cx);
+                    hide_dashboard(composition, view, height, true, window, cx);
                     false
                 } else {
                     view.reset_focus(window, cx);
@@ -225,17 +255,40 @@ fn toggle_dashboard(composition: &crate::Composition, cx: &mut App) {
     }
 }
 
+/// Puts a shown dashboard away, as far as the system can.
+fn hide_dashboard(
+    composition: &crate::Composition,
+    view: &mut dashboard::Dashboard,
+    height: f32,
+    restore_focus: bool,
+    window: &mut gpui::Window,
+    cx: &mut gpui::Context<dashboard::Dashboard>,
+) {
+    platform::dashboard(window, false, height, restore_focus);
+    view.close_menu(cx);
+    if !platform::shell().keeps_hidden_dashboard() {
+        composition.borrow_mut().dashboard = None;
+        window.remove_window();
+    }
+}
+
 fn dismiss_dashboard(composition: &crate::Composition, restore_focus: bool, cx: &mut App) {
+    if !platform::shell().can_dismiss_dashboard() {
+        return;
+    }
+    close_dashboard(composition, restore_focus, cx);
+    dispatch(composition, Event::DashboardVisibility(false), cx);
+}
+
+fn close_dashboard(composition: &crate::Composition, restore_focus: bool, cx: &mut App) {
     let handle = composition.borrow().dashboard;
     if let Some(handle) = handle {
         handle
             .update(cx, |view, window, cx| {
-                platform::dashboard(window, false, 0., restore_focus);
-                view.close_menu(cx);
+                hide_dashboard(composition, view, 0., restore_focus, window, cx);
             })
             .ok();
     }
-    dispatch(composition, Event::DashboardVisibility(false), cx);
 }
 
 fn resize_dashboard(
@@ -266,12 +319,13 @@ fn show_settings(composition: &crate::Composition, cx: &mut App) {
         focus_settings(composition, handle, cx);
         return;
     }
-    let options = window_options(Some("GHOrchestrator Settings"), 820., 620., cx);
+    let mut options = window_options(Some("GHOrchestrator Settings"), 820., 620., cx);
+    platform::shell().window_options(&mut options, false);
     composition.borrow_mut().opening_settings = true;
     let window_composition = composition.clone();
     let open = cx.open_window(options, move |window, cx| {
         platform::observe_appearance(window);
-        platform::watch(window, false);
+        platform::watch(window, false, cx);
         cx.new(|cx| settings::Settings::new(window, cx, window_composition))
     });
     let composition = composition.clone();
@@ -373,14 +427,8 @@ fn dispatch(composition: &crate::Composition, event: Event, cx: &mut App) {
                 viewer::route(composition, &original_url, cx)
             }
             Effect::DismissDashboard => {
-                let handle = composition.borrow().dashboard;
-                if let Some(handle) = handle {
-                    handle
-                        .update(cx, |view, window, cx| {
-                            platform::dashboard(window, false, 0., false);
-                            view.close_menu(cx);
-                        })
-                        .ok();
+                if platform::shell().can_dismiss_dashboard() {
+                    close_dashboard(composition, false, cx);
                 }
             }
             Effect::ShowSettings => show_settings(composition, cx),

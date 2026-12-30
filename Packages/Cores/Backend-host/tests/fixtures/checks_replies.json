@@ -1,0 +1,10 @@
+{
+"external": {"authority": "A5C8D3CF-1075-46C4-873C-E05A70E678BD", "reply": {"read": {"_0": {"dashboard": {"_0": {"checks": {"_0": {"externalChecks": [{"detailsURL": "https://ci.example.test/build/2", "name": "External CI", "status": "failure", "summary": "Fixture external status"}], "isComplete": false, "workflowRuns": []}}}}}}}},
+"enriched": {"authority": "A5C8D3CF-1075-46C4-873C-E05A70E678BD", "reply": {"read": {"_0": {"dashboard": {"_0": {"checks": {"_0": {"externalChecks": [{"detailsURL": "https://ci.example.test/build/2", "name": "External CI", "status": "failure", "summary": "Fixture external status"}], "isComplete": false, "workflowRuns": [{"conclusion": "success", "detailsURL": "https://github.com/elsewhere/library/actions/runs/99", "id": 99, "jobs": [{"conclusion": "success", "createdAt": 813283200, "detailsURL": "https://github.com/elsewhere/library/actions/runs/99/job/50", "id": 50, "name": "Build", "status": "completed", "steps": [{"conclusion": "success", "detailsURL": "https://github.com/elsewhere/library/actions/runs/99/job/50#step:2:1", "name": "Compile", "number": 2, "status": "completed"}]}], "name": "CI", "status": "completed"}]}}}}}}}},
+"deniedJobs": {"backend": {"_0": {"dashboard": {"_0": {"workflowJobs": {"runID": 99, "status": 403}}}}}},
+"changedHead": {"backend": {"_0": {"dashboard": {"_0": {"detail": {"_0": "changedHead"}}}}}},
+"unmatched": {"backend": {"_0": {"dashboard": {"_0": {"requestStatus": {"_0": 400}}}}}},
+"unknownHandle": {"backend": {"_0": {"expiredReference": {}}}},
+"onRoot": {"backend": {"_0": {"invalidMessage": {}}}},
+"withoutAuthority": {"backend": {"_0": {"invalidMessage": {}}}}
+}

@@ -5,6 +5,9 @@ pub mod commands;
 pub mod host;
 mod view;
 
+#[cfg(feature = "render-fixture")]
+pub use view::conversation_native::samples as conversation_samples;
+pub use view::conversation_native::{ConversationView, OpenLink, Source};
 pub use view::native_diff::{NativeDiff, is_styling};
 pub use view::{
     PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
