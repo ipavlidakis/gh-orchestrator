@@ -1,22 +1,30 @@
-//! Asks before a comment is deleted. The question is drawn here, because the prompt
-//! of GPUI on Linux takes no keys.
+//! Asks before a comment is deleted, and before a change that ends work on the pull
+//! request where the app draws the question, because the prompt of GPUI on Linux takes no
+//! keys.
 
-use super::composer::{SHEET, SheetCancel, dialog, step};
+use super::question::Card;
 use super::*;
-use crate::commands::delete_comment;
-use gh_design_system::{ButtonStyle, button, column, typography};
+use crate::commands::{change_lifecycle, delete_comment};
+use crate::review::LifecycleChange;
+use gh_design_system::{ButtonStyle, button};
+
+#[derive(Clone)]
+pub(super) enum Asked {
+    Delete(String),
+    Lifecycle(LifecycleChange),
+}
 
 pub(super) struct DeleteQuestion {
-    comment: String,
+    asked: Asked,
     /// None until the question has drawn once.
     focus: Option<FocusHandle>,
     previous: Option<FocusHandle>,
 }
 
 impl Viewer {
-    pub(super) fn ask_to_delete(&mut self, comment: String) {
+    pub(super) fn ask(&mut self, asked: Asked) {
         self.delete_question = Some(DeleteQuestion {
-            comment,
+            asked,
             focus: None,
             previous: None,
         });
@@ -24,6 +32,14 @@ impl Viewer {
 
     /// Gives a new question the keys.
     pub(super) fn sync_delete_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A change that the pull request no longer allows is not asked about.
+        let gone = self.delete_question.as_ref().is_some_and(|question| {
+            matches!(&question.asked, Asked::Lifecycle(change)
+                if !self.state.lifecycle_changes().contains(change))
+        });
+        if gone && let Some(previous) = self.delete_question.take().and_then(|one| one.previous) {
+            window.defer(cx, move |window, cx| window.focus(&previous, cx));
+        }
         let question = self.delete_question.as_mut();
         let Some(question) = question.filter(|one| one.focus.is_none()) else {
             return;
@@ -34,16 +50,19 @@ impl Viewer {
         window.defer(cx, move |window, cx| window.focus(&focus, cx));
     }
 
-    fn answer_delete(&mut self, delete: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn answer_delete(&mut self, confirmed: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(question) = self.delete_question.take() else {
             return;
         };
         if let Some(previous) = question.previous {
             window.focus(&previous, cx);
         }
-        if delete {
-            let (id, comment) = (self.id, question.comment);
-            cx.defer(move |cx| delete_comment(id, &comment, cx));
+        if confirmed {
+            let id = self.id;
+            match question.asked {
+                Asked::Delete(comment) => cx.defer(move |cx| delete_comment(id, &comment, cx)),
+                Asked::Lifecycle(change) => cx.defer(move |cx| change_lifecycle(id, change, cx)),
+            }
         }
         cx.notify();
     }
@@ -53,9 +72,19 @@ impl Viewer {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let focus = self.delete_question.as_ref()?.focus.clone()?;
-        let title = "Delete this comment?";
-        let detail = "This deletes the comment from GitHub permanently. You can’t undo it.";
+        let question = self.delete_question.as_ref()?;
+        let focus = question.focus.clone()?;
+        let (title, detail, confirm) = match &question.asked {
+            Asked::Delete(_) => (
+                "Delete this comment?",
+                "This deletes the comment from GitHub permanently. You can’t undo it.",
+                "Delete",
+            ),
+            Asked::Lifecycle(change) => {
+                let (title, detail) = change.confirmation()?;
+                (title, detail, change.title())
+            }
+        };
         let viewer = cx.entity().downgrade();
         let answer = move |delete: bool| {
             let viewer = viewer.clone();
@@ -65,44 +94,28 @@ impl Viewer {
                     .ok();
             }
         };
-        let actions = gh_design_system::row()
-            .justify_end()
-            .gap_2()
-            .child(button(
-                "viewer-delete-cancel",
-                "Cancel",
-                ButtonStyle::Regular,
-                true,
-                p,
-                answer(false),
-            ))
-            .child(button(
-                "viewer-delete-confirm",
-                "Delete",
-                ButtonStyle::Primary,
-                !self.state.ended,
-                p,
-                answer(true),
-            ));
-        let card = column()
-            .id("viewer-delete-card")
-            .role(Role::AlertDialog)
-            .aria_label(format!("{title} {detail}"))
-            .key_context(SHEET)
-            .track_focus(&focus)
-            // Escape keeps the comment. No key deletes it without a button.
-            .on_action({
-                let cancel = answer(false);
-                move |_: &SheetCancel, window, cx| cancel(window, cx)
-            })
-            .capture_action({
-                let focus = focus.clone();
-                move |_: &Tab, window, cx| step(&focus, false, window, cx)
-            })
-            .capture_action(move |_: &BackTab, window, cx| step(&focus, true, window, cx))
-            .child(div().text_size(px(typography::PAGE_TITLE)).child(title))
-            .child(div().text_color(p.secondary).child(detail))
-            .child(actions);
-        Some(dialog("viewer-delete-question", card, 420., p))
+        let yes = button(
+            "viewer-delete-confirm",
+            confirm,
+            ButtonStyle::Primary,
+            !self.state.ended,
+            p,
+            answer(true),
+        );
+        let card = Card {
+            ids: ["viewer-delete-question", "viewer-delete-card"],
+            title,
+            detail,
+            focus: &focus,
+            cancel: ["viewer-delete-cancel", "Cancel"],
+            no: answer(false),
+            body: None,
+            aside: None,
+            yes: yes.into_any_element(),
+        };
+        Some(card.show(p))
     }
 }
+
+#[cfg(test)]
+mod tests;

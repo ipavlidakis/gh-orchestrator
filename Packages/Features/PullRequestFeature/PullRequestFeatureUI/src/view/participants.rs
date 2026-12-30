@@ -1,5 +1,6 @@
 //! Participants and pull request actions at the bottom of the conversation sidebar.
 use super::activity::{row_list, section};
+use super::delete::Asked;
 use super::*;
 use crate::picker::Mark;
 use crate::review::{LifecycleChange, Phase, Target};
@@ -206,6 +207,10 @@ pub(super) fn request_change(id: u64, change: LifecycleChange, cx: &mut App) {
         change_lifecycle(id, change, cx);
         return;
     };
+    if commands(cx).native_host.drawn {
+        update(id, cx, move |view| view.ask(Asked::Lifecycle(change)));
+        return;
+    }
     let Some(answer) = crate::commands::handle(id, cx).and_then(|handle| {
         handle
             .update(cx, |_, window, cx| {

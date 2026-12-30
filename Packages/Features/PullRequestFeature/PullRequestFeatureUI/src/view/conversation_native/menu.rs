@@ -2,6 +2,7 @@
 
 use super::render::Painter;
 use crate::commands::update;
+use crate::view::delete::Asked;
 use gh_design_system::icon_button;
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{AnyElement, App, Bounds, Pixels, SharedString, Window, canvas, div, prelude::*};
@@ -47,7 +48,7 @@ pub(super) fn button(painter: &mut Painter<'_, '_>, comment: &str) -> Option<Any
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
                 }
             }
-            Some("delete") => update(viewer, cx, |viewer| viewer.ask_to_delete(comment)),
+            Some("delete") => update(viewer, cx, |viewer| viewer.ask(Asked::Delete(comment))),
             _ => {}
         };
         show(&model, anchor.get(), window, Box::new(complete), cx);
