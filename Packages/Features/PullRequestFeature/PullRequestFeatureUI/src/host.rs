@@ -17,13 +17,56 @@ pub type DrawCard = fn(u64, &str, [f32; 2], f32) -> Option<std::sync::Arc<gpui::
 
 /// Native presentation services for the viewer. The host receives documents
 /// and layout coordinates, and the app routes its validated callbacks.
+/// The changes to a pull request that a system has the controls for.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Writes {
+    /// The Viewed checkbox of a file.
+    pub viewed: bool,
+    /// Resolve and Unresolve of a thread.
+    pub resolve: bool,
+    /// Every change that writes text or answers: comments, reviews, the title, the
+    /// description and reactions.
+    pub comment: bool,
+    /// Reviewers, assignees, labels, projects and the milestone.
+    pub metadata: bool,
+    /// Draft, ready, close, reopen, lock and archive.
+    pub lifecycle: bool,
+    /// Merge and auto-merge.
+    pub merge: bool,
+}
+
+impl Writes {
+    pub const ALL: Self = Self {
+        viewed: true,
+        resolve: true,
+        comment: true,
+        metadata: true,
+        lifecycle: true,
+        merge: true,
+    };
+
+    /// Whether the viewer may send the operation of this name.
+    pub fn allows(self, operation: &str) -> bool {
+        match operation {
+            "setFileViewed" => self.viewed,
+            "setResolved" => self.resolve,
+            "addComment" | "reply" | "updateComment" | "deleteComment" | "addLineComment"
+            | "addFileComment" | "submitReview" | "updateText" | "setDescriptionTask"
+            | "setReaction" => self.comment,
+            "updateLifecycle" => self.lifecycle,
+            "merge" => self.merge,
+            _ => self.metadata,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct NativeHost {
     /// The system has no document renderer. The viewer draws the Conversation and the
     /// thread comments itself, and shows no inline cards and no file footer.
     pub drawn: bool,
-    /// The viewer offers no change to the pull request, only a link to GitHub.
-    pub read_only: bool,
+    /// The changes that the viewer offers.
+    pub writes: Writes,
     pub supports_toolbar_glass: fn(u64) -> bool,
     pub layout_toolbar_glass: fn(u64, bool, Option<Bounds<Pixels>>, u8),
     pub draw_toolbar_outline: fn(u64, bool, u8, u32),
@@ -54,11 +97,19 @@ pub struct NativeHost {
     pub frame: fn(AnyElement, SharedString, &mut Window) -> AnyElement,
 }
 
-/// The host of a system without native presentation services. It only reads.
+/// The host of a system without native presentation services. It offers the changes
+/// that need no native piece.
 pub const fn drawn_host() -> NativeHost {
     NativeHost {
         drawn: true,
-        read_only: true,
+        writes: Writes {
+            viewed: true,
+            resolve: true,
+            comment: false,
+            metadata: false,
+            lifecycle: false,
+            merge: false,
+        },
         supports_toolbar_glass: |_| false,
         layout_toolbar_glass: |_, _, _, _| {},
         draw_toolbar_outline: |_, _, _, _| {},

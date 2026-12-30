@@ -24,7 +24,7 @@ impl Viewer {
         }
         // The picker shows this failure, and a read-only viewer has no picker.
         let failed = self.state.errors.get(&Resource::ReviewRequests);
-        if let Some(error) = failed.filter(|_| self.host.read_only) {
+        if let Some(error) = failed.filter(|_| !self.host.writes.metadata) {
             group = group.child(gh_design_system::alert_line(
                 "viewer-reviewers-status",
                 error.clone(),

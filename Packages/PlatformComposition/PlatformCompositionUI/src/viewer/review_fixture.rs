@@ -37,7 +37,7 @@ pub(super) fn command(composition: &crate::Composition, line: &str, cx: &mut App
     };
     match action {
         "open" => review_flow::open_review(id, cx),
-        "resume" => review_flow::resume(id, cx),
+        "resume" => review_flow::resume(composition, id, cx),
         _ => {
             if let Some(change) = action.strip_prefix("lifecycle ").and_then(|name| {
                 LifecycleChange::ALL

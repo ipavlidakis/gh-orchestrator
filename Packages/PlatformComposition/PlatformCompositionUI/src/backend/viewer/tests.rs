@@ -41,7 +41,7 @@ impl gh_platform::Storage for NoFiles {
 }
 
 #[test]
-fn a_read_only_viewer_sends_no_write() {
+fn a_viewer_sends_only_the_writes_of_its_host() {
     let sent = Rc::new(Cell::new(0));
     let storage: Arc<dyn gh_platform::Storage> = Arc::new(NoFiles);
     let (document, _) = crate::storage::load(storage.as_ref(), Path::new("settings"));
@@ -52,24 +52,27 @@ fn a_read_only_viewer_sends_no_write() {
             storage,
         ))
     });
-    let write = |host| {
+    let write = |operation: &str, host| {
         write_viewer(
             &composition,
             &ViewerScope(ScopeId(1)),
             Authority([0; 16]),
-            Value::Null,
+            serde_json::json!({"write":{"_0":{"viewer":{"_0":{"operation":{operation:{}}}}}}}),
             Uuid::nil(),
             "acknowledged",
             |_, _, _| {},
             host,
         )
     };
-    assert!(!write(drawn_host()));
+    assert!(!write("addComment", drawn_host()));
+    assert!(!write("merge", drawn_host()));
     assert_eq!(sent.get(), 0);
+    assert!(write("setResolved", drawn_host()));
+    assert_eq!(sent.get(), 1);
     let writes = NativeHost {
-        read_only: false,
+        writes: pull_request_feature_ui::host::Writes::ALL,
         ..drawn_host()
     };
-    assert!(write(writes));
-    assert_eq!(sent.get(), 1);
+    assert!(write("addComment", writes));
+    assert_eq!(sent.get(), 2);
 }

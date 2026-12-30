@@ -321,7 +321,7 @@ impl Viewer {
             .flex()
             .items_center()
             .child(open)
-            .children((!self.host.read_only).then(|| self.thread_actions(row, &place, p)));
+            .child(self.thread_actions(row, &place, p));
         if !self.host.drawn {
             return line;
         }
@@ -353,21 +353,26 @@ impl Viewer {
             .when(resolving, |row| {
                 row.child(spinner(key("progress"), "Updating the thread", p))
             })
-            .when(change(thread.viewer_can_reply), |row| {
-                row.child(button_with_accessible_name(
-                    key("reply"),
-                    "Reply",
-                    format!("Reply to {place}"),
-                    ButtonStyle::Regular,
-                    idle,
-                    p,
-                    move |_, cx| {
-                        let reply = Target::Reply(reply.clone());
-                        cx.defer(move |cx| update(id, cx, |view| view.state.writes.open(reply)));
-                    },
-                ))
-            })
-            .when(allowed, |row| {
+            .when(
+                self.host.writes.comment && change(thread.viewer_can_reply),
+                |row| {
+                    row.child(button_with_accessible_name(
+                        key("reply"),
+                        "Reply",
+                        format!("Reply to {place}"),
+                        ButtonStyle::Regular,
+                        idle,
+                        p,
+                        move |_, cx| {
+                            let reply = Target::Reply(reply.clone());
+                            cx.defer(move |cx| {
+                                update(id, cx, |view| view.state.writes.open(reply))
+                            });
+                        },
+                    ))
+                },
+            )
+            .when(self.host.writes.resolve && allowed, |row| {
                 row.child(button_with_accessible_name(
                     key("resolve"),
                     title,

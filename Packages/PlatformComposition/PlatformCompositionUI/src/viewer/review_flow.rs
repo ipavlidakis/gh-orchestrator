@@ -141,7 +141,16 @@ pub(super) fn begin(
     }
 }
 
-pub(super) fn resume(id: u64, cx: &mut App) {
+/// "Check on GitHub…" after a lost answer.
+pub(super) fn resume(composition: &crate::Composition, id: u64, cx: &mut App) {
+    // A system without a sheet has nothing to show: the check starts at once.
+    if pull_request_feature_ui::commands::commands(cx)
+        .native_host
+        .drawn
+    {
+        review_check::confirm(composition, id, cx);
+        return;
+    }
     super::update(id, cx, |view| {
         if let Some(target) = view.state.writes.pending_target() {
             view.state.writes.open(target);

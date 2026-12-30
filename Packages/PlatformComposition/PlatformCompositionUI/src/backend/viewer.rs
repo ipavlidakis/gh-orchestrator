@@ -119,8 +119,13 @@ pub fn write_viewer(
     completion: impl Fn(Result<Value, WriteFailure>, Option<ViewedEvent>, &mut App) + 'static,
     host: NativeHost,
 ) -> bool {
-    // The views offer no write to a read-only host. This refuses one anyway.
-    if host.read_only {
+    // The views offer no write that the host has no control for. This refuses one anyway.
+    let allowed = command
+        .pointer("/write/_0/viewer/_0/operation")
+        .and_then(Value::as_object)
+        .and_then(|operation| operation.keys().next())
+        .is_some_and(|operation| host.writes.allows(operation));
+    if !allowed {
         return false;
     }
     composition

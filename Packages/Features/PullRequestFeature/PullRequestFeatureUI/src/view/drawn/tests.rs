@@ -86,33 +86,31 @@ fn drawn_names(host: crate::host::NativeHost, cx: &mut TestAppContext) -> String
     names
 }
 
-const WRITES: [&str; 6] = [
-    "Edit ",
-    "Review…",
-    "Reply",
-    "Resolve",
-    "New comment",
-    "Mark as ",
-];
+/// The changes that need a sheet or another native piece.
+const LATER: [&str; 4] = ["Edit ", "Review…", "Reply", "New comment"];
+/// The changes of one press.
+const NOW: [&str; 2] = ["Resolve", "Mark as "];
 
 #[gpui::test]
-fn the_drawn_viewer_offers_no_write(cx: &mut TestAppContext) {
+fn the_drawn_viewer_offers_only_the_changes_of_one_press(cx: &mut TestAppContext) {
     let names = drawn_names(drawn_host(), cx);
-    for write in WRITES {
+    for write in LATER {
         assert!(!names.contains(write), "{write}: {names}");
     }
-    assert!(names.contains("Open in GitHub"), "{names}");
+    for write in NOW.into_iter().chain(["Open in GitHub"]) {
+        assert!(names.contains(write), "{write}: {names}");
+    }
 }
 
 /// The test above can find a write control, when there is one.
 #[gpui::test]
 fn a_host_that_writes_offers_writes(cx: &mut TestAppContext) {
     let host = crate::host::NativeHost {
-        read_only: false,
+        writes: crate::host::Writes::ALL,
         ..drawn_host()
     };
     let names = drawn_names(host, cx);
-    for write in WRITES {
+    for write in LATER.into_iter().chain(NOW) {
         assert!(names.contains(write), "{write}: {names}");
     }
 }
@@ -322,7 +320,7 @@ fn each_state_of_the_drawn_merge_card_offers_no_write(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_merge_card_that_writes_offers_them(cx: &mut TestAppContext) {
     let host = crate::host::NativeHost {
-        read_only: false,
+        writes: crate::host::Writes::ALL,
         ..drawn_host()
     };
     let trees = merge_cards(host, cx).concat();

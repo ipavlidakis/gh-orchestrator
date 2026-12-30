@@ -33,8 +33,8 @@ impl Viewer {
         let id = self.id;
         let url = self.state.link.canonical_url(Section::Conversation);
         let mut controls: Vec<Stateful<Div>> = Vec::new();
-        // A read-only viewer has one link to GitHub, in the toolbar.
-        if !self.host.read_only {
+        // A viewer that cannot comment has one link to GitHub, in the toolbar.
+        if self.host.writes.comment {
             controls.push(gh_design_system::control(
                 "viewer-comment-browser",
                 "New comment on GitHub",

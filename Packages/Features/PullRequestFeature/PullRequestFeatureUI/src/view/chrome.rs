@@ -165,7 +165,7 @@ impl Viewer {
             .when(!files, |actions| {
                 actions.child(self.merge_button(p, compact))
             });
-        if self.host.read_only {
+        if !self.host.writes.comment {
             let url = self.state.link.github_url(self.state.section);
             actions = actions.child(button(
                 "viewer-open-github",
@@ -189,7 +189,7 @@ impl Viewer {
             );
         }
         if files
-            && !self.host.read_only
+            && self.host.writes.comment
             && (self.state.writes.formal.revision.is_some()
                 || (self.state.review_revision().is_some()
                     && self.state.review_allowed(crate::review::Event::Comment)))
@@ -442,7 +442,8 @@ impl Viewer {
                         "Check on GitHub…",
                         p,
                         move |cx| {
-                            (commands(cx).resume_review)(id, cx);
+                            let resume = commands(cx).resume_review.clone();
+                            resume(id, cx);
                         },
                     ));
                 }
