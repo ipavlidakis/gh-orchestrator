@@ -93,8 +93,11 @@ serve() {
 serve
 
 # The pull request viewer. Only the setting opens it, and only in the fixture build.
-mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
-echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
+# Before this call, a click on a title opens the browser.
+in_app() {
+    mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
+    echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
+}
 # A failed step does not end the run, so that one run shows every step.
 failures=()
 
@@ -292,6 +295,7 @@ wait "$app_pid" 2>/dev/null || true
 printf 'one\ntwo\nthree\nend' | cmp - "$out/submitted-$backend-$scheme" \
     || { echo 'The editor submitted something else.' >&2; cat "$out/submitted-$backend-$scheme" >&2; exit 1; }
 
+in_app
 if open_viewer ''; then
     sleep 3
     shot conversation
@@ -407,6 +411,7 @@ fi
 
 # Writing: every change of the viewer.
 if [[ $part == writing ]]; then
+in_app
 # Resolve and Viewed, once with answers and once with none. Each is sent one time.
 click() {
     front "$viewer" && xdotool mousemove --window "$viewer" "$1" "$2" click 1 || failures+=("click $1 $2")
