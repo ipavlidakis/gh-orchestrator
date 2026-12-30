@@ -108,11 +108,10 @@ async fn open(state: &Shared, cx: &mut AsyncApp) -> gpui::Result<()> {
 }
 
 async fn show(state: &Shared, tray: HWND, anchor: Option<(i32, i32)>, cx: &mut AsyncApp) {
-    if state.borrow().handle.is_none() {
-        if let Err(error) = open(state, cx).await {
-            eprintln!("the window did not open: {error:#}");
-            std::process::exit(1);
-        }
+    let missing = state.borrow().handle.is_none();
+    if missing && let Err(error) = open(state, cx).await {
+        eprintln!("the window did not open: {error:#}");
+        std::process::exit(1);
     }
     let Some(native) = state.borrow().native else {
         eprintln!("the window has no handle");
