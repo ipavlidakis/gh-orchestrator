@@ -275,6 +275,8 @@ watch() {
     start "$name" /usr/bin/python3 "$here/tray_watcher.py" "$@"
     watcher=$last
     watcher_log=$log
+    # An app that starts before the watcher has its name finds no tray.
+    sleep 1
 }
 
 # 8. The panel restarts while the dashboard is away. Nothing opens, and the next
@@ -286,6 +288,7 @@ start restart "$binary"
 app=$last
 item_of "$watcher_log"
 sleep 3
+expect '0 no' 'a start before the panel restarts'
 click
 expect '1 yes' 'a click before the panel restarts'
 click_later
