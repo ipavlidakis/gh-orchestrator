@@ -526,11 +526,11 @@ try {
                 Start-Sleep -Seconds 2
                 Save-Window $viewer "$Out/viewer-threads-end-windows-$scheme.png"
                 # The picker of reactions, the menu of a comment and the question before a delete.
-                Invoke-Click $viewer 232 557
+                Invoke-Click $viewer 233 324
                 Start-Sleep -Seconds 2
                 Save-Window $viewer "$Out/viewer-reaction-picker-windows-$scheme.png"
                 Send-Keys $viewer '{ESC}'
-                Invoke-Click $viewer 639 497
+                Invoke-Click $viewer 636 261
                 Start-Sleep -Seconds 2
                 Save-Screen "$Out/viewer-comment-menu-windows-$scheme.png"
                 Send-Keys $viewer '{DOWN}{DOWN}{ENTER}'

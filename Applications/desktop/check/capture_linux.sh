@@ -344,11 +344,11 @@ for failure in offline missing scope long merge pictures threads; do
             sleep 2
             shot threads-end
             # The picker of reactions, the menu of a comment and the question before a delete.
-            front "$viewer" && xdotool mousemove --window "$viewer" 247 689 click 1 || failures+=("open the picker")
+            front "$viewer" && xdotool mousemove --window "$viewer" 246 456 click 1 || failures+=("open the picker")
             sleep 2
             shot reaction-picker
             press Escape
-            front "$viewer" && xdotool mousemove --window "$viewer" 811 625 click 1 || failures+=("open the comment menu")
+            front "$viewer" && xdotool mousemove --window "$viewer" 808 392 click 1 || failures+=("open the comment menu")
             sleep 2
             shot comment-menu
             press Down Down Return
