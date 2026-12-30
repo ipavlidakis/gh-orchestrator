@@ -11,6 +11,7 @@ use gpui::{
     Bounds, Context, FocusHandle, Render, TestAppContext, VisualTestContext, Window, div, point,
     prelude::*, px, size,
 };
+use settings_feature_core::Pane;
 use std::{cell::RefCell, rc::Rc};
 
 type Log = Rc<RefCell<Vec<String>>>;
@@ -172,4 +173,51 @@ fn a_text_field_in_the_picker_gets_its_keys(cx: &mut TestAppContext) {
     assert_eq!(*log.borrow(), Vec::<String>::new());
     cx.simulate_keystrokes(&format!("{APPLY} escape"));
     assert_eq!(*log.borrow(), ["PickerApply", "PickerCancel"]);
+}
+
+/// The drawn sidebar of Settings, which keeps the pane that it asked for.
+struct Sidebar {
+    focus: FocusHandle,
+    pane: Pane,
+}
+
+impl Render for Sidebar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let palette = gh_design_system::Palette::for_window(window.appearance(), true);
+        let list = settings_feature_ui::sidebar(self.pane, palette, move |pane, cx| {
+            view.update(cx, |sidebar, cx| {
+                sidebar.pane = pane;
+                cx.notify();
+            })
+            .ok();
+        });
+        root(div().size_full().child(list), &self.focus, cx)
+    }
+}
+
+#[gpui::test]
+fn the_settings_sidebar_takes_the_keyboard(cx: &mut TestAppContext) {
+    cx.update(|cx| bind(true, cx));
+    let (sidebar, cx) = cx.add_window_view(|window, cx| {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        Sidebar {
+            focus,
+            pane: Pane::General,
+        }
+    });
+    cx.run_until_parked();
+    let mut after = |keys: &str| {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        cx.read(|cx| sidebar.read(cx).pane.title())
+    };
+    // The first Tab reaches the first pane, and Up stops there.
+    assert_eq!(after("tab up"), "General");
+    assert_eq!(after("down down"), "Notifications");
+    assert_eq!(after("up"), "GitHub");
+    assert_eq!(after("tab tab enter"), "Diagnostics");
+    assert_eq!(after("down"), "Diagnostics");
+    assert_eq!(after("shift-tab shift-tab shift-tab space"), "General");
 }
