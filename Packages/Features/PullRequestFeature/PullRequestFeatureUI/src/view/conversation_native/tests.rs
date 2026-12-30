@@ -14,6 +14,7 @@ fn body(html: &str) -> Body {
         author: "a".into(),
         html: html.into(),
         markdown: "raw".into(),
+        event: None,
     })
 }
 
@@ -171,6 +172,7 @@ fn open<'a>(
         author: "a".into(),
         html: html.into(),
         markdown: String::new(),
+        event: None,
     }];
     let (view, cx) = cx.add_window_view(move |_, cx| {
         let open: OpenLink = Rc::new(move |url, _| record.borrow_mut().push(url.to_owned()));
@@ -363,6 +365,7 @@ fn source(id: &str, html: &str) -> Source {
         author: "a".into(),
         html: html.into(),
         markdown: String::new(),
+        event: None,
     }
 }
 

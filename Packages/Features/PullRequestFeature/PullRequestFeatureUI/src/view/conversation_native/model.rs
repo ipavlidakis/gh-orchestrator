@@ -15,6 +15,15 @@ pub struct Source {
     pub html: String,
     /// Shown when the parser cannot keep all of `html`.
     pub markdown: String,
+    /// A line of the timeline, which has no card. `markdown` is its text.
+    pub event: Option<Event>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Event {
+    pub symbol: &'static str,
+    /// The parts of `markdown` that are links, and where they lead.
+    pub links: Vec<(Range<usize>, String)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -93,10 +102,27 @@ pub(super) struct Body {
     pub summaries: HashMap<usize, usize>,
     /// The first text of each top-level block.
     pub starts: Vec<usize>,
+    /// The symbol of a line of the timeline.
+    pub event: Option<&'static str>,
 }
 
 impl Body {
     pub fn new(source: &Source) -> Self {
+        if let Some(event) = &source.event {
+            let text = Text {
+                text: source.markdown.clone(),
+                links: event.links.clone(),
+                before: "\n\n",
+                ..Default::default()
+            };
+            return Self {
+                nodes: vec![Node::Text(0, Kind::Paragraph, None)],
+                texts: vec![text],
+                starts: vec![0],
+                event: Some(event.symbol),
+                ..Default::default()
+            };
+        }
         let parsed = html::parse(&source.html)
             .ok()
             .filter(|document| document.unsupported.is_empty());

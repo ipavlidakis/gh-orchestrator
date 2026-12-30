@@ -3,7 +3,7 @@
 //! first and last rows of a card draw its header and its edges.
 
 use super::{ConversationView, model::Body, render::Painter};
-use gh_design_system::{radius, typography};
+use gh_design_system::{icon, radius, row, typography};
 use gpui::{AnyElement, FontWeight, div, prelude::*, px};
 use std::ops::Range;
 
@@ -40,6 +40,26 @@ impl ConversationView {
 pub(super) fn draw(mut painter: Painter<'_, '_>, block: usize) -> AnyElement {
     let p = painter.p;
     let body = painter.body;
+    if let Some(symbol) = body.event {
+        painter.color = p.secondary;
+        return row()
+            .w_full()
+            .items_start()
+            .gap_2()
+            .px_4()
+            .pb_3()
+            .text_size(px(typography::TOOLBAR_TITLE))
+            .child(
+                div()
+                    .flex_none()
+                    .w_7()
+                    .flex()
+                    .justify_center()
+                    .child(icon(symbol, p.secondary)),
+            )
+            .child(div().flex_1().min_w_0().child(painter.text(0, None, false)))
+            .into_any_element();
+    }
     let (first, last) = (block == 0, block + 1 >= count(body));
     let header = first.then(|| {
         div()
