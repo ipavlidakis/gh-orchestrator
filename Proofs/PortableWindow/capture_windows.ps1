@@ -14,7 +14,7 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace Proof -Name User32 -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string name, string title);
-[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+[DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out Rect rect, int size);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
 '@
@@ -36,7 +36,12 @@ try {
     Start-Sleep -Seconds 3
 
     $rect = New-Object Proof.User32+Rect
-    if (-not [Proof.User32]::GetWindowRect($window, [ref] $rect)) { throw 'Cannot read the window bounds.' }
+    # DWMWA_EXTENDED_FRAME_BOUNDS (9) is the visible window. The window rectangle
+    # also holds the invisible resize border, which shows the desktop.
+    $size = [System.Runtime.InteropServices.Marshal]::SizeOf($rect)
+    if ([Proof.User32]::DwmGetWindowAttribute($window, 9, [ref] $rect, $size) -ne 0) {
+        throw 'Cannot read the window bounds.'
+    }
     $bitmap = [System.Drawing.Bitmap]::new($rect.Right - $rect.Left, $rect.Bottom - $rect.Top)
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)

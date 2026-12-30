@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![cfg(target_os = "macos")]
 
 use gh_design_system::{
     ButtonStyle, Palette, button, button_with_accessible_name, column, form_group, form_row, label,

@@ -338,12 +338,13 @@ impl Viewer {
             self.state.close_picker();
             return;
         };
-        let view = search.view();
-        view.reserve_action::<PickerUp>();
-        view.reserve_action::<PickerDown>();
-        view.reserve_action::<PickerToggle>();
-        view.reserve_action::<PickerApply>();
-        view.reserve_action::<PickerCancel>();
+        if let Some(view) = search.native_view() {
+            view.reserve_action::<PickerUp>();
+            view.reserve_action::<PickerDown>();
+            view.reserve_action::<PickerToggle>();
+            view.reserve_action::<PickerApply>();
+            view.reserve_action::<PickerCancel>();
+        }
         let focus = search.focus_handle();
         self.picker.scroll = ScrollHandle::new();
         self.picker.opener = opener;

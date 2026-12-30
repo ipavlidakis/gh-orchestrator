@@ -2,7 +2,7 @@ use crate::NativeControls;
 use gh_design_system::{
     BackTab, Tab, TextFieldHandle, TextFieldKind, TextFieldModel, TextFieldPort,
 };
-use gpui::{App, FocusHandle, Focusable, NativeView, Rgba, Window};
+use gpui::{AnyElement, App, FocusHandle, Focusable, IntoElement, NativeView, Rgba, Window};
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 
@@ -59,8 +59,12 @@ impl Drop for Field {
 }
 
 impl TextFieldHandle for Field {
-    fn view(&self) -> NativeView {
-        self.view.clone()
+    fn view(&self) -> AnyElement {
+        self.view.clone().into_any_element()
+    }
+
+    fn native_view(&self) -> Option<NativeView> {
+        Some(self.view.clone())
     }
 
     fn focus_handle(&self) -> FocusHandle {

@@ -54,3 +54,14 @@
   - A list nested deeper than the parser's limit can also report `li in li`.
   - A link with an empty `href` is plain text.
   - Open risk: GPUI must draw selectable rich text with inline links at acceptable quality. This decides whether the native view works.
+
+### P1a: Portable Feature UI and Design-System Ports
+- status: `in_progress`
+- owner: `ipavlidakis`
+- depends_on: `P0`
+- goal: the Settings, Notifications and Updater UI crates and the design-system ports compile and test on macOS, Linux and Windows. The macOS app looks and behaves as before.
+- scope:
+  - `TextFieldHandle::view` returns a GPUI element. A field that hosts an OS view also returns it from `native_view`.
+  - No macOS gate on the three feature UI crates, and the portable workflow tests them.
+  - The architecture checker treats `-macOS`, `-linux` and `-windows` crates and applications as platform crates, and fails when the workflow omits a portable workspace crate.
+  - The Windows proof captures the visible window only.
