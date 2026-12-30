@@ -22,7 +22,7 @@ mod update;
 #[cfg(test)]
 mod tests;
 
-pub use head::Head;
+pub use head::{Head, METHOD};
 pub use model::{Row, RowKind, Source, Verdict};
 pub use slots::{Answers, CommentMenu, Reactions, ThreadActions};
 pub(super) use tasks::TASK;
@@ -320,7 +320,7 @@ impl ConversationView {
     }
 
     /// Enter and Space act on the highlighted stop, or page down.
-    fn activate(&mut self, cx: &mut Context<Self>) {
+    fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((card, text, link)) = self.keyboard else {
             return self.page(1., cx);
         };
@@ -331,7 +331,7 @@ impl ConversationView {
                 self.press_task(card, text, cx);
             }
         } else if let Some(url) = self.url((card, text, link)) {
-            self.follow(card, &url, cx);
+            self.follow_key(card, &url, window, cx);
         }
     }
 
@@ -476,7 +476,7 @@ impl gpui::Render for ConversationView {
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(|view, _: &Tab, window, cx| view.step(true, window, cx)))
             .on_action(cx.listener(|view, _: &BackTab, window, cx| view.step(false, window, cx)))
-            .on_action(cx.listener(|view, _: &Press, _, cx| view.activate(cx)))
+            .on_action(cx.listener(|view, _: &Press, window, cx| view.activate(window, cx)))
             .child(cards)
             .child(follow_pointer(cx.entity()))
     }

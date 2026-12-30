@@ -68,6 +68,8 @@ pub fn button_with_accessible_name(
 pub struct Pill<'a> {
     pub on: bool,
     pub enabled: bool,
+    /// The person can never press it, so it only states a value and is not dimmed.
+    pub read_only: bool,
     pub focus: Option<&'a FocusHandle>,
 }
 
@@ -82,7 +84,12 @@ pub fn pill_button(
     p: Palette,
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
-    let Pill { on, enabled, focus } = pill;
+    let Pill {
+        on,
+        enabled,
+        read_only,
+        focus,
+    } = pill;
     let name: SharedString = name.into();
     let fill = if on { p.accent.opacity(0.14) } else { p.card };
     let view = surface(p)
@@ -100,7 +107,7 @@ pub fn pill_button(
         .child(content);
     Availability::new(
         tooltip(activate(view, enabled, true, fill, p, action), name, p),
-        enabled,
+        enabled || read_only,
     )
 }
 

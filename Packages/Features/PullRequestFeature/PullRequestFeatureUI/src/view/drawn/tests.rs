@@ -2,6 +2,7 @@
 mod faults;
 pub(in super::super) mod pickers;
 mod refresh;
+mod status;
 mod timeline;
 
 use super::super::*;

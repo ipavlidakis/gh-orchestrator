@@ -51,6 +51,7 @@ octicons! {
     "commit" => "git-commit",
     "doc" => "file",
     "doc.on.doc" => "copy",
+    "square.on.square" => "copy",
     "ellipsis" => "kebab-horizontal",
     "ellipsis.circle" => "ellipsis-circle",
     "exclamationmark.circle" => "exclamation-circle",
@@ -83,6 +84,10 @@ octicons! {
     "xmark.circle" => "x-circle",
 }
 
+/// A name with this prefix is an Octicon on every system, also where the other icons are
+/// the symbols of the system.
+pub const ALWAYS: &str = "octicon:";
+
 /// Register with `set_icon_source` before the first frame.
 pub struct Octicons;
 
@@ -93,6 +98,7 @@ impl IconSource for Octicons {
         }
         // The files have no colour of their own, so the root sets it.
         let fill = format!("<svg fill=\"#{:06x}\"", tint & 0xff_ffff);
+        let name = name.strip_prefix(ALWAYS).unwrap_or(name);
         let tinted = svg(name)?.replacen("<svg", &fill, 1);
         let renderer = SvgRenderer::new(Arc::new(()));
         let parsed = renderer.parse_svg(tinted.as_bytes()).ok()?;
