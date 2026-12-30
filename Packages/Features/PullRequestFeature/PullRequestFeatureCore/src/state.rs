@@ -235,6 +235,9 @@ pub struct State {
     pub section: Section,
     pub summary: Option<Summary>,
     pub activity: List<Activity>,
+    /// A change left the loaded timeline behind. Its rows and count stay until
+    /// Conversation shows and reads it again.
+    activity_stale: bool,
     pub activity_filter: Option<super::activity_filter::ActivityFilter>,
     pub picker: Option<super::picker::Picker>,
     /// Absent without the scope that reads teams.
@@ -302,6 +305,7 @@ impl State {
             pending,
             summary: None,
             activity: List::default(),
+            activity_stale: false,
             activity_filter: None,
             picker: None,
             review_requests: None,
@@ -392,6 +396,8 @@ impl State {
             Section::Conversation => {
                 if !self.activity.paging.loaded {
                     self.queue(Resource::Activity, None);
+                } else if self.activity_stale {
+                    self.refresh_activity();
                 }
                 if !self.threads.paging.loaded {
                     self.queue(Resource::Threads, None);

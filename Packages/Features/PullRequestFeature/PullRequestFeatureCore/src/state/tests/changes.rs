@@ -237,6 +237,35 @@ fn lifecycle_changes_after_confirmation_and_never_replays_a_lost_response() {
 }
 
 #[test]
+fn a_change_keeps_the_timeline_until_conversation_reads_it_again() {
+    let mut state = loaded("/files");
+    state.summary.as_mut().unwrap().repository = Some(ReviewRepository {
+        viewer_permission: Some("ADMIN".into()),
+        ..Default::default()
+    });
+    state.select_section(Section::Conversation);
+    run(state.drain(), &mut state);
+    assert!(state.activity.paging.loaded);
+    state.select_section(Section::Files);
+    state.drain();
+    let rows = state.activity.rows.len();
+
+    let attempt = state.change_lifecycle(LifecycleChange::Lock).unwrap();
+    let status = json!({"id":"PR_viewer_fixture","state":"OPEN","isDraft":false,"isArchived":false,"locked":true});
+    finish(&mut state, &attempt, status);
+    // The count of the tab stays, and nothing is read for a tab that does not show.
+    assert!(state.activity.paging.loaded);
+    assert_eq!(state.activity.rows.len(), rows);
+    let read = |state: &mut State| {
+        let reads = state.drain();
+        reads.iter().any(|read| read.resource == Resource::Activity)
+    };
+    assert!(!read(&mut state));
+    state.select_section(Section::Conversation);
+    assert!(read(&mut state));
+}
+
+#[test]
 fn locking_and_archiving_confirm_their_own_flags() {
     use LifecycleChange::{Archive, Lock, Unarchive, Unlock};
     let mut state = loaded("");
