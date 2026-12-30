@@ -135,8 +135,9 @@ Add this text to the release notes:
 > does not update itself; it shows a notice when a new version exists.
 >
 > **Linux (preview).** x86_64, Ubuntu 24.04 and later, with Vulkan. Ubuntu 22.04
-> and Debian 12 are not supported yet: without a GPU the window stays black there,
-> because of their older Mesa. Requires `gh` (signed in) and `xdg-utils`. Check:
+> and Debian 12 are not supported yet. If the window stays black there (an older
+> Mesa without a GPU), install `libegl1` and `libgl1-mesa-dri` and start the app
+> with `VK_ICD_FILENAMES=/nonexistent`, which makes it draw with OpenGL. Requires `gh` (signed in) and `xdg-utils`. Check:
 > `sha256sum -c --ignore-missing GHOrchestrator-<tag>-checksums.txt`.
 >
 > Both use the certificate roots that they carry and no proxy. A network with its

@@ -19,8 +19,8 @@ The owner does these steps in order:
 If the workflow fails, the draft holds the macOS files only and can be published.
 The workflow can also run after publication.
 
-The start check judges the picture on Ubuntu 24.04 only. On Ubuntu 22.04 and
-Debian 12 the software Vulkan driver cannot draw the window. Do not name them as
+On Ubuntu 22.04 and Debian 12 the software Vulkan driver cannot draw the window,
+so the start check uses OpenGL there. Do not name them as
 supported until a person has seen the app draw on a real GPU there.
 
 No Linux or Windows file name may end in `.dmg` or `.sha256.txt`: an installed

@@ -113,10 +113,10 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  # The picture is checked on Ubuntu 24.04 only. Without a GPU, Vulkan is Mesa's
-  # software driver. Mesa 23.2 (Ubuntu 22.04) and 22.3 (Debian 12) send 24-bit
-  # pixels to the 32-bit window of the app, the X server rejects each frame and the
-  # window stays black. There the check is that the app starts and opens its window.
+  # Without a GPU, Vulkan is Mesa's software driver. Mesa 23.2 (Ubuntu 22.04) and
+  # 22.3 (Debian 12) send 24-bit pixels to the 32-bit window of the app, the X
+  # server rejects each frame and the window stays black. Those two images start the
+  # app with OpenGL, the way out that the README gives.
   linux-start:
     needs: linux
     runs-on: ubuntu-latest
@@ -124,9 +124,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: 'ubuntu:22.04', picture: no-picture }
-          - { image: 'debian:12', picture: no-picture }
-          - { image: 'ubuntu:24.04', picture: picture }
+          - { image: 'ubuntu:22.04', renderer: gl }
+          - { image: 'debian:12', renderer: gl }
+          - { image: 'ubuntu:24.04', renderer: vulkan }
     container: ${{ matrix.image }}
     timeout-minutes: 15
     env:
@@ -137,7 +137,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             libwayland-client0 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 \
-            mesa-vulkan-drivers fonts-dejavu-core xdg-utils
+            mesa-vulkan-drivers libegl1 libgl1-mesa-dri fonts-dejavu-core xdg-utils
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: package-linux
@@ -156,7 +156,7 @@ jobs:
           persist-credentials: false
       - name: Start the packaged app
         shell: bash
-        run: source/script/start_check_linux.sh "$(echo "$PWD"/app/*/GHOrchestrator)" start ${{ matrix.picture }}
+        run: source/script/start_check_linux.sh "$(echo "$PWD"/app/*/GHOrchestrator)" start ${{ matrix.renderer }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:

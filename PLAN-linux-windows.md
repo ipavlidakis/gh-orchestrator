@@ -11,6 +11,7 @@
 - 2026-12-30: The owner approved `ureq` with `rustls`, `windows`, `zbus`, `notify-rust` and Octicons as dependencies.
 - 2026-12-30: Analytics is parked.
 - 2026-12-30: Windows signing goes through SignPath Foundation, and "SignPath Foundation" as the publisher is accepted. If approval takes too long, the first Windows release ships unsigned. SignPath's [terms](https://signpath.org/terms) require the project to be already released in the form to be signed, so the first Windows release is unsigned and the application follows it.
+- 2026-12-30: A black window on Ubuntu 22.04 and Debian 12 without a GPU is a named limit, with no correction in the app. Cause: Mesa's software Vulkan driver (lavapipe 22.3.6 and 23.2.1) sends 24-bit pixels to the 32-bit X11 window, and the X server rejects each frame with `BadMatch`. Mesa 25.2.8 draws; the limit lies between them. `VK_ICD_FILENAMES=/nonexistent` makes the app draw with OpenGL. If a person reports it, the possible correction is to prefer OpenGL when the only Vulkan adapter is software. Neither system is named as supported until a person has seen the app draw on a real GPU there.
 
 ## Task Board
 
