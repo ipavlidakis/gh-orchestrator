@@ -103,7 +103,7 @@ fn run(input: &mut Input<'_>) -> Result<Value, &'static str> {
     input.text(&mut run, "name")?;
     input.text(&mut run, "status")?;
     input.optional_text(&mut run, "conclusion")?;
-    input.optional_text(&mut run, "detailsURL")?;
+    input.link(&mut run)?;
     run.insert("jobs".into(), input.rows(job)?.into());
     Ok(run.into())
 }
@@ -117,7 +117,7 @@ fn job(input: &mut Input<'_>) -> Result<Value, &'static str> {
     input.optional_date(&mut job, "createdAt")?;
     input.optional_date(&mut job, "startedAt")?;
     input.optional_date(&mut job, "completedAt")?;
-    input.optional_text(&mut job, "detailsURL")?;
+    input.link(&mut job)?;
     job.insert("steps".into(), input.rows(step)?.into());
     Ok(job.into())
 }
@@ -130,7 +130,7 @@ fn step(input: &mut Input<'_>) -> Result<Value, &'static str> {
     input.optional_text(&mut step, "conclusion")?;
     input.optional_date(&mut step, "startedAt")?;
     input.optional_date(&mut step, "completedAt")?;
-    input.optional_text(&mut step, "detailsURL")?;
+    input.link(&mut step)?;
     Ok(step.into())
 }
 
@@ -139,7 +139,7 @@ fn check(input: &mut Input<'_>) -> Result<Value, &'static str> {
     input.text(&mut check, "name")?;
     input.text(&mut check, "status")?;
     input.optional_text(&mut check, "conclusion")?;
-    input.optional_text(&mut check, "detailsURL")?;
+    input.link(&mut check)?;
     input.optional_text(&mut check, "summary")?;
     if input.flag()? {
         let mut target = json!({"id": input.i64()?});
@@ -193,6 +193,17 @@ impl<'a> Input<'a> {
     ) -> Result<(), &'static str> {
         if self.flag()? {
             self.text(row, name)?;
+        }
+        Ok(())
+    }
+
+    /// The `detailsURL`, unless the host refused it. A step link is built from its job's.
+    fn link(&mut self, row: &mut Map<String, Value>) -> Result<(), &'static str> {
+        if self.flag()? {
+            let url = self.string()?;
+            if !url.is_empty() && !url.starts_with("#step:") {
+                row.insert("detailsURL".into(), url.into());
+            }
         }
         Ok(())
     }

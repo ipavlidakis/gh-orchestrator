@@ -98,10 +98,10 @@
   - Verified in the Swift host: it ends the session when a `gh` read fails during a reconnect. The Rust host does the same.
 - slice 2b scope: `dashboardChecks`, the `HostPlatform` conversion trait of the bridge facade and Foundation-equivalent date and URL conversions.
 - slice 2b verification:
-  - On macOS arm64: 36 host tests, the bridge's 49 tests on 1.91.1, Clippy, formatting and the architecture check passed. No runner has built it.
+  - On macOS arm64: 37 host tests, the bridge's 49 tests on 1.91.1, Clippy, formatting and the architecture check passed. No runner has built it.
   - Check detail golden replies from the signed loopback app equal the host's replies.
 - slice 2b gaps:
-  - A URL with a host name outside ASCII is refused, because the host has no punycode. Foundation accepts it.
+  - A URL with a host name outside ASCII is refused, because the host has no punycode. Foundation accepts it. The check is returned without its link.
   - The conversions are tested on a list of inputs, not on all inputs.
   - No golden reply for a cancelled check read, two concurrent reads, `changedSession` or `missingHead`. Host tests cover the first two.
 - slice 2a gaps:

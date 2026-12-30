@@ -318,3 +318,50 @@ fn another_account_retires_a_check_read() {
         backend("staleGeneration")
     );
 }
+
+#[test]
+fn a_link_that_cannot_be_converted_does_not_hide_the_checks() {
+    let mut dashboard = Dashboard::new();
+    let checks = dashboard.checks();
+    let head = "b".repeat(40);
+    let run = "https://github.com/elsewhere/library/actions/runs/99";
+    let bad = "https://b\u{fc}cher.example/build";
+    let body = |value: Value| Answer::Json(200, value.to_string().into_bytes());
+    let at = |text, value| Answer::At(text, Box::new(body(value)));
+    let check = |name: &str, app: &str, url: &str| {
+        json!({"name": name, "app": {"slug": app}, "status": "completed", "conclusion": "success",
+               "head_sha": head, "details_url": url})
+    };
+    let server = &dashboard.server;
+    server.answer(at(
+        "/check-runs?",
+        json!({"check_runs": [check("Build", "github-actions", run), check("Strange", "other", bad)]}),
+    ));
+    server.answer(at("/status?", json!({"sha": head, "statuses": []})));
+    server.answer(at(
+        "/actions/runs?",
+        json!({"workflow_runs": [{"id": 99, "name": "CI", "head_sha": head, "status": "completed",
+               "conclusion": "success", "html_url": run}]}),
+    ));
+    server.answer(at(
+        "/runs/99/jobs ",
+        json!({"total_count": 1, "jobs": [{"id": 50, "name": "Build", "status": "completed",
+               "conclusion": "success", "html_url": bad,
+               "steps": [{"number": 2, "name": "Compile", "status": "completed"}]}]}),
+    ));
+    server.answer(body(
+        json!({"data": {"repository": {"pullRequest": {"headRefOid": head}}}}),
+    ));
+    let scope = dashboard.scope;
+    let reply = dashboard.request(scope, checks).value;
+    let details = &reply["read"]["_0"]["dashboard"]["_0"]["checks"]["_0"];
+    let external = &details["externalChecks"][0];
+    assert_eq!(external["name"], "Strange", "{reply}");
+    assert_eq!(external.get("detailsURL"), None);
+    let workflow = &details["workflowRuns"][0];
+    assert_eq!(workflow["detailsURL"], run);
+    let job = &workflow["jobs"][0];
+    assert_eq!(job.get("detailsURL"), None);
+    assert_eq!(job["steps"][0]["name"], "Compile");
+    assert_eq!(job["steps"][0].get("detailsURL"), None);
+}

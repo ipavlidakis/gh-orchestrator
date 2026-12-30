@@ -19,8 +19,11 @@ impl HostPlatform for Foundation {
         Some((seconds, millis * 1_000_000))
     }
 
+    /// The bridge fails a whole read for a URL that has no conversion, so a refused one is empty
+    /// instead. Only check details ask for it, and they leave an empty link out.
+    /// ponytail: a later read that needs a URL, such as a write receipt, must reject an empty one.
     fn url(&self, value: &str) -> Option<String> {
-        url(value)
+        Some(url(value).unwrap_or_default())
     }
 
     fn url_parts(&self, value: &str) -> Option<String> {
