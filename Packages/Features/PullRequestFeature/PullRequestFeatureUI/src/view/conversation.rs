@@ -42,6 +42,23 @@ impl Viewer {
                 move |cx| open_browser(&url, cx),
             ));
         }
+        // The row stays under the list, so a long Conversation needs no scrolling to it.
+        if self.host.drawn && self.host.writes.discuss && self.state.summary.is_some() {
+            controls.push(match self.state.comment_block() {
+                None => gh_design_system::control(
+                    "viewer-add-comment",
+                    "Add a comment…",
+                    p,
+                    move |cx| update(id, cx, |view| view.state.open_comment()),
+                ),
+                Some(reason) => div()
+                    .id("viewer-comment-blocked")
+                    .role(Role::Label)
+                    .aria_label(reason)
+                    .text_color(p.secondary)
+                    .child(reason),
+            });
+        }
         if self.state.activity_filter.is_some() && !self.show_sidebar {
             controls.push(activity::clear_filter("viewer-controls-all", id, p));
         }

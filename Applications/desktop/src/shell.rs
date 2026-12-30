@@ -57,15 +57,11 @@ fn dismiss(tray: Rc<Tray>, cx: &mut App) {
 fn close(tray: Rc<Tray>, kind: AppWindow) -> impl Fn(AnyWindowHandle, &mut App) + Clone {
     move |window, cx| {
         if quits(&tray, &kind) {
-            cx.quit();
+            platform_composition_ui::quit(cx);
         } else if kind == AppWindow::Dashboard {
             dismiss(tray.clone(), cx);
         } else {
-            cx.defer(move |cx| {
-                window
-                    .update(cx, |_, window, _| window.remove_window())
-                    .ok();
-            });
+            platform_composition_ui::close_window(window, cx);
         }
     }
 }
@@ -122,8 +118,7 @@ impl ShellHost for DesktopShell {
                     dismiss(tray.clone(), cx);
                     false
                 } else {
-                    cx.quit();
-                    true
+                    platform_composition_ui::quit(cx)
                 }
             });
         }

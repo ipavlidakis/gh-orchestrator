@@ -34,10 +34,17 @@ gpui::actions!(
 
 const AREA: &str = "GhTextArea";
 
+/// Command+Enter on macOS, Ctrl+Enter elsewhere.
+pub(super) const SUBMIT: &str = if cfg!(target_os = "macos") {
+    "cmd-enter"
+} else {
+    "ctrl-enter"
+};
+
 pub(super) fn bind_keys(cx: &mut App) {
     let context = Some(AREA);
     macro_rules! bind {
-        ($($key:literal => $action:ident),+ $(,)?) => {
+        ($($key:expr => $action:ident),+ $(,)?) => {
             cx.bind_keys([$(KeyBinding::new($key, $action, context)),+])
         };
     }
@@ -47,7 +54,7 @@ pub(super) fn bind_keys(cx: &mut App) {
         "shift-pageup" => SelectPageUp, "shift-pagedown" => SelectPageDown,
         "ctrl-home" => TextStart, "ctrl-end" => TextEnd,
         "ctrl-shift-home" => SelectTextStart, "ctrl-shift-end" => SelectTextEnd,
-        "enter" => NewLine, "shift-enter" => NewLine, "ctrl-enter" => Submit,
+        "enter" => NewLine, "shift-enter" => NewLine, SUBMIT => Submit,
         "tab" => Tab, "shift-tab" => BackTab,
     );
 }
@@ -68,7 +75,7 @@ pub(super) struct Area {
 
 impl TextField {
     /// A field of more than one line. It fills the space that it gets, wraps and
-    /// scrolls. Enter starts a new line, and Ctrl+Enter gives the value to
+    /// scrolls. Enter starts a new line, and Ctrl+Enter (Command+Enter on macOS) gives the value to
     /// `submitted`, which runs as `edited` does.
     pub fn area(
         model: &TextFieldModel,

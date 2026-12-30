@@ -44,7 +44,10 @@ impl Host for DashboardHost {
                 }
                 Event::Refresh
             }
-            Action::Quit => return cx.quit(),
+            Action::Quit => {
+                crate::viewer::quit(cx);
+                return;
+            }
             Action::OpenSettings => Event::OpenSettings,
             Action::OpenUpdate => return updater::open_settings(&self.0, cx),
             Action::OpenPullRequest(address) => Event::OpenPullRequest(address),

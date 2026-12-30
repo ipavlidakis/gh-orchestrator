@@ -87,12 +87,12 @@ fn drawn_names(host: crate::host::NativeHost, cx: &mut TestAppContext) -> String
 }
 
 /// The changes that need a sheet or another native piece.
-const LATER: [&str; 4] = ["Edit ", "Review…", "Reply", "New comment"];
-/// The changes of one press.
-const NOW: [&str; 2] = ["Resolve", "Mark as "];
+const LATER: [&str; 3] = ["Edit ", "Review…", "New comment on GitHub"];
+/// The changes of one press, and the comments that have a drawn sheet.
+const NOW: [&str; 4] = ["Resolve", "Mark as ", "Reply to ", "Add a comment…"];
 
 #[gpui::test]
-fn the_drawn_viewer_offers_only_the_changes_of_one_press(cx: &mut TestAppContext) {
+fn the_drawn_viewer_offers_only_the_changes_that_it_can_make(cx: &mut TestAppContext) {
     let names = drawn_names(drawn_host(), cx);
     for write in LATER {
         assert!(!names.contains(write), "{write}: {names}");

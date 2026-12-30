@@ -5,7 +5,7 @@ use gh_design_system::{BackTab, Press, Tab, bind_menu_keys, bind_text_field_keys
 use gpui::{App, KeyBinding};
 use pull_request_feature_ui::{
     PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
-    RefreshPullRequest,
+    RefreshPullRequest, SHEET, SheetCancel,
 };
 
 /// Command on macOS, Control elsewhere.
@@ -30,6 +30,7 @@ pub(super) fn bind(drawn_fields: bool, cx: &mut App) {
         KeyBinding::new("enter", Press, None),
         KeyBinding::new("space", Press, None),
         KeyBinding::new("escape", Dismiss, None),
+        KeyBinding::new("escape", SheetCancel, Some(SHEET)),
         KeyBinding::new("escape", PickerCancel, Some(PICKER)),
         KeyBinding::new(APPLY, PickerApply, Some(PICKER)),
         KeyBinding::new("up", PickerUp, Some(PICKER_RESULTS)),

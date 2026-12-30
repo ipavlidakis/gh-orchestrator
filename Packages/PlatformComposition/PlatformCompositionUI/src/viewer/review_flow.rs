@@ -143,11 +143,19 @@ pub(super) fn begin(
 
 /// "Check on GitHub…" after a lost answer.
 pub(super) fn resume(composition: &crate::Composition, id: u64, cx: &mut App) {
-    // A system without a sheet has nothing to show: the check starts at once.
-    if pull_request_feature_ui::commands::commands(cx)
+    // A change that the drawn viewer has no sheet for is checked at once.
+    let sheetless = pull_request_feature_ui::commands::commands(cx)
         .native_host
         .drawn
-    {
+        && handle(id, cx)
+            .and_then(|window| window.read(cx).ok())
+            .is_some_and(|view| {
+                !matches!(
+                    view.state.writes.pending_target(),
+                    Some(Target::Comment | Target::Reply(_))
+                )
+            });
+    if sheetless {
         review_check::confirm(composition, id, cx);
         return;
     }

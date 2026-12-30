@@ -29,6 +29,10 @@ pub fn sheet(state: &State) -> Value {
         add,
         revision,
     } = match target {
+        Target::Comment => Composer {
+            context: Some(format!("#{}", state.link.address.number)),
+            ..composer("Add a comment", "Comment")
+        },
         Target::Reply(id) => Composer {
             context: state.write_thread(id).map(|thread| thread.path.clone()),
             ..composer("Reply", "Submit")
@@ -79,7 +83,10 @@ pub fn sheet(state: &State) -> Value {
         ),
         _ => None,
     };
-    let message = writes.message.as_deref().or(explanation.as_deref()).or_else(|| if stale && phase.is_none() {
+    let blocked = (*target == Target::Comment && phase.is_none())
+        .then(|| state.comment_block())
+        .flatten();
+    let message = writes.message.as_deref().or(explanation.as_deref()).or(blocked).or_else(|| if stale && phase.is_none() {
         Some(if formal && writes.formal.annotations.is_empty() {
             "The pull request revision changed. Review the current changes before submitting."
         } else if formal {
@@ -94,7 +101,7 @@ pub fn sheet(state: &State) -> Value {
         "review":formal.then(|| review(state)),
         "revision":revision.map(|revision| format!("Base {} · Head {}",
             revision.base_ref_oid.chars().take(8).collect::<String>(), revision.head_ref_oid.chars().take(8).collect::<String>())),
-        "editor":matches!(target, Target::Reply(_) | Target::Line { .. } | Target::Review), "editable":phase.is_none(),
+        "editor":matches!(target, Target::Comment | Target::Reply(_) | Target::Line { .. } | Target::Review), "editable":phase.is_none(),
         "submit":submit,"canSubmit":state.can_submit_review_draft(),"add":add,
         "check":phase == Some(Phase::Uncertain),"working":matches!(phase, Some(Phase::Sending | Phase::Checking)),
         "stale":stale && formal && phase.is_none(),

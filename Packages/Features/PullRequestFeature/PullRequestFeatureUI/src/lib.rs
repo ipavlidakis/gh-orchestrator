@@ -11,8 +11,9 @@ pub use view::conversation_native::{ConversationView, OpenLink, Source};
 pub use view::native_diff::{NativeDiff, is_styling};
 pub use view::{
     PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
-    RefreshPullRequest, Viewer, status_card_event,
+    RefreshPullRequest, SHEET, SheetCancel, Viewer, status_card_event,
 };
+pub use view::{close_window, guard_window, quit_unless_drafting};
 
 use gh_backend::viewer as wire;
 use pull_request_feature_core::{

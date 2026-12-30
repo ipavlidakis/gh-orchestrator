@@ -355,7 +355,7 @@ impl Viewer {
                 row.child(spinner(key("progress"), "Updating the thread", p))
             })
             .when(
-                self.host.writes.comment && change(thread.viewer_can_reply),
+                self.host.writes.discuss && change(thread.viewer_can_reply),
                 |row| {
                     row.child(button_with_accessible_name(
                         key("reply"),

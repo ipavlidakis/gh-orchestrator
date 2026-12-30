@@ -133,6 +133,8 @@ pub struct Submission {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
+    /// A new comment on the pull request.
+    Comment,
     Reply(String),
     Line {
         selection: Selection,
@@ -149,6 +151,10 @@ pub enum Target {
 
 #[derive(Clone, Debug)]
 pub enum Action {
+    Comment {
+        pull_request: String,
+        evidence: Evidence,
+    },
     Reply {
         thread: String,
         evidence: Evidence,
@@ -203,6 +209,15 @@ impl Evidence {
     }
 }
 
+impl Action {
+    pub(crate) fn comment(pull_request: String, body: String, known: BTreeSet<String>) -> Self {
+        Self::Comment {
+            pull_request,
+            evidence: Evidence::new(body, known),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Attempt {
     pub id: Uuid,
@@ -212,6 +227,7 @@ pub struct Attempt {
 impl Attempt {
     pub fn target(&self) -> Target {
         match &self.action {
+            Action::Comment { .. } => Target::Comment,
             Action::Reply { thread, .. } => Target::Reply(thread.clone()),
             Action::Line {
                 selection,
@@ -233,6 +249,14 @@ impl Attempt {
 
     pub fn operation(&self) -> (&'static str, Value, &'static str) {
         match &self.action {
+            Action::Comment {
+                pull_request,
+                evidence,
+            } => (
+                "addComment",
+                json!({"pullRequestID":pull_request,"body":evidence.body}),
+                "comment",
+            ),
             Action::Reply { thread, evidence } => (
                 "reply",
                 json!({"threadID":thread,"body":evidence.body}),
@@ -284,6 +308,12 @@ impl Attempt {
 
     pub fn confirmation(&self) -> Option<(&'static str, Value, &'static str)> {
         Some(match &self.action {
+            // No thread means a comment on the pull request itself.
+            Action::Comment { evidence, .. } => (
+                "confirmComment",
+                json!({"threadID":null,"confirmation":evidence}),
+                "confirmedComment",
+            ),
             Action::Reply { thread, evidence } => (
                 "confirmComment",
                 json!({"threadID":thread,"confirmation":evidence}),
@@ -316,7 +346,9 @@ impl Attempt {
 
     pub fn outcome(&self, value: Value) -> Option<Confirmed> {
         match &self.action {
-            Action::Reply { evidence, .. } | Action::Line { evidence, .. } => {
+            Action::Comment { evidence, .. }
+            | Action::Reply { evidence, .. }
+            | Action::Line { evidence, .. } => {
                 let comment: Comment = serde_json::from_value(value).ok()?;
                 (!comment.id.is_empty() && !evidence.known_ids.contains(&comment.id))
                     .then_some(Confirmed::Comment(comment))
