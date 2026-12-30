@@ -297,7 +297,10 @@ fn each_unusual_row_of_the_page_reads() {
         json!({"id":"review","__typename":"PullRequestReview","body":"","createdAt":2.0,"url":url,"state":"APPROVED"}),
         json!({"id":"0123456789abcdef","__typename":"PullRequestCommit","body":"Fix","createdAt":3.0}),
     ] {
-        state.activity.rows.push(serde_json::from_value(row).unwrap());
+        state
+            .activity
+            .rows
+            .push(serde_json::from_value(row).unwrap());
     }
     let comment = json!({"id":"old","body":"Old","url":url,"createdAt":4.0});
     state.threads.rows.push(

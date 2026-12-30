@@ -24,22 +24,42 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
 
 /// `sans-serif`, `serif` and `monospace` stand for faces of Windows, also on a
 /// system that does not have them, and then no text is drawn. Each takes the
-/// first installed face of its list, else any face.
-fn set_families(fonts: &mut usvg::fontdb::Database) {
-    let has = |name: &str| {
-        let mut families = fonts.faces().flat_map(|face| &face.families);
-        families.any(|(family, _)| family == name)
-    };
-    let pick = |names: &[&str]| {
-        let any = fonts.faces().find_map(|face| face.families.first());
-        let listed = names.iter().copied().find(|name| has(name));
+/// first installed face of its list, else the first face that fits.
+pub(super) fn set_families(fonts: &mut usvg::fontdb::Database) {
+    let pick = |names: &[&str], monospaced: bool| {
+        let families = || fonts.faces().flat_map(|face| &face.families);
+        let listed = names
+            .iter()
+            .find(|&&name| families().any(|(family, _)| family == name));
+        let fitting = fonts.faces().find(|face| face.monospaced == monospaced);
+        let face = fitting.or_else(|| fonts.faces().next());
+        let other = face.and_then(|face| face.families.first());
         listed
-            .map(str::to_owned)
-            .or_else(|| any.map(|(family, _)| family.clone()))
+            .map(|&name| name.to_owned())
+            .or_else(|| other.map(|(family, _)| family.clone()))
     };
-    let sans = pick(&["Arial", "DejaVu Sans", "Liberation Sans", "Noto Sans"]);
-    let serif = pick(&["Times New Roman", "DejaVu Serif", "Liberation Serif", "Noto Serif"]);
-    let mono = pick(&["Courier New", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"]);
+    let sans = pick(
+        &["Arial", "DejaVu Sans", "Liberation Sans", "Noto Sans"],
+        false,
+    );
+    let serif = pick(
+        &[
+            "Times New Roman",
+            "DejaVu Serif",
+            "Liberation Serif",
+            "Noto Serif",
+        ],
+        false,
+    );
+    let mono = pick(
+        &[
+            "Courier New",
+            "DejaVu Sans Mono",
+            "Liberation Mono",
+            "Noto Sans Mono",
+        ],
+        true,
+    );
     if let Some(sans) = sans {
         fonts.set_sans_serif_family(sans);
     }

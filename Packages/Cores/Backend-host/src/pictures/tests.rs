@@ -179,6 +179,37 @@ fn a_drawing_has_its_text() {
         let drawn = pictures.image(BODY).unwrap();
         server.join().unwrap();
         let pixels = image::load_from_memory(&drawn.png).unwrap().to_rgba8();
-        assert!(pixels.pixels().any(|pixel| pixel.0[3] > 0), "{family}: no text");
+        assert!(
+            pixels.pixels().any(|pixel| pixel.0[3] > 0),
+            "{family}: no text"
+        );
+    }
+}
+
+#[test]
+fn each_generic_family_has_a_face_without_the_fonts_of_windows() {
+    use resvg::usvg::fontdb::{Database, Family, Query};
+    let mut fonts = Database::new();
+    fonts.load_system_fonts();
+    let windows = ["Arial", "Times New Roman", "Courier New"];
+    let gone: Vec<_> = fonts
+        .faces()
+        .filter(|face| {
+            face.families
+                .iter()
+                .any(|(name, _)| windows.contains(&name.as_str()))
+        })
+        .map(|face| face.id)
+        .collect();
+    for face in gone {
+        fonts.remove_face(face);
+    }
+    super::drawing::set_families(&mut fonts);
+    for family in [Family::SansSerif, Family::Serif, Family::Monospace] {
+        let query = Query {
+            families: &[family],
+            ..Query::default()
+        };
+        assert!(fonts.query(&query).is_some(), "{family:?}");
     }
 }
