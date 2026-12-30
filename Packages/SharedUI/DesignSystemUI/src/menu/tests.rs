@@ -159,6 +159,22 @@ fn a_long_menu_at_a_corner_stays_inside_and_scrolls(cx: &mut TestAppContext) {
     assert_eq!(*choices.borrow(), [Some("39".to_owned())]);
 }
 
+#[gpui::test]
+fn a_space_in_a_search_chooses_nothing(cx: &mut TestAppContext) {
+    let (_, cx) = page(cx);
+    let entries = vec![item("one", "New one", true), item("two", "New two", true)];
+    let choices = show(at(10., 10.), entries, cx);
+    cx.simulate_keystrokes("n e w space");
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("space").unwrap(),
+    });
+    cx.run_until_parked();
+    assert!(choices.borrow().is_empty(), "{:?}", choices.borrow());
+    cx.simulate_keystrokes("t enter");
+    cx.run_until_parked();
+    assert_eq!(*choices.borrow(), [Some("two".to_owned())]);
+}
+
 #[test]
 fn a_shortcut_hint_uses_the_names_of_this_system() {
     let shortcut = MenuShortcut {

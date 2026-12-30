@@ -223,6 +223,8 @@ impl MenuView {
             self.typed.clear();
         }
         cx.stop_propagation();
+        // A focused row would take the release of Space as a click.
+        window.prevent_default();
         if letters == " " && self.typed.is_empty() {
             self.confirm(window, cx);
             return;
@@ -384,7 +386,7 @@ impl Render for MenuView {
             // An app that binds Tab for the whole window takes it from the menu.
             .on_action(cx.listener(|menu, _: &Tab, window, cx| menu.close(None, window, cx)))
             .on_action(cx.listener(|menu, _: &BackTab, window, cx| menu.close(None, window, cx)))
-            .on_key_down(cx.listener(Self::key))
+            .capture_key_down(cx.listener(Self::key))
             .children(rows);
         // A press outside closes the menu and reaches nothing below it.
         let outside = div()
