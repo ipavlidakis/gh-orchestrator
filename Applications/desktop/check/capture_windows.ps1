@@ -462,7 +462,7 @@ try {
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'))) {
+    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'))) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         Write-Host "viewer: $name"
@@ -543,6 +543,12 @@ try {
                 Invoke-Click $viewer 652 88
                 Start-Sleep -Seconds 2
                 Save-Window $viewer "$Out/viewer-title-dialog-windows-$scheme.png"
+                Send-Keys $viewer '{ESC}'
+            } elseif ($failure -eq 'picker') {
+                # The gear of the Labels section.
+                Invoke-Click $viewer 983 466
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-label-picker-windows-$scheme.png"
                 Send-Keys $viewer '{ESC}'
             } elseif ($failure -in 'comment', 'silent') {
                 # The row under the Conversation opens the sheet.

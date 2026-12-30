@@ -321,8 +321,8 @@ fi
 close_viewer
 # `long`, `merge`, `pictures` and `threads` are no failures: a long title, also in
 # the smallest window, the Merge status section, a description with pictures,
-# the review threads further down, and the title dialog.
-for failure in offline missing scope long merge pictures threads title; do
+# the review threads further down, the title dialog and the label picker.
+for failure in offline missing scope long merge pictures threads title picker; do
     serve "$failure"
     if open_viewer "-$failure"; then
         sleep 3
@@ -342,6 +342,13 @@ for failure in offline missing scope long merge pictures threads title; do
             front "$viewer" && xdotool mousemove --window "$viewer" 824 87 click 1 || failures+=("open the title dialog")
             sleep 2
             shot title-dialog
+            press Escape
+        fi
+        if [[ $failure == picker ]]; then
+            # The gear of the Labels section.
+            front "$viewer" && xdotool mousemove --window "$viewer" 1157 464 click 1 || failures+=("open the label picker")
+            sleep 2
+            shot label-picker
             press Escape
         fi
         if [[ $failure == threads ]]; then
