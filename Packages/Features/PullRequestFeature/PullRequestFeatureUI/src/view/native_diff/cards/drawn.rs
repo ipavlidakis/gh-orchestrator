@@ -178,11 +178,12 @@ impl NativeDiff {
 /// Reports the height of the card around it.
 fn measure(id: SharedString, view: Entity<NativeDiff>) -> impl IntoElement {
     canvas(
-        move |bounds, _, cx| {
+        move |bounds, window, cx| {
             let height = f32::from(bounds.size.height);
             if view.read(cx).cards.heights.get(&id) != Some(&height) {
                 let (view, id) = (view.clone(), id.clone());
-                cx.defer(move |cx| {
+                // A change during a layout would not be drawn.
+                window.on_next_frame(move |_, cx| {
                     view.update(cx, |view, cx| view.card_measured(id, height, cx));
                 });
             }
