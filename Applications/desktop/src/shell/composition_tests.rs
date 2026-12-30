@@ -56,10 +56,16 @@ impl Storage for NoStorage {
     }
 }
 
+thread_local! {
+    /// The quits that the shell asked for. A GPUI test stays on its thread.
+    static QUITS: Cell<usize> = const { Cell::new(0) };
+}
+
 /// Starts the app and returns its tray.
 fn start(waits_for_tray: bool, cx: &mut TestAppContext) -> Rc<Tray> {
     let shell = Box::leak(Box::new(DesktopShell {
         waits_for_tray,
+        quit: Some(|_| QUITS.set(QUITS.get() + 1)),
         ..Default::default()
     }));
     let tray = shell.tray.clone();
@@ -82,23 +88,25 @@ fn click(tray: &Tray, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-/// Presses the close button of the system on the only window. Returns whether the
-/// window may close: then the shell also quits, which GPUI's test platform ignores.
-fn close_window(cx: &mut TestAppContext) -> bool {
+/// Presses the close button of the system on the only window and returns how often
+/// the shell asked to quit. The button never closes the window itself: the shell
+/// hides it, or quits.
+fn close_window(cx: &mut TestAppContext) -> usize {
     let window = cx.windows()[0];
-    let closed = VisualTestContext::from_window(window, cx).simulate_close();
+    QUITS.set(0);
+    assert!(!VisualTestContext::from_window(window, cx).simulate_close());
     cx.run_until_parked();
-    closed
+    QUITS.take()
 }
 
 /// The windows after a hide. Only Linux cannot hide one, so it removes it.
 const HIDDEN: usize = if cfg!(target_os = "linux") { 0 } else { 1 };
 
 #[gpui::test]
-fn without_a_tray_the_dashboard_opens_and_its_close_closes(cx: &mut TestAppContext) {
+fn without_a_tray_the_dashboard_opens_and_its_close_quits(cx: &mut TestAppContext) {
     start(false, cx);
     assert_eq!(cx.windows().len(), 1);
-    assert!(close_window(cx));
+    assert_eq!(close_window(cx), 1);
 }
 
 #[gpui::test]
@@ -112,7 +120,7 @@ fn with_a_tray_clicks_toggle_and_close_puts_away(cx: &mut TestAppContext) {
     if HIDDEN == 0 {
         click(&tray, cx);
     }
-    assert!(!close_window(cx));
+    assert_eq!(close_window(cx), 0);
     assert_eq!(cx.windows().len(), HIDDEN);
 }
 
@@ -168,12 +176,12 @@ fn two_fast_clicks_open_one_window(cx: &mut TestAppContext) {
 fn a_tray_that_comes_and_goes_changes_what_close_does(cx: &mut TestAppContext) {
     let tray = start(false, cx);
     tray.set_present(true);
-    assert!(!close_window(cx));
+    assert_eq!(close_window(cx), 0);
     if HIDDEN == 0 {
         click(&tray, cx);
     }
     tray.set_present(false);
-    assert!(close_window(cx));
+    assert_eq!(close_window(cx), 1);
 }
 
 #[gpui::test]

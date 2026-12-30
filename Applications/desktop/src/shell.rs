@@ -88,6 +88,8 @@ pub struct DesktopShell {
     pub reads_markup: Option<fn() -> bool>,
     pub notification_obstacle: Option<fn() -> Option<NotificationObstacle>>,
     pub notification_settings: Option<fn()>,
+    /// What the close button of the system calls to quit. A test counts it.
+    pub quit: Option<fn(&mut App)>,
     /// Show the first dashboard of `window` at once, as after a click.
     pub show_at_start: Cell<bool>,
     dashboard: Cell<Option<AnyWindowHandle>>,
@@ -141,13 +143,14 @@ impl ShellHost for DesktopShell {
                 });
             }
             let tray = self.tray.clone();
+            let quit = self.quit.unwrap_or(platform_composition_ui::quit);
             window.on_window_should_close(cx, move |_, cx| {
                 if tray.present() {
                     dismiss(tray.clone(), cx);
                     false
                 } else {
                     // It quits after this update, or asks first. Either way not now.
-                    platform_composition_ui::quit(cx);
+                    quit(cx);
                     false
                 }
             });
