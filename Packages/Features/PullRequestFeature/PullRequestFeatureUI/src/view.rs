@@ -16,6 +16,7 @@ mod participants;
 mod picker;
 mod reviewers;
 mod status_header;
+mod thread_bodies;
 
 pub use picker::{
     PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
@@ -65,6 +66,8 @@ pub struct Viewer {
     checks_scroll: ScrollHandle,
     merge: merge::MergeView,
     pub comment_options: CommentOptions,
+    /// The comments of the threads that the viewer draws itself.
+    thread_bodies: thread_bodies::ThreadBodies,
     comments_scroll: ScrollHandle,
     /// Requested participant avatars. The value is absent until the image arrives.
     avatars: std::collections::BTreeMap<String, Option<std::sync::Arc<gpui::Image>>>,
@@ -106,6 +109,7 @@ impl Viewer {
             checks_scroll: ScrollHandle::new(),
             merge: Default::default(),
             comment_options: Default::default(),
+            thread_bodies: Default::default(),
             comments_scroll: ScrollHandle::new(),
             avatars: Default::default(),
             style: "unified",
@@ -290,6 +294,9 @@ impl gpui::Render for Viewer {
                     self.merge_panel(p, cx).into_any_element()
                 } else {
                     self.request_comment_avatars();
+                    if self.host.drawn {
+                        self.sync_thread_bodies(cx);
+                    }
                     self.comments_panel(p).into_any_element()
                 };
                 body = body.child(div().flex().flex_1().min_h_0().child(panel));

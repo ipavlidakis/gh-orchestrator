@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 /// One comment or description.
+#[derive(Clone, PartialEq)]
 pub struct Source {
     /// The id that GitHub gives the comment. It stays across refreshes.
     pub id: String,

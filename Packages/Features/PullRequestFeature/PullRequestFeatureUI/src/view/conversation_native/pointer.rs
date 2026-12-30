@@ -209,6 +209,9 @@ impl ConversationView {
 
     /// The distance between a drag and the list.
     fn overshoot(&self) -> f32 {
+        if self.flow {
+            return 0.; // The view around it scrolls, not this one.
+        }
         let bounds = self.list.viewport_bounds();
         let y = self.pointer.at.y;
         f32::from(y - bounds.top()).min(0.) + f32::from(y - bounds.bottom()).max(0.)
