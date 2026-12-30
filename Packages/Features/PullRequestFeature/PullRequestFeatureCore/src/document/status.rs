@@ -286,6 +286,8 @@ pub fn status(state: &State, chosen: Option<MergeMethod>, bypass: bool) -> Value
             "title":action.title(), "enabled":enabled, "idle":idle, "methods":titles,
             "method":state.merge_method(chosen).map(MergeMethod::title),
             "primary":matches!(action, StatusAction::Merge(..)),
+            // It only opens a page of GitHub.
+            "browser":matches!(action, StatusAction::Browser(..)),
         })
     });
     let (symbol, tint) = match status {

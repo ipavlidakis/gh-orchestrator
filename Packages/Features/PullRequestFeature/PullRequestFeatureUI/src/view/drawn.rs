@@ -44,7 +44,10 @@ impl Viewer {
         let open = Rc::new(
             move |url: &str, cx: &mut App| match url.strip_prefix("section:") {
                 Some(section) => status_card_event(id, "status-section", section, cx),
-                None => open_browser(url, cx),
+                None => match url.strip_prefix("action:") {
+                    Some(title) => status_card_event(id, "status-action", title, cx),
+                    None => open_browser(url, cx),
+                },
             },
         );
         let (pictures, shots) = (self.avatars.clone(), self.shots.clone());
