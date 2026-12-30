@@ -140,6 +140,10 @@ impl Engine {
             "read" if payload["_0"].get("actionsFeature").is_some() => {
                 self.read_actions(ticket, scope, &payload["_0"]["actionsFeature"]["_0"]);
             }
+            "write" if payload["_0"].get("viewer").is_some() => {
+                let write = &payload["_0"]["viewer"]["_0"];
+                self.write_viewer(ticket, scope, write, &payload["command"]);
+            }
             "write" => self.write_actions(ticket, scope, &payload["_0"]),
             "synchronize" => match payload["wait"].as_bool() {
                 Some(wait) if scope != 0 => self.synchronize(ticket, scope, wait),

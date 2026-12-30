@@ -13,6 +13,7 @@ const DISPLAY_ORDER: u32 = 4;
 const NAME_KEY: u32 = 5;
 const JOB_EQUALITY: u32 = 6;
 const URL_PARTS: u32 = 8;
+const CANONICAL_NAME: u32 = 9;
 
 /// The text conversions that the Swift host does with Foundation. `None` means the text is not
 /// convertible. An implementation must not panic.
@@ -35,8 +36,9 @@ pub fn platform_calls() -> usize {
     PLATFORM_CALLS.load(Ordering::Relaxed)
 }
 
-/// ponytail: day starts and canonical names have no conversion yet. Status 2 fails the operation,
-/// so no date or name is ever invented.
+/// ponytail: day starts have no conversion yet, and canonical names only for ASCII text, which is
+/// already canonical (GitHub node IDs are ASCII). Status 2 fails the operation, so no date or name
+/// is ever invented.
 extern "C" fn convert(
     context: *mut c_void,
     _: u64,
@@ -55,6 +57,7 @@ extern "C" fn convert(
         NAME_KEY,
         JOB_EQUALITY,
         URL_PARTS,
+        CANONICAL_NAME,
     ];
     if !supported.contains(&operation) {
         PLATFORM_CALLS.fetch_add(1, Ordering::Relaxed);
@@ -83,6 +86,11 @@ extern "C" fn convert(
             None => return 1,
         },
         NAME_KEY => Some(platform.name_key(text)),
+        CANONICAL_NAME if text.is_ascii() => Some(text.to_owned()),
+        CANONICAL_NAME => {
+            PLATFORM_CALLS.fetch_add(1, Ordering::Relaxed);
+            return 2;
+        }
         order => {
             reply.value = match order {
                 REPOSITORY_ORDER => platform.repository_order(text, other) as i64,

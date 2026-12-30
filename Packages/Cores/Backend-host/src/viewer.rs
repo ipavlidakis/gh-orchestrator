@@ -3,6 +3,7 @@
 
 pub(crate) mod actions;
 pub(crate) mod shape;
+pub(crate) mod writes;
 
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
@@ -76,6 +77,12 @@ pub(crate) enum Expected {
         dashboard: bool,
         confirm: bool,
     },
+    /// A write of this scope. Without a value, its reply only acknowledges.
+    ViewerWrite {
+        command: Uuid,
+        acknowledged: bool,
+    },
+    ConfirmComment,
 }
 
 pub(crate) enum Request {
@@ -137,6 +144,10 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
                 _ => Err("invalidMessage"),
             }
         }
+        "confirmComment" => {
+            let (code, rest) = writes::confirmation(fields)?;
+            Ok(Request::Read(code, rest, Expected::ConfirmComment))
+        }
         // ponytail: the Actions reads join with their codecs.
         _ => Err("unavailable"),
     }
@@ -165,7 +176,12 @@ fn append(bytes: &mut Vec<u8>, text: &Value) -> Result<(), &'static str> {
 }
 
 fn read_reply(name: &str, value: Value) -> Value {
-    json!({"read": {"_0": {"viewer": {"_0": {name: {"_0": value}}}}}})
+    read_reply_value(name, json!({"_0": value}))
+}
+
+/// A read reply whose case may have no value.
+fn read_reply_value(name: &str, case: Value) -> Value {
+    json!({"read": {"_0": {"viewer": {"_0": {name: case}}}}})
 }
 
 /// The reply of one GraphQL read.
@@ -221,7 +237,9 @@ pub(crate) fn reply(
                 | Expected::Patch(_)
                 | Expected::Actions(_)
                 | Expected::JobLog
-                | Expected::Write { .. } => {
+                | Expected::Write { .. }
+                | Expected::ViewerWrite { .. }
+                | Expected::ConfirmComment => {
                     return Err("invalidMessage");
                 }
             }

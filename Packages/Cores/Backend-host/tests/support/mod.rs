@@ -3,6 +3,8 @@
 #![allow(dead_code)] // Each test target uses a part of this.
 
 pub mod golden;
+#[cfg(unix)]
+pub mod once;
 pub mod scripted;
 
 use gh_backend::{Backend, Message, ScopeId};

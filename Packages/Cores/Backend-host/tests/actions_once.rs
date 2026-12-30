@@ -6,123 +6,24 @@
 mod support;
 
 use gh_backend::{Backend, Scope, ScopeId, viewer as wire};
-use gh_backend_host::{
-    Config, Endpoint, GitHubCli, Request, Response, SystemClock, Transport, TransportError,
-    UreqTransport,
-};
 use gh_settings::Category;
 use serde_json::{Value, json};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::Sender;
 use std::time::Duration;
+use support::once::*;
 use support::scripted::{address, pull_request};
 use support::*;
 use uuid::Uuid;
 
-/// Longer than a test waits, so a held POST can end only for the reason under test.
-const NEVER: Duration = Duration::from_secs(600);
 const HEAD: &str = "0123456789012345678901234567890123456789";
 
-/// GitHub mode, with each request sent to the loopback server. It reports each retry POST that
-/// ended.
-struct Loopback(UreqTransport, u16, Sender<()>);
-
-impl Transport for Loopback {
-    fn send(&self, request: &Request, cancel: &AtomicBool) -> Result<Response, TransportError> {
-        let path = request.url.strip_prefix("https://api.github.com").unwrap();
-        let rewired = Request {
-            url: format!("http://127.0.0.1:{}{path}", self.1),
-            headers: request.headers.clone(),
-            body: request.body.clone(),
-            limit: request.limit,
-            truncate: request.truncate,
-        };
-        let result = self.0.send(&rewired, cancel);
-        if rewired.body.is_some() && rewired.url.contains("/rerun") {
-            let _ = self.2.send(());
-        }
-        result
-    }
+/// The reads of an actions details, and the start of a rerun.
+trait Actions {
+    fn selection(&mut self, scope: ScopeId) -> Value;
+    fn preflight(&self);
 }
 
-struct Run {
-    caller: Caller,
-    server: Server,
-    authority: Uuid,
-    /// The heads of the POSTs that reached the server, GraphQL reads excluded.
-    posts: Vec<String>,
-    answered: Receiver<()>,
-}
-
-impl Run {
-    fn new(gh: &FakeGh, timeout: Duration) -> Self {
-        let server = Server::new();
-        let (ended, answered) = mpsc::channel();
-        let caller = Caller::from_config(Config {
-            endpoint: Endpoint::GitHub,
-            clock: Arc::new(SystemClock::default()),
-            credentials: Arc::new(GitHubCli {
-                executables: vec![gh.path()],
-                timeout: WAIT,
-            }),
-            transport: Arc::new(Loopback(
-                UreqTransport::new(timeout, timeout),
-                server.port,
-                ended,
-            )),
-        });
-        let mut run = Self {
-            caller,
-            server,
-            authority: Uuid::nil(),
-            posts: Vec::new(),
-            answered,
-        };
-        run.answer(json!({"login": "first"}));
-        let (_, slot) = run.caller.submit("status");
-        run.authority = run.caller.wait(&slot).authority.unwrap();
-        run
-    }
-
-    fn answer(&self, body: Value) {
-        self.server
-            .answer(Answer::Json(200, body.to_string().into_bytes()));
-    }
-
-    fn start(&mut self, scope: ScopeId, command: Value) -> (gh_backend::Ticket, Slot) {
-        self.caller.send(scope, Some(self.authority), command)
-    }
-
-    fn send(&mut self, scope: ScopeId, command: Value) -> Outcome {
-        let (_, slot) = self.start(scope, command);
-        self.caller.wait(&slot)
-    }
-
-    /// Reads request heads until the retry POST arrives.
-    fn posted(&mut self) {
-        loop {
-            let head = self.server.arrived();
-            if is_retry(&head) {
-                return self.posts.push(head);
-            }
-        }
-    }
-
-    /// The retry POSTs that the server ever saw, after a quiet moment for a late repeat.
-    fn total(&mut self) -> usize {
-        while let Ok(head) = self
-            .server
-            .requests
-            .recv_timeout(Duration::from_millis(500))
-        {
-            if is_retry(&head) {
-                self.posts.push(head);
-            }
-        }
-        self.posts.len()
-    }
-
+impl Actions for Run {
     /// The selection of the details of a failed job.
     fn selection(&mut self, scope: ScopeId) -> Value {
         let url = "https://github.com/fixture/project/actions/runs/918/job/49";
@@ -153,10 +54,6 @@ impl Run {
     }
 }
 
-fn is_retry(head: &str) -> bool {
-    head.starts_with("post ") && head.lines().next().unwrap().contains("/rerun")
-}
-
 fn job(head: &str) -> Value {
     json!({"id": 49, "run_id": 918, "run_attempt": 1, "head_sha": head, "name": "Tests",
         "status": "completed", "conclusion": "failure"})
@@ -181,23 +78,17 @@ fn failed_jobs(selection: &Value, command: Uuid) -> Value {
     json!({"write": feature(json!({"rerunFailedJobs": fields}))})
 }
 
-fn uncertain(command: Uuid) -> Value {
-    json!({"backend": {"_0": {"uncertain": {"command": command}}}})
-}
-
 /// Starts a rerun and holds its POST. Dropping the sender closes the connection.
 fn held(run: &mut Run, scope: ScopeId) -> (Value, Uuid, gh_backend::Ticket, Slot, Sender<Vec<u8>>) {
     let selection = run.selection(scope);
     run.preflight();
     let release = run.server.hold();
     let command = Uuid::new_v4();
+    run.quiet();
     let (ticket, slot) = run.start(scope, failed_jobs(&selection, command));
-    run.posted();
+    // The access check and the run, then the POST.
+    run.posted(2);
     (selection, command, ticket, slot, release)
-}
-
-fn viewer(run: &mut Run) -> ScopeId {
-    run.caller.host.open(Scope::PullRequest(address())).unwrap()
 }
 
 #[test]
@@ -205,7 +96,7 @@ fn a_timeout_or_a_lost_connection_is_not_repeated() {
     let gh = FakeGh::new();
     for (timeout, offline) in [(Duration::from_secs(1), false), (WAIT, true)] {
         let mut run = Run::new(&gh, timeout);
-        let scope = viewer(&mut run);
+        let scope = run.viewer();
         let (selection, command, _, slot, release) = held(&mut run, scope);
         // Offline closes the connection with no answer. Otherwise the request times out.
         let release = (!offline).then_some(release);
@@ -220,7 +111,7 @@ fn a_timeout_or_a_lost_connection_is_not_repeated() {
 fn a_rejected_token_is_not_repeated() {
     let gh = FakeGh::new();
     let mut run = Run::new(&gh, WAIT);
-    let scope = viewer(&mut run);
+    let scope = run.viewer();
     let selection = run.selection(scope);
     run.preflight();
     run.server.answer(Answer::Json(
@@ -238,7 +129,7 @@ fn a_rejected_token_is_not_repeated() {
 fn a_cancelled_retry_keeps_its_one_post() {
     let gh = FakeGh::new();
     let mut run = Run::new(&gh, NEVER);
-    let scope = viewer(&mut run);
+    let scope = run.viewer();
     let (selection, command, ticket, slot, release) = held(&mut run, scope);
     run.caller.host.cancel(ticket);
     // The POST was sent, so the answer is not "cancelled".
@@ -248,51 +139,17 @@ fn a_cancelled_retry_keeps_its_one_post() {
     assert_eq!(run.total(), 1);
 }
 
-/// What ends the session or the scope of a waiting retry.
-#[derive(Clone, Copy, Debug)]
-enum End {
-    Account,
-    Rejected,
-    Close,
-}
-
-fn end(run: &mut Run, scope: ScopeId, how: End) {
-    match how {
-        End::Account => {
-            run.answer(json!({"login": "second"}));
-            let (_, connected) = run.caller.submit("connectGitHubCLI");
-            let connected = run.caller.wait(&connected);
-            assert!(connected.success, "{connected:?}");
-        }
-        End::Rejected => {
-            run.server.answer(Answer::Json(
-                401,
-                br#"{"message":"Bad credentials"}"#.to_vec(),
-            ));
-            let read = run.send(scope, wire::request(&address(), "summary", json!({})));
-            assert_eq!(read.value, json!({"backend": {"_0": {"signedOut": {}}}}));
-        }
-        End::Close => run.caller.host.close(scope),
-    }
-}
-
 #[test]
 fn a_sent_retry_stays_uncertain_when_its_session_or_scope_ends() {
     let gh = FakeGh::new();
-    for how in [End::Account, End::Rejected, End::Close] {
+    for how in ENDS {
         let mut run = Run::new(&gh, NEVER);
-        let scope = viewer(&mut run);
+        let scope = run.viewer();
         let (_, command, _, slot, release) = held(&mut run, scope);
         end(&mut run, scope, how);
         // A second answer would panic in the completion.
         assert_eq!(run.caller.wait(&slot).value, uncertain(command), "{how:?}");
-        // GitHub answers late. A second answer would panic in the completion.
-        release.send(b"{}".to_vec()).unwrap();
-        run.answered.recv_timeout(WAIT).expect("the late answer");
-        // The worker hands its result to the engine after the transport returns.
-        std::thread::sleep(Duration::from_millis(200));
-        let (_, status) = run.caller.submit("status");
-        run.caller.wait(&status);
+        run.answer_late(release);
         assert_eq!(run.total(), 1, "{how:?}");
     }
 }
@@ -300,12 +157,12 @@ fn a_sent_retry_stays_uncertain_when_its_session_or_scope_ends() {
 #[test]
 fn a_retry_that_was_not_sent_fails_when_its_session_or_scope_ends() {
     let gh = FakeGh::new();
-    for how in [End::Account, End::Rejected, End::Close] {
+    for how in ENDS {
         let mut run = Run::new(&gh, NEVER);
-        let scope = viewer(&mut run);
+        let scope = run.viewer();
         let selection = run.selection(scope);
         // The read before the POST is held.
-        while run.server.requests.try_recv().is_ok() {}
+        run.quiet();
         let release = run.server.hold();
         let (_, slot) = run.start(scope, failed_jobs(&selection, Uuid::new_v4()));
         run.server.arrived();
@@ -324,7 +181,7 @@ fn a_retry_that_was_not_sent_fails_when_its_session_or_scope_ends() {
 fn a_rejected_token_on_the_log_api_signs_out() {
     let gh = FakeGh::new();
     let mut run = Run::new(&gh, WAIT);
-    let scope = viewer(&mut run);
+    let scope = run.viewer();
     let selection = run.selection(scope);
     run.server.answer(Answer::Json(
         401,
@@ -418,8 +275,10 @@ fn a_configuration_change_retires_a_sent_retry() {
     let release = run.server.hold();
     let command = Uuid::new_v4();
     let rerun = json!({"write": job_command("rerunJob", &reference, command)});
+    run.quiet();
     let (_, slot) = run.start(scope, rerun.clone());
-    run.posted();
+    // The run, its jobs, the access check and the run again.
+    run.posted(4);
     assert!(configure(&mut run, Uuid::new_v4()));
     assert_eq!(run.caller.wait(&slot).value, uncertain(command));
     drop(release);

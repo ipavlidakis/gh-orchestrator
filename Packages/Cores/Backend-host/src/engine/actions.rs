@@ -117,7 +117,6 @@ impl Engine {
         match (dashboard.is_object(), failed.is_object()) {
             (true, _) => self.retry(ticket, scope, dashboard, true, false),
             (_, true) => self.retry(ticket, scope, failed, false, false),
-            // ponytail: the viewer writes join with their slice.
             _ => self.fail(ticket, "unavailable"),
         }
     }

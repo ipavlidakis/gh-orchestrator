@@ -1,6 +1,7 @@
 //! The worker threads and the HTTP attempts that the bridge starts.
 
 use super::actions::WRITE_HTTP;
+use super::viewer_writes::VIEWER_HTTP;
 use super::{Engine, HTTP, Input, LARGE_START, MAX_WORKERS, PATCH_START};
 use crate::Endpoint;
 use crate::credentials::Token;
@@ -159,12 +160,16 @@ impl Engine {
         // The bridge drops a rejected account's work, so its waiting requests end first. A write
         // that was rejected itself gets the bridge's answer before that.
         let rejected = code == 401 && self.check.is_none();
-        let own_write = attempt >> 63 != 0;
+        let own_write = attempt >> 62 != 0;
         if rejected && !own_write {
             self.sign_out_waiting();
         }
-        // The top bit marks the direct requests of an Actions write.
-        let tag = if attempt >> 63 == 0 { HTTP } else { WRITE_HTTP };
+        // The top two bits mark the direct requests: of a viewer write, or of an Actions write.
+        let tag = match attempt >> 62 {
+            0 => HTTP,
+            1 => VIEWER_HTTP,
+            _ => WRITE_HTTP,
+        };
         if self.apply(scope, tag, code, attempt, &headers, &body) != 0 {
             // The bridge refused this response, for example an informational status.
             self.apply(scope, tag, 0, attempt, &[], &[]);
