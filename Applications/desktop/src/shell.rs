@@ -1,0 +1,99 @@
+//! The shell of a system without a tray so far: the dashboard is a normal
+//! window, and closing it ends the app.
+
+use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
+use gpui::{
+    App, TitlebarOptions, Window, WindowBackgroundAppearance, WindowKind, WindowOptions, px, size,
+};
+use platform_composition_ui::{ShellHost, WindowEvent};
+
+const APP_ID: &str = "com.ipavlidakis.GHOrchestrator";
+
+pub struct NormalWindowShell;
+
+impl ShellHost for NormalWindowShell {
+    fn icons(&self) -> &'static dyn IconSource {
+        &Octicons
+    }
+
+    fn menu_port(&self) -> &'static dyn MenuPort {
+        &GpuiMenus
+    }
+
+    /// There is no menu bar.
+    fn install_menus(&self, _: Vec<gpui::Menu>, _: &mut App) {}
+
+    /// There is no tray, so no event comes.
+    fn install(&self, _: Box<dyn Fn(WindowEvent)>) {}
+
+    fn watch(&self, window: &Window, dashboard: bool, cx: &mut App) {
+        if dashboard {
+            window.on_window_should_close(cx, |_, cx| {
+                cx.quit();
+                true
+            });
+        }
+    }
+
+    fn window_options(&self, options: &mut WindowOptions, dashboard: bool) {
+        options.app_id = Some(APP_ID.into());
+        options.show = true;
+        options.focus = true;
+        // The system draws the title bar and its buttons.
+        options.titlebar = Some(TitlebarOptions {
+            title: Some(
+                if dashboard {
+                    "GHOrchestrator"
+                } else {
+                    "GHOrchestrator Settings"
+                }
+                .into(),
+            ),
+            ..Default::default()
+        });
+        options.app_owns_titlebar_drag = false;
+        options.window_background = WindowBackgroundAppearance::Opaque;
+        if dashboard {
+            options.kind = WindowKind::Normal;
+            options.is_movable = true;
+            options.is_minimizable = true;
+        }
+    }
+
+    fn visible(&self, _: &Window) -> bool {
+        true
+    }
+
+    fn show_dashboard(&self, window: &Window, show: bool, _: f32, _: bool) -> bool {
+        if show {
+            window.activate_window();
+        }
+        true
+    }
+
+    fn resize_dashboard(&self, window: &mut Window, height: f32) {
+        let width = window.viewport_size().width;
+        window.resize(size(width, px(height)));
+    }
+
+    fn show_settings(&self, window: &Window) {
+        window.activate_window();
+    }
+
+    fn activate_settings(&self, window: &Window) {
+        window.activate_window();
+    }
+
+    fn can_dismiss_dashboard(&self) -> bool {
+        false
+    }
+
+    /// Linux cannot hide a window. A later tray opens a new one.
+    fn keeps_hidden_dashboard(&self) -> bool {
+        !cfg!(target_os = "linux")
+    }
+
+    fn version(&self) -> &str {
+        env!("CARGO_PKG_VERSION")
+    }
+}

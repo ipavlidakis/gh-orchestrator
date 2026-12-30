@@ -34,7 +34,7 @@ impl ShellHost for MacShell {
         });
     }
 
-    fn watch(&self, window: &Window, dashboard: bool) {
+    fn watch(&self, window: &Window, dashboard: bool, _cx: &mut App) {
         native::watch(window, dashboard);
     }
 
@@ -52,7 +52,7 @@ impl ShellHost for MacShell {
         native::dashboard(window, show, height, restore_focus)
     }
 
-    fn resize_dashboard(&self, window: &Window, height: f32) {
+    fn resize_dashboard(&self, window: &mut Window, height: f32) {
         native::resize_dashboard(window, height);
     }
 
