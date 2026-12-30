@@ -354,7 +354,8 @@
 - goal: open a pull request in a GPUI window on Linux and Windows, to read it.
 - scope: `viewer/` compiles on each system. [`drawn_host`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/host.rs) replaces the macOS services, and [`drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/drawn.rs) draws the Conversation and the thread comments. Thread comments use the Markdown view of the Conversation, in Comments and in the cards of Files changed, which [`cards/drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/native_diff/cards/drawn.rs) draws at the line of the thread with the Resolved or Outdated state. The Merge status section is the macOS one without its merge, auto-merge, bypass and lifecycle controls. Its write controls are Viewed on each file and Resolve or Unresolve on each thread in Comments. A change without an answer is not sent again: the viewer checks or reloads first. There is no other write control, and one "Open in GitHub" button. The app check clicks Viewed and Resolve against the loopback server, once with answers and once with none, and fails when either is not sent exactly one time.
 - A link keeps opening the browser until the backend host has the reads, in this order: the pull request scope, `summary`, `activity`, `threads`, `replies`, `files`, `patchPage`, `checks`, Actions details, `reviewRequests`, `projectItems`.
-- gates before the viewer replaces the browser for users:
+- "In App" is a choice in Settings in every build, so that a person can try the viewer. The default stays the browser. Without a session and for a host that is not github.com, a link opens the browser. Without a network, a viewer of a connected account shows the error. A link that arrives while the app reconnects waits for the connection, as on macOS.
+- gates before "In App" becomes the default:
   - Conversation has no review threads. Its timeline has one line for each commit and change, without "Copy commit SHA".
   - The file list of Files changed has no search or extension filter.
   - No avatars. A link to a line of a diff opens the browser.
@@ -366,7 +367,7 @@
 - accessibility: the error and progress lines of the dashboard, the viewer and Settings are live regions, polite for progress and assertive for a failure (`live_status` and `live_alert` in `gh_design_system`, over a direct `accesskit` dependency). Unit tests read the nodes. No runner reads the AT-SPI event or the UI Automation property, and the update check lines are not live. A real VoiceOver, Orca and Narrator run is for a person.
 - check in PR B, with that window: the portable host sends times in seconds from 2001, as `relative_time` expects; and long comment text wraps in the thread comments.
 - coverage: a green run on a Mac does not prove the desktop app crates. `cargo check` for Linux and Windows fails there in `aws-lc-sys`, which needs a C cross toolchain; only the runners build `gh_desktop_app`, `gh_linux_app` and `gh_windows_app`. The libraries below them are checked for both targets after a merge.
-- Wayland: `mutter.py` opens one viewer on Mutter and checks its title bar, title, header, move, minimize and close, in light and dark. Keys in the viewer have no result on Wayland. "In App" needs a person to accept these captures before it is enabled for users.
+- Wayland: `mutter.py` opens one viewer on Mutter and checks its title bar, title, header, move, minimize and close, in light and dark. Keys in the viewer have no result on Wayland. The owner accepted a test of "In App" on real computers, not yet its look. A release waits for the result of that person.
 
 ### P3a: GPUI Menu
 - status: `in_progress` (second part of P3a; local branch on top of the text field)

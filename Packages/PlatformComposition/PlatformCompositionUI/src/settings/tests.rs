@@ -8,6 +8,7 @@ use gh_platform::{Appearance, Platform, Storage, WebUrl};
 use gpui::{TestAppContext, VisualTestContext};
 use platform_composition_core::dashboard::Authority;
 use platform_composition_core::frontend::Frontend;
+use platform_composition_core::settings::OpenDestination;
 use std::{
     cell::{Cell, RefCell},
     io,
@@ -176,4 +177,21 @@ fn the_sidebar_is_one_tab_stop(cx: &mut TestAppContext) {
     assert_eq!(changes.get(), 0);
     after("space");
     assert_eq!(changes.get(), 1, "one change of the system for one press");
+}
+
+#[gpui::test]
+fn a_person_can_choose_the_view_of_the_app(cx: &mut TestAppContext) {
+    let (view, _, cx) = open(cx);
+    let mut after = |keys: &str| {
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let composition = view.read(cx).composition.borrow();
+            composition.frontend.settings().open_destination
+        })
+    };
+    // The browser, until a person chooses. The control follows Start at login.
+    assert_eq!(after("tab tab"), OpenDestination::Browser);
+    assert_eq!(after("right"), OpenDestination::InApp);
+    assert_eq!(after("left"), OpenDestination::Browser);
 }

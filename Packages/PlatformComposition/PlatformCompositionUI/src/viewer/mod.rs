@@ -188,10 +188,6 @@ pub(super) fn route(composition: &crate::Composition, url: &str, cx: &mut App) {
         open(composition, link, cx);
         return;
     }
-    if !crate::platform::shell().in_app_viewer() {
-        open_browser(composition, url, cx);
-        return;
-    }
     let status = composition.borrow().frontend.backend_status().clone();
     match status {
         BackendStatus::Ready(_) => open(composition, link, cx),

@@ -67,11 +67,6 @@ pub trait ShellHost {
     fn version(&self) -> &str {
         ""
     }
-    /// Whether a person can read a pull request in a window of the app. A system
-    /// that says no opens the browser, whatever the settings say.
-    fn in_app_viewer(&self) -> bool {
-        true
-    }
     /// Where a system without the updater reads the latest release. Without
     /// one there is no update notice.
     fn releases(&self) -> Option<std::sync::Arc<dyn ReleaseSource>> {
