@@ -29,7 +29,9 @@ try {
     }
     git init -q $bucket
     Commit first
-    scoop bucket add gho $bucket
+    # Scoop takes an address only, not a folder.
+    scoop bucket add gho "file:///$($bucket.Replace('\', '/'))"
+    Check (Test-Path "$scoop\buckets\gho\bucket\gh-orchestrator.json") 'The bucket was not added.'
     scoop install gho/gh-orchestrator
     scoop list
 
