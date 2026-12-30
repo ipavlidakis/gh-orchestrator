@@ -193,9 +193,11 @@ impl Body {
 
 impl Builder {
     fn content(&mut self, source: &Source) {
+        // A comment that waits for its review has no HTML of GitHub yet.
+        let html = !source.html.is_empty() || source.markdown.is_empty();
         let parsed = html::parse(&source.html)
             .ok()
-            .filter(|document| document.unsupported.is_empty());
+            .filter(|document| html && document.unsupported.is_empty());
         let Some(document) = parsed else {
             // A review without text has no block.
             if source.markdown.is_empty() && source.row.is_some() {

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::view::question::Card;
-use gh_design_system::{Radio, radio_group};
+use gh_design_system::{Radio, label, radio_group, typography};
 use gpui::AnyElement;
 
 /// The choices "Comment", "Approve" and "Request changes".
@@ -36,6 +36,62 @@ pub(super) fn outcome(model: &Value, id: u64, generation: u64, p: Palette) -> An
             let action = json!({"kind": "event", "event": event});
             sheet_action(id, generation, action, cx);
         },
+    )
+}
+
+/// The comments that go out with the review, each with its Delete.
+pub(super) fn pending<F>(
+    model: &Value,
+    p: Palette,
+    remove: &impl Fn(String) -> F,
+) -> Option<Stateful<Div>>
+where
+    F: Fn(&mut Window, &mut App) + Clone + 'static,
+{
+    let comments = model["review"]["pending"].as_array()?;
+    if comments.is_empty() {
+        return None;
+    }
+    let editable = model["editable"] == true;
+    let rows = comments.iter().map(|comment| {
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        let (path, line) = (text(&comment["path"]), text(&comment["line"]));
+        let id = text(&comment["comment"]["id"]);
+        let place = format!("{path} · {line}");
+        let delete = gh_design_system::button_with_accessible_name(
+            SharedString::from(format!("viewer-pending-delete:{id}")),
+            "Delete",
+            format!("Delete pending comment, {path}, {line}"),
+            ButtonStyle::Small,
+            editable,
+            p,
+            remove(id),
+        );
+        column()
+            .gap_1()
+            .child(
+                gh_design_system::row()
+                    .gap_2()
+                    .child(label(place, typography::METADATA, p.secondary).flex_1())
+                    .child(delete),
+            )
+            .child(div().child(text(&comment["comment"]["body"])))
+    });
+    let title = match comments.len() {
+        1 => "1 pending comment".to_owned(),
+        count => format!("{count} pending comments"),
+    };
+    Some(
+        column()
+            .id("viewer-review-pending")
+            .role(Role::Group)
+            .aria_label(title.clone())
+            // Its own scroll, so that Submit stays in a small window.
+            .max_h(px(160.))
+            .overflow_y_scroll()
+            .gap_2()
+            .child(label(title, typography::METADATA, p.foreground))
+            .children(rows),
     )
 }
 
@@ -126,8 +182,14 @@ impl Viewer {
         let keep = self.set_discarding(false, cx);
         let (id, generation) = (self.id, sheet.generation);
         let title = "Discard this review?";
-        let detail = "Your review comment will be deleted. Nothing has been sent to GitHub, \
-                      and you can\u{2019}t undo this.";
+        let comments = match self.state.writes.formal.annotations.len() {
+            0 => "Your review comment".to_owned(),
+            1 => "Your review and 1 pending comment".to_owned(),
+            count => format!("Your review and {count} pending comments"),
+        };
+        let detail = format!(
+            "{comments} will be deleted. Nothing has been sent to GitHub, and you can\u{2019}t undo this."
+        );
         let yes = button(
             "viewer-review-drop",
             "Discard review",
@@ -139,7 +201,7 @@ impl Viewer {
         Card {
             ids: ["viewer-review-discard", "viewer-review-discard-card"],
             title,
-            detail,
+            detail: &detail,
             focus: &sheet.focus,
             cancel: ["viewer-review-keep", "Cancel"],
             no: keep,

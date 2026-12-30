@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the app with the fixture on a virtual display and capture its window.
-# Usage: capture_linux.sh x11|wayland <app binary> <output directory> light|dark
+# Usage: capture_linux.sh x11|wayland <app binary> <output directory> light|dark reading|writing
+# The two parts run on runners of their own, so that each stays below its time limit.
 # The `missing-gh` capture is the same app with a `gh` that does not exist.
 set -euo pipefail
 
@@ -8,6 +9,10 @@ backend=${1:-}
 binary=${2:?app binary}
 out=${3:?output directory}
 scheme=${4:?light or dark}
+part=${5:?reading or writing}
+[[ $part == reading || $part == writing ]] || { echo "Unknown part: $part" >&2; exit 2; }
+# The changes are checked on X11 only.
+[[ $part == reading || $backend == x11 ]] || exit 0
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 # A session bus of its own, for the portal that says light or dark.
@@ -87,6 +92,56 @@ serve() {
 }
 serve
 
+# The pull request viewer. Only the setting opens it, and only in the fixture build.
+# Before this call, a click on a title opens the browser.
+in_app() {
+    mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
+    echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
+}
+# A failed step does not end the run, so that one run shows every step.
+failures=()
+
+# The whole screen, so that a capture shows also a step that went wrong.
+shot() {
+    echo "viewer $backend $scheme: $1"
+    import -window root "png24:$out/viewer-$1-$backend-$scheme.png" || failures+=("capture $1")
+}
+
+# Raises a window and gives it the keyboard. There is no window manager.
+front() {
+    xdotool windowraise "$1" windowfocus --sync "$1"
+    sleep 1
+}
+
+# Types text.
+say() { xdotool type --delay 100 "$1"; sleep 0.5; }
+
+# Sends keys to the viewer.
+press() {
+    front "$viewer" && xdotool key --delay 200 "$@" || failures+=("press $*")
+}
+
+# Starts the app and opens the first pull request of the list.
+open_viewer() {
+    viewer=''
+    echo "viewer $backend $scheme: open$1"
+    GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/app-$backend-viewer$1-$scheme.log" 2>&1 &
+    app_pid=$!
+    sleep 10
+    dashboard=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
+    xdotool mousemove --window "$dashboard" 80 131 click 1
+    sleep 5
+    viewer=$(timeout 30 xdotool search --sync --name '^elsewhere/library #1$' | head -n 1)
+    [[ -n $viewer ]] || { failures+=("open the viewer $1"); shot "open$1"; return 1; }
+}
+
+close_viewer() {
+    kill "$app_pid" 2>/dev/null || failures+=("the app ended early")
+    wait "$app_pid" 2>/dev/null || true
+}
+
+# Reading: the launch, the editor, and what the viewer shows.
+if [[ $part == reading ]]; then
 capture() {
     if [[ $backend == x11 ]]; then
         window=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
@@ -208,7 +263,6 @@ wait "$app_pid" 2>/dev/null || true
 # ponytail: X11 only here. Mutter covers Wayland in mutter.py.
 [[ $backend == x11 ]] || exit 0
 edit() { xdotool key --delay 100 "$@"; sleep 0.5; }
-say() { xdotool type --delay 100 "$1"; sleep 0.5; }
 editor_shot() {
     import -window "$window" "png24:$out/editor-$1-$backend-$scheme.png"
 }
@@ -241,48 +295,7 @@ wait "$app_pid" 2>/dev/null || true
 printf 'one\ntwo\nthree\nend' | cmp - "$out/submitted-$backend-$scheme" \
     || { echo 'The editor submitted something else.' >&2; cat "$out/submitted-$backend-$scheme" >&2; exit 1; }
 
-# The pull request viewer. Only the setting opens it, and only in the fixture build.
-mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
-echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
-# A failed step does not end the run, so that one run shows every step.
-failures=()
-
-# The whole screen, so that a capture shows also a step that went wrong.
-shot() {
-    echo "viewer $backend $scheme: $1"
-    import -window root "png24:$out/viewer-$1-$backend-$scheme.png" || failures+=("capture $1")
-}
-
-# Raises a window and gives it the keyboard. There is no window manager.
-front() {
-    xdotool windowraise "$1" windowfocus --sync "$1"
-    sleep 1
-}
-
-# Sends keys to the viewer.
-press() {
-    front "$viewer" && xdotool key --delay 200 "$@" || failures+=("press $*")
-}
-
-# Starts the app and opens the first pull request of the list.
-open_viewer() {
-    viewer=''
-    echo "viewer $backend $scheme: open$1"
-    GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/app-$backend-viewer$1-$scheme.log" 2>&1 &
-    app_pid=$!
-    sleep 10
-    dashboard=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
-    xdotool mousemove --window "$dashboard" 80 131 click 1
-    sleep 5
-    viewer=$(timeout 30 xdotool search --sync --name '^elsewhere/library #1$' | head -n 1)
-    [[ -n $viewer ]] || { failures+=("open the viewer $1"); shot "open$1"; return 1; }
-}
-
-close_viewer() {
-    kill "$app_pid" 2>/dev/null || failures+=("the app ended early")
-    wait "$app_pid" 2>/dev/null || true
-}
-
+in_app
 if open_viewer ''; then
     sleep 3
     shot conversation
@@ -319,36 +332,19 @@ if open_viewer ''; then
     shot narrow
 fi
 close_viewer
-# `long`, `merge`, `pictures` and `threads` are no failures: a long title, also in
-# the smallest window, the Merge status section, a description with pictures,
+# `long`, `pictures` and `threads` are no failures: a long title, also in
+# the smallest window, a description with pictures,
 # the review threads further down, the title dialog and the label picker.
-for failure in offline missing scope long merge pictures threads title picker; do
+for failure in offline missing scope long pictures threads title picker; do
     serve "$failure"
     if open_viewer "-$failure"; then
         sleep 3
-        if [[ $failure == merge ]]; then
-            # The button follows the section bar in the focus order.
-            press Tab Tab Tab Return
-            sleep 3
-        fi
         if [[ $failure == threads ]]; then
             front "$viewer" && xdotool mousemove --window "$viewer" 400 500 click --repeat 9 5 ||
                 failures+=("scroll to the threads")
             sleep 2
         fi
         shot "$failure"
-        if [[ $failure == merge ]]; then
-            # Close is the last stop: back over the section bar and the link to GitHub.
-            press shift+Tab shift+Tab shift+Tab Return
-            sleep 2
-            shot close-question
-            # Cancel, then Close.
-            press Tab Tab Return
-            sleep 4
-            shot closed
-            [[ $(grep -c '^mutation: PRLifecycle merge$' "$out/server-$backend-$scheme.log") == 1 ]] ||
-                failures+=("not one close")
-        fi
         if [[ $failure == title ]]; then
             # The pencil at the end of the title row.
             front "$viewer" && xdotool mousemove --window "$viewer" 824 87 click 1 || failures+=("open the title dialog")
@@ -394,6 +390,31 @@ for failure in offline missing scope long merge pictures threads title picker; d
     fi
     close_viewer
 done
+fi
+
+# Writing: every change of the viewer.
+if [[ $part == writing ]]; then
+in_app
+# The Merge status section: Merge, then Close after its question.
+serve merge
+if open_viewer '-merge'; then
+    sleep 3
+    # The button follows the section bar in the focus order.
+    press Tab Tab Tab Return
+    sleep 3
+    shot merge
+    # Close is the last stop: back over the section bar and the link to GitHub.
+    press shift+Tab shift+Tab shift+Tab Return
+    sleep 2
+    shot close-question
+    # Cancel, then Close.
+    press Tab Tab Return
+    sleep 4
+    shot closed
+    [[ $(grep -c '^mutation: PRLifecycle merge$' "$out/server-$backend-$scheme.log") == 1 ]] ||
+        failures+=("not one close")
+fi
+close_viewer
 # Resolve and Viewed, once with answers and once with none. Each is sent one time.
 click() {
     front "$viewer" && xdotool mousemove --window "$viewer" "$1" "$2" click 1 || failures+=("click $1 $2")
@@ -481,11 +502,34 @@ for failure in writes uncertain own; do
     fi
     close_viewer
 done
+# A comment on a range of Files changed: the sheet, the pending card and the review's list.
+serve writes
+if open_viewer "-lines"; then
+    sleep 3
+    click 770 25 8
+    front "$viewer" && xdotool mousemove --window "$viewer" 297 114 mousedown 1 mousemove --window "$viewer" 297 154 mouseup 1 ||
+        failures+=("select a range")
+    sleep 1
+    # The "+" at the end of the gutter, on the last line of the range.
+    front "$viewer" && xdotool mousemove --window "$viewer" 310 154 || failures+=("hover the line")
+    sleep 1
+    click 310 154
+    front "$viewer" && say 'Name the branch.'
+    shot line-sheet
+    press Tab Tab Return
+    sleep 2
+    shot line-pending
+    click 1124 25
+    shot line-review
+    press Escape
+fi
+close_viewer
 [[ $(grep -c "^review: APPROVE $(printf 'a%.0s' {1..40})\$" "$out/server-$backend-$scheme.log") == 2 ]] ||
     failures+=("reviews: not one approval of the head for each run")
 [[ $(grep -c '^review: ' "$out/server-$backend-$scheme.log") == 2 ]] || failures+=("reviews: more than the approvals")
 [[ $(grep -c '^mutation: PRComment ' "$out/server-$backend-$scheme.log") == 2 ]] || failures+=("comments: not one for each run")
 [[ $(grep -c '^mutation: PRReply ' "$out/server-$backend-$scheme.log") == 1 ]] || failures+=("not one reply")
+fi
 if (( ${#failures[@]} )); then
     printf 'The viewer check failed: %s\n' "${failures[@]}" >&2
     exit 1

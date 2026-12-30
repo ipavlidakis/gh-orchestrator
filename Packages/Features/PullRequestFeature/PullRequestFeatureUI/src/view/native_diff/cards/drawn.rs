@@ -57,7 +57,11 @@ impl Drawn {
     /// The comments of each card, with the HTML that its payload does not carry.
     pub fn sync(&mut self, state: &State, cards: &Value, cx: &mut App) {
         let cards = cards.as_array().map(Vec::as_slice).unwrap_or_default();
-        let thread = |card: &Value| card["threadId"].as_str().map(str::to_owned);
+        // A pending comment is in no thread. Its card stands for one.
+        let thread = |card: &Value| {
+            let id = card["threadId"].as_str().or_else(|| card["id"].as_str());
+            id.map(str::to_owned)
+        };
         let shown: BTreeSet<_> = cards.iter().filter_map(thread).collect();
         self.bodies.retain(|id| shown.contains(id));
         self.actions = shown
@@ -200,9 +204,16 @@ impl NativeDiff {
         if file_level && !text("location").is_empty() {
             body = body.child(note("The original line is outside the available diff."));
         }
-        let thread = text("threadId").to_owned();
+        let pending = id.strip_prefix("pending-review:");
+        let thread = match pending {
+            Some(_) => id.to_string(),
+            None => text("threadId").to_owned(),
+        };
         body = body.children(self.cards.drawn.bodies.get(&thread));
-        let footer = self.thread_footer(&thread, text("location"), &key, p);
+        let footer = match pending {
+            Some(annotation) => self.pending_footer(annotation, card, &key, p),
+            None => self.thread_footer(&thread, text("location"), &key, p),
+        };
         let (loading, error) = (card["loading"] == true, card["error"].as_str());
         if loading || error.is_some() || card["hasMore"] == true {
             let title = match (loading, error) {
@@ -225,6 +236,34 @@ impl NativeDiff {
             .children(footer)
             .child(div().h(px(8.)))
             .into_any_element()
+    }
+
+    /// Delete of a comment that waits for its review.
+    fn pending_footer(
+        &self,
+        annotation: &str,
+        card: &Value,
+        key: &impl Fn(&str) -> SharedString,
+        p: Palette,
+    ) -> Option<Div> {
+        let annotation = uuid::Uuid::parse_str(annotation).ok()?;
+        let (viewer, idle) = (self.viewer, card["comments"][0]["canDelete"] == true);
+        let delete = button_with_accessible_name(
+            key("delete"),
+            "Delete",
+            format!("Delete pending comment, {}", card["location"].as_str()?),
+            ButtonStyle::Regular,
+            idle,
+            p,
+            move |_, cx| {
+                cx.defer(move |cx| {
+                    update(viewer, cx, |view| {
+                        view.state.remove_inline_annotation(annotation)
+                    })
+                })
+            },
+        );
+        Some(row().px_3().pt_2().child(delete))
     }
 
     /// Reply and Resolve, below the last comment.

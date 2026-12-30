@@ -2,7 +2,9 @@
 # The `missing-gh` capture is the same app with a `gh` that does not exist.
 param(
     [Parameter(Mandatory)][string] $Binary,
-    [Parameter(Mandatory)][string] $Out
+    [Parameter(Mandatory)][string] $Out,
+    # The two parts run on runners of their own, so that each stays below its time limit.
+    [Parameter(Mandatory)][ValidateSet('reading', 'writing')][string] $Part
 )
 $ErrorActionPreference = 'Stop'
 $Binary = (Resolve-Path $Binary).Path
@@ -205,6 +207,8 @@ $pair = @()
 try {
     $env:APPDATA = (New-Item -ItemType Directory -Force "$Out/appdata").FullName
 
+    # Reading: the launch, the tray, the editor, and below what the viewer shows.
+    if ($Part -eq 'reading') {
     foreach ($case in @(@('list', "$PSScriptRoot\gh.cmd"), @('missing-gh', "$PSScriptRoot\no-such-gh.cmd"))) {
         $name, $env:GHO_FIXTURE_GH = $case
         $requests = Get-RequestCount
@@ -456,13 +460,18 @@ try {
     }
     Set-ItemProperty $personalize AppsUseLightTheme $(if ($null -eq $before) { 1 } else { $before }) -Type DWord
 
+    }
+
     # The pull request viewer. Only the setting opens it, and only in the fixture build.
     # A failed step does not end the run, so that one run shows every step.
     $failures = @()
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'), @('light', 'review'), @('dark', 'review'), @('light', 'reviewsilent'), @('light', 'own'))) {
+    # The cases that change something make the writing part.
+    $writing = 'merge', 'writes', 'uncertain', 'comment', 'silent', 'review', 'reviewsilent', 'own', 'lines'
+    $cases = @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'), @('light', 'review'), @('dark', 'review'), @('light', 'reviewsilent'), @('light', 'own'), @('light', 'lines'))
+    foreach ($case in $cases | Where-Object { ($writing -contains $_[1]) -eq ($Part -eq 'writing') }) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         Write-Host "viewer: $name"
@@ -471,7 +480,7 @@ try {
             Set-Content "$settings/settings.json" '{"pullRequestOpenDestination":"inApp"}'
             $server.Kill($true)
             # How the server answers the changes of the comment cases.
-            $mode = @{ comment = 'writes'; silent = 'uncertain'; review = 'writes'; reviewsilent = 'uncertain' }[$failure]
+            $mode = @{ comment = 'writes'; silent = 'uncertain'; review = 'writes'; reviewsilent = 'uncertain'; lines = 'writes' }[$failure]
             $server = Start-Server $(if ($mode) { $mode } else { $failure })
             $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-viewer-$name.log"
             Start-Sleep -Seconds 10
@@ -585,6 +594,24 @@ try {
                     $all = @(Select-String -Path "$Out/server$mode.log" -Pattern '^review: ')
                     if ($sent.Count -ne 1 -or $all.Count -ne 1) { throw "$($all.Count) reviews, $($sent.Count) approvals of the head." }
                 }
+            } elseif ($failure -eq 'lines') {
+                # A comment on a line: the sheet, the pending card and the review's list.
+                Invoke-Click $viewer 661 25
+                Start-Sleep -Seconds 8
+                # The "+" at the end of the gutter, which shows on the line under the pointer.
+                Invoke-Click $viewer 297 154
+                Start-Sleep -Seconds 1
+                Invoke-Click $viewer 310 154
+                Start-Sleep -Seconds 2
+                Send-Keys $viewer 'Name the branch.'
+                Save-Window $viewer "$Out/viewer-line-sheet-windows-$scheme.png"
+                Send-Keys $viewer '{TAB}{TAB}{ENTER}'
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-line-pending-windows-$scheme.png"
+                Invoke-Click $viewer 955 25
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-line-review-windows-$scheme.png"
+                Send-Keys $viewer '{ESC}'
             } elseif ($failure -in 'comment', 'silent') {
                 # The row under the Conversation opens the sheet.
                 Invoke-Click $viewer 70 668
