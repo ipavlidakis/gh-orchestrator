@@ -5,7 +5,7 @@ use gh_design_system::{BackTab, Tab};
 use gh_design_system::{Palette, column, control, label, row};
 use gpui::{
     AnyElement, AnyWindowHandle, App, CursorStyle, Decorations, Div, MouseButton, ResizeEdge,
-    SharedString, Tiling, Window, div, prelude::*, px,
+    SharedString, Tiling, Window, deferred, div, prelude::*, px,
 };
 
 gpui::actions!(gh_window, [CloseWindow]);
@@ -67,7 +67,8 @@ pub fn frame(
             }
         })
         .child(label(title, 12.5, p.foreground).truncate())
-        .child(buttons);
+        // Painted after the resize areas, so that all of each button is a button.
+        .child(deferred(buttons.occlude()));
 
     let mut frame = column()
         .id("window-frame")
