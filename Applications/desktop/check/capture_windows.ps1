@@ -518,6 +518,13 @@ try {
                 }
                 Start-Sleep -Seconds 2
                 Save-Window $viewer "$Out/viewer-threads-windows-$scheme.png"
+                # The end of the Conversation: the reactions, Reply and Resolve of a thread.
+                foreach ($notch in 1..40) {
+                    [Check.User32]::mouse_event(0x800, 0, 0, 4294967176, [UIntPtr]::Zero)
+                    Start-Sleep -Milliseconds 100
+                }
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-threads-end-windows-$scheme.png"
             } elseif ($failure -in 'comment', 'silent') {
                 # The row under the Conversation opens the sheet.
                 Invoke-Click $viewer 70 668
