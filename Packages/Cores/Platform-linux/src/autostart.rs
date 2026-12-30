@@ -7,6 +7,24 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The path that a login entry stores for this program. A Homebrew cask keeps the program in a
+/// folder of its version, which the next upgrade removes, and links it into `<prefix>/bin`, which
+/// stays. Each other install keeps its own path.
+pub fn launcher(program: PathBuf) -> PathBuf {
+    let prefix = program
+        .ancestors()
+        .find(|folder| folder.file_name() == Some("Caskroom".as_ref()))
+        .and_then(Path::parent);
+    let (Some(prefix), Some(name)) = (prefix, program.file_name()) else {
+        return program;
+    };
+    let link = prefix.join("bin").join(name);
+    match (fs::canonicalize(&link), fs::canonicalize(&program)) {
+        (Ok(linked), Ok(running)) if linked == running => link,
+        _ => program,
+    }
+}
+
 pub struct Autostart {
     entry: PathBuf,
     program: PathBuf,
@@ -113,6 +131,38 @@ mod tests {
 
         autostart.set(false).unwrap();
         assert!(!autostart.entry.exists());
+    }
+
+    #[test]
+    fn an_upgrade_of_a_cask_keeps_the_login_entry() {
+        let directory = Directory::new();
+        let prefix = directory.0.join("linuxbrew");
+        let link = prefix.join("bin/GHOrchestrator");
+        fs::create_dir_all(prefix.join("bin")).unwrap();
+        let install = |version: &str| {
+            let folder = prefix.join("Caskroom/gh-orchestrator-linux").join(version);
+            fs::create_dir_all(&folder).unwrap();
+            let program = folder.join("GHOrchestrator");
+            fs::write(&program, version).unwrap();
+            let _ = fs::remove_file(&link);
+            std::os::unix::fs::symlink(&program, &link).unwrap();
+            fs::canonicalize(program).unwrap()
+        };
+        let canonical = fs::canonicalize(prefix.join("bin")).unwrap();
+        let entry = |program| Autostart::new(&directory.0, launcher(program));
+
+        let first = install("1.0.0");
+        assert_eq!(launcher(first.clone()), canonical.join("GHOrchestrator"));
+        entry(first.clone()).set(true).unwrap();
+
+        let second = install("1.0.1");
+        fs::remove_dir_all(first.parent().unwrap()).unwrap();
+        assert!(entry(second).enabled().unwrap());
+
+        // A program that the link does not start keeps its own path.
+        let other = directory.0.join("GHOrchestrator");
+        fs::write(&other, "other").unwrap();
+        assert_eq!(launcher(other.clone()), other);
     }
 
     #[test]
