@@ -239,8 +239,8 @@
 - viewer writes slice 4 (lifecycle and merge): `updateLifecycle`, `merge` and the `lifecycleStatus` read. The rules of slice 1 apply. The UI has no buttons for them yet.
   - A merge carries the method, the head commit and the base branch that the user saw, and `bypassRules`. None has a default. A changed head or base is `refusedMerge` with no mutation.
   - After an answer that does not say what happened, the bridge reads once. The wanted state (for a merge, on the same head and base) is success. Anything else is uncertain.
-  - A state that GitHub already has is success with no mutation.
-  - Verification: two more rows in `tests/viewer_writes.rs`, and `tests/viewer_merge.rs` for head and base, bypass, the readback and the status read. On macOS arm64: workspace tests, Clippy, formatting and the architecture check passed. No runner has built it.
+  - A state that GitHub already has is success with no mutation. Gate for the merge buttons: after a success the text says "merged", never who merged or how.
+  - Verification: two more rows in `tests/viewer_writes.rs`, and `tests/viewer_merge.rs` for head and base, bypass, the readback, the status read, and the exact mutation and reply of each method, merge action and lifecycle action. On macOS arm64: workspace tests, Clippy, formatting and the architecture check passed. No runner has built it.
   - Gate for the slice that adds the buttons: after an uncertain write, the UI runs `confirmComment` or reloads before it offers a new send. `alreadySubmitted` does not protect after a configuration change or a reconnect.
   - Note for notifications: `scheduler_name` turns a failed canonical name into an empty name, so non-ASCII names need the owner's answer about `icu_normalizer` first.
   - A refused delete answers `invalidResponse`, as on macOS.

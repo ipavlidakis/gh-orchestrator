@@ -8,9 +8,10 @@ mod support;
 #[path = "viewer_writes/table.rs"]
 mod table;
 
+use gh_backend::{ScopeId, viewer as wire};
 use serde_json::{Value, json};
 use support::once::*;
-use support::scripted::address;
+use support::scripted::{address, pull_request};
 use support::*;
 use table::*;
 use uuid::Uuid;
@@ -112,8 +113,171 @@ fn the_lifecycle_status_read_answers() {
     let mut run = Run::new(&gh, WAIT);
     let scope = run.viewer();
     run.answer(lifecycle("CLOSED"));
-    let command = gh_backend::viewer::request(&address(), "lifecycleStatus", json!({}));
+    let command = wire::request(&address(), "lifecycleStatus", json!({}));
     let reply = run.send(scope, command);
     let status = &reply.value["read"]["_0"]["viewer"]["_0"]["lifecycleStatus"]["_0"];
     assert_eq!(status["state"], "CLOSED", "{reply:?}");
+}
+
+/// The mutation that one operation sent, its input, and the reply under `name`.
+fn sent(run: &mut Run, scope: ScopeId, operation: Value, name: &str) -> (String, Value, Value) {
+    let reply = run.send(scope, command(operation, Uuid::new_v4()));
+    assert!(reply.success, "{reply:?}");
+    let bodies = std::mem::take(&mut *run.bodies.lock().unwrap());
+    let [body] = bodies.as_slice() else {
+        panic!("one mutation: {bodies:?}")
+    };
+    let query = body["query"].as_str().unwrap();
+    let mutation = query.split("action: ").nth(1).unwrap();
+    let mutation = mutation.split('(').next().unwrap().to_owned();
+    let value = reply.value["written"]["_0"]["viewer"]["_0"][name]["_0"].clone();
+    (mutation, body["variables"]["input"].clone(), value)
+}
+
+#[test]
+fn each_merge_action_and_method_sends_its_own_mutation() {
+    let gh = FakeGh::new();
+    for (method, expected) in [
+        ("MERGE", wire::MergeMethod::Merge),
+        ("SQUASH", wire::MergeMethod::Squash),
+        ("REBASE", wire::MergeMethod::Rebase),
+    ] {
+        let request = json!({"mergeMethod": method});
+        for (action, mutation, change, state, after) in [
+            (
+                "merge",
+                "mergePullRequest",
+                json!({}),
+                "MERGED",
+                Value::Null,
+            ),
+            (
+                "enableAutoMerge",
+                "enablePullRequestAutoMerge",
+                json!({"viewerCanEnableAutoMerge": true}),
+                "OPEN",
+                request.clone(),
+            ),
+            (
+                "disableAutoMerge",
+                "disablePullRequestAutoMerge",
+                json!({"viewerCanDisableAutoMerge": true, "autoMergeRequest": request}),
+                "OPEN",
+                Value::Null,
+            ),
+        ] {
+            let mut run = Run::new(&gh, WAIT);
+            let scope = run.viewer();
+            summary(&mut run, scope);
+            let mut preflight = summary_fields("", true);
+            for (name, value) in change.as_object().unwrap() {
+                preflight["data"]["repository"]["pullRequest"][name] = value.clone();
+            }
+            run.answer(preflight);
+            run.answer(json!({"data": {"action": {"pullRequest":
+                {"id": "pr", "state": state, "autoMergeRequest": after}}}}));
+            let operation = json!({"merge": {"_0": {"action": {action: {}}, "method": method,
+                "expectedHeadOID": "head", "expectedBaseRefName": "b", "bypassRules": false}}});
+            let (name, input, reply) = sent(&mut run, scope, operation, "merge");
+            let exact = match action {
+                "disableAutoMerge" => json!({"pullRequestId": "pr"}),
+                _ => json!({"expectedHeadOid": "head", "mergeMethod": method,
+                    "pullRequestId": "pr"}),
+            };
+            assert_eq!(
+                (name.as_str(), input),
+                (mutation, exact),
+                "{method} {action}"
+            );
+            assert_eq!(
+                (&reply["id"], &reply["state"]),
+                (&json!("pr"), &json!(state))
+            );
+            let auto: Option<wire::AutoMerge> =
+                serde_json::from_value(reply["autoMergeRequest"].clone()).unwrap();
+            let auto = auto.map(|auto| auto.merge_method);
+            assert_eq!(auto, (action == "enableAutoMerge").then_some(expected));
+        }
+    }
+}
+
+/// The state, draft, archived and locked values of a pull request.
+type Stage = (&'static str, bool, bool, bool);
+
+fn stage((state, draft, archived, locked): Stage) -> Value {
+    json!({"id": "pr", "state": state, "isDraft": draft, "isArchived": archived,
+        "locked": locked, "viewerDidAuthor": true, "viewerCanClose": true,
+        "viewerCanReopen": true, "autoMergeRequest": null,
+        "repository": {"mergeCommitAllowed": true, "squashMergeAllowed": true,
+            "rebaseMergeAllowed": true, "autoMergeAllowed": true, "viewerPermission": "WRITE"}})
+}
+
+#[test]
+fn each_lifecycle_action_sends_its_own_mutation() {
+    const OPEN: Stage = ("OPEN", false, false, false);
+    const CLOSED: Stage = ("CLOSED", false, false, false);
+    const DRAFT: Stage = ("OPEN", true, false, false);
+    const ARCHIVED: Stage = ("OPEN", false, true, false);
+    const LOCKED: Stage = ("OPEN", false, false, true);
+    let gh = FakeGh::new();
+    for (action, mutation, key, before, after) in [
+        (
+            "readyForReview",
+            "markPullRequestReadyForReview",
+            "pullRequestId",
+            DRAFT,
+            OPEN,
+        ),
+        (
+            "convertToDraft",
+            "convertPullRequestToDraft",
+            "pullRequestId",
+            OPEN,
+            DRAFT,
+        ),
+        ("close", "closePullRequest", "pullRequestId", OPEN, CLOSED),
+        ("reopen", "reopenPullRequest", "pullRequestId", CLOSED, OPEN),
+        (
+            "archive",
+            "archivePullRequest",
+            "pullRequestId",
+            OPEN,
+            ARCHIVED,
+        ),
+        (
+            "unarchive",
+            "unarchivePullRequest",
+            "pullRequestId",
+            ARCHIVED,
+            OPEN,
+        ),
+        ("lock", "lockLockable", "lockableId", OPEN, LOCKED),
+        ("unlock", "unlockLockable", "lockableId", LOCKED, OPEN),
+    ] {
+        let mut run = Run::new(&gh, WAIT);
+        let scope = run.viewer();
+        summary(&mut run, scope);
+        run.answer(pull_request(stage(before)));
+        run.answer(json!({"data": {"action": {"pullRequest": stage(after)}}}));
+        let expected = json!({"id": "pr", "state": before.0, "isDraft": before.1});
+        let operation = json!({"updateLifecycle": {"action": action, "expected": expected}});
+        let (name, input, reply) = sent(&mut run, scope, operation, "lifecycle");
+        assert_eq!(
+            (name.as_str(), input),
+            (mutation, json!({key: "pr"})),
+            "{action}"
+        );
+        let status: wire::LifecycleStatus = serde_json::from_value(reply).unwrap();
+        let (state, draft, archived, locked) = after;
+        assert_eq!(
+            (
+                status.state.as_str(),
+                status.is_draft,
+                status.is_archived,
+                status.locked
+            ),
+            (state, draft, Some(archived), Some(locked)),
+            "{action}"
+        );
+    }
 }

@@ -23,8 +23,12 @@ struct Loopback {
     real: UreqTransport,
     port: u16,
     sent: Arc<AtomicUsize>,
+    bodies: Bodies,
     ended: Sender<()>,
 }
+
+/// The body of each change, in the order they left.
+type Bodies = Arc<std::sync::Mutex<Vec<Value>>>;
 
 /// A rerun, a file comment, or a GraphQL mutation. Every other request only reads.
 fn changes(request: &Request) -> bool {
@@ -47,6 +51,9 @@ impl Transport for Loopback {
         let change = changes(request);
         if change {
             self.sent.fetch_add(1, Ordering::SeqCst);
+            let body = request.body.as_deref().unwrap_or_default();
+            let body = serde_json::from_slice(body).unwrap_or_default();
+            self.bodies.lock().unwrap().push(body);
         }
         let mut result = self.real.send(&rewired, cancel);
         if change {
@@ -76,6 +83,7 @@ pub struct Run {
     pub server: Server,
     pub authority: Uuid,
     sent: Arc<AtomicUsize>,
+    pub bodies: Bodies,
     pub answered: Receiver<()>,
 }
 
@@ -83,6 +91,7 @@ impl Run {
     pub fn new(gh: &FakeGh, timeout: Duration) -> Self {
         let server = Server::new();
         let sent = Arc::<AtomicUsize>::default();
+        let bodies = Bodies::default();
         let (ended, answered) = mpsc::channel();
         let caller = Caller::from_config(Config {
             endpoint: Endpoint::GitHub,
@@ -95,6 +104,7 @@ impl Run {
                 real: UreqTransport::new(timeout, timeout),
                 port: server.port,
                 sent: sent.clone(),
+                bodies: bodies.clone(),
                 ended,
             }),
         });
@@ -103,6 +113,7 @@ impl Run {
             server,
             authority: Uuid::nil(),
             sent,
+            bodies,
             answered,
         };
         run.answer(json!({"login": "first"}));
