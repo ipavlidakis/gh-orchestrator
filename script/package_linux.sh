@@ -40,7 +40,7 @@ cat > "$deb/DEBIAN/control" <<CONTROL
 Package: gh-orchestrator
 Version: $tag
 Architecture: amd64
-Maintainer: GHOrchestrator <noreply@github.com>
+Maintainer: ipavlidakis <ipavlidakis@users.noreply.github.com>
 Installed-Size: $(du -sk "$deb/usr" | cut -f1)
 Depends: libc6 (>= 2.35), libgcc-s1, libwayland-client0, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, mesa-vulkan-drivers | vulkan-icd, fonts-dejavu-core | fonts-noto-core | fonts-liberation, xdg-utils
 Recommends: gh
