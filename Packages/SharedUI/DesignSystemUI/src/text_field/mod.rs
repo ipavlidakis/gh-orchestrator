@@ -1,6 +1,9 @@
 //! A text field that GPUI draws, for systems without a native field in the app.
 //! macOS keeps its AppKit field.
 
+mod area;
+mod area_element;
+mod area_layout;
 mod boundaries;
 mod editor;
 mod element;
@@ -12,9 +15,9 @@ pub use port::GpuiControls;
 use crate::{Copy, Cut, Palette, Paste, SelectAll, TextFieldKind, TextFieldModel, radius};
 use editor::{Editor, Motion};
 use gpui::{
-    App, ClipboardItem, Context, CursorStyle, FocusHandle, Focusable, KeyBinding, MouseButton,
-    MouseDownEvent, Pixels, Point, Render, Rgba, Role, ShapedLine, SharedString, Window, div,
-    prelude::*, px,
+    App, ClipboardItem, Context, CursorStyle, Div, FocusHandle, Focusable, KeyBinding, MouseButton,
+    MouseDownEvent, Pixels, Point, Render, Rgba, Role, ShapedLine, SharedString, Stateful, Window,
+    div, prelude::*, px,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -45,9 +48,18 @@ gpui::actions!(
 
 const CONTEXT: &str = "GhTextField";
 
+macro_rules! on {
+    ($cx:ident, $field:ident, $action:ty, $edit:expr) => {
+        $field
+            .on_action($cx.listener(|field, _: &$action, window, cx| field.edit(window, cx, $edit)))
+    };
+}
+
 /// Binds the keys of every field with the shortcuts of Linux and Windows. Call
-/// it once. Up, Down and Enter stay free for the view around a field.
+/// it once. A field of one line leaves Up, Down and Enter free for the view
+/// around it.
 pub fn bind_text_field_keys(cx: &mut App) {
+    area::bind_keys(cx);
     let context = Some(CONTEXT);
     macro_rules! bind {
         ($($key:literal => $action:ident),+ $(,)?) => {
@@ -80,6 +92,8 @@ pub struct TextField {
     selecting: bool,
     scroll: Pixels,
     layout: Option<(ShapedLine, gpui::Bounds<Pixels>)>,
+    /// What only a field of more than one line has.
+    area: Option<area::Area>,
     edited: Rc<dyn Fn(String)>,
     /// The value that the owner last saw.
     reported: String,
@@ -108,6 +122,7 @@ impl TextField {
             selecting: false,
             scroll: px(0.),
             layout: None,
+            area: None,
             edited: edited.into(),
             pending: Rc::default(),
             background: Rc::default(),
@@ -140,6 +155,7 @@ impl TextField {
             let (edited, value) = (self.edited.clone(), self.reported.clone());
             cx.spawn(async move |_, _| edited(value)).detach();
         }
+        self.follow();
         window.notify_text_input_changed(&self.focus);
         window.notify_text_selection_changed(&self.focus);
         cx.notify();
@@ -153,6 +169,7 @@ impl TextField {
     ) {
         if self.enabled {
             self.apply_pending();
+            self.settle();
             edit(&mut self.editor);
             self.changed(window, cx);
         }
@@ -187,22 +204,53 @@ impl TextField {
             return;
         }
         window.focus(&self.focus, cx);
-        let index = self.index_at(event.position);
+        self.settle();
+        let (index, upstream) = self.hit(event.position);
         match event.click_count {
             1 => {
                 self.selecting = true;
                 self.editor.move_to(index, event.modifiers.shift);
             }
             2 => self.editor.select_word(index),
-            _ => self.editor.select_all(),
+            _ => self.select_paragraph(index),
         }
+        self.set_upstream(upstream && event.click_count == 1);
         self.changed(window, cx);
     }
 
     fn drag(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let index = self.index_at(position);
+        let (index, upstream) = self.hit(position);
+        self.settle();
         self.editor.move_to(index, true);
+        self.set_upstream(upstream);
         self.changed(window, cx);
+    }
+}
+
+impl TextField {
+    /// The actions that work the same with one line and with many.
+    fn editing_actions(&self, field: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let field = field
+            .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::cut))
+            .on_action(cx.listener(Self::paste));
+        let field = on!(cx, field, Left, |e| e.motion(Motion::Left, false));
+        let field = on!(cx, field, Right, |e| e.motion(Motion::Right, false));
+        let field = on!(cx, field, WordLeft, |e| e.motion(Motion::WordLeft, false));
+        let field = on!(cx, field, WordRight, |e| e.motion(Motion::WordRight, false));
+        let field = on!(cx, field, SelectLeft, |e| e.motion(Motion::Left, true));
+        let field = on!(cx, field, SelectRight, |e| e.motion(Motion::Right, true));
+        let field = on!(cx, field, SelectWordLeft, |e| e
+            .motion(Motion::WordLeft, true));
+        let field = on!(cx, field, SelectWordRight, |e| e
+            .motion(Motion::WordRight, true));
+        let field = on!(cx, field, SelectAll, Editor::select_all);
+        let field = on!(cx, field, Backspace, |e| e.delete(Motion::Left));
+        let field = on!(cx, field, Delete, |e| e.delete(Motion::Right));
+        let field = on!(cx, field, DeleteWordLeft, |e| e.delete(Motion::WordLeft));
+        let field = on!(cx, field, DeleteWordRight, |e| e.delete(Motion::WordRight));
+        let field = on!(cx, field, Undo, Editor::undo);
+        on!(cx, field, Redo, Editor::redo)
     }
 }
 
@@ -219,17 +267,13 @@ impl Render for TextField {
         let focused = self.focus.is_focused(window) && self.enabled;
         // A drag ends when the focus leaves the field.
         self.selecting &= focused;
+        if self.area.is_some() {
+            return self.render_area(focused, p, cx).into_any_element();
+        }
         let role = match self.kind {
             TextFieldKind::Text => Role::TextInput,
             TextFieldKind::Search => Role::SearchInput,
         };
-        macro_rules! on {
-            ($field:ident, $action:ty, $edit:expr) => {
-                $field.on_action(
-                    cx.listener(|field, _: &$action, window, cx| field.edit(window, cx, $edit)),
-                )
-            };
-        }
         let field = div()
             .id("gh-text-field")
             .key_context(CONTEXT)
@@ -252,36 +296,21 @@ impl Render for TextField {
                 p.secondary
             })
             .when(self.enabled, |field| field.cursor(CursorStyle::IBeam))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
-            .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(Self::cut))
-            .on_action(cx.listener(Self::paste));
-        let field = on!(field, Left, |e| e.motion(Motion::Left, false));
-        let field = on!(field, Right, |e| e.motion(Motion::Right, false));
-        let field = on!(field, WordLeft, |e| e.motion(Motion::WordLeft, false));
-        let field = on!(field, WordRight, |e| e.motion(Motion::WordRight, false));
-        let field = on!(field, Home, |e| e.motion(Motion::Start, false));
-        let field = on!(field, End, |e| e.motion(Motion::End, false));
-        let field = on!(field, SelectLeft, |e| e.motion(Motion::Left, true));
-        let field = on!(field, SelectRight, |e| e.motion(Motion::Right, true));
-        let field = on!(field, SelectWordLeft, |e| e.motion(Motion::WordLeft, true));
-        let field = on!(field, SelectWordRight, |e| e
-            .motion(Motion::WordRight, true));
-        let field = on!(field, SelectHome, |e| e.motion(Motion::Start, true));
-        let field = on!(field, SelectEnd, |e| e.motion(Motion::End, true));
-        let field = on!(field, SelectAll, Editor::select_all);
-        let field = on!(field, Backspace, |e| e.delete(Motion::Left));
-        let field = on!(field, Delete, |e| e.delete(Motion::Right));
-        let field = on!(field, DeleteWordLeft, |e| e.delete(Motion::WordLeft));
-        let field = on!(field, DeleteWordRight, |e| e.delete(Motion::WordRight));
-        let field = on!(field, Undo, Editor::undo);
-        let field = on!(field, Redo, Editor::redo);
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::press));
+        let field = self.editing_actions(field, cx);
+        let field = on!(cx, field, Home, |e| e.motion(Motion::Start, false));
+        let field = on!(cx, field, End, |e| e.motion(Motion::End, false));
+        let field = on!(cx, field, SelectHome, |e| e.motion(Motion::Start, true));
+        let field = on!(cx, field, SelectEnd, |e| e.motion(Motion::End, true));
         div()
             .size_full()
             .when_some(self.background.get(), |wrapper, color| wrapper.bg(color))
             .child(field.child(element::Line(cx.entity())))
+            .into_any_element()
     }
 }
 
+#[cfg(test)]
+mod area_tests;
 #[cfg(test)]
 mod tests;

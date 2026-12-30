@@ -4,6 +4,8 @@
 
 mod backend;
 mod config;
+#[cfg(feature = "loopback-fixture")]
+mod editor_page;
 #[cfg(all(feature = "loopback-fixture", windows))]
 mod opener;
 mod shell;
@@ -48,6 +50,12 @@ pub struct TrayStart {
 /// `QuitMode::LastWindowClosed`.
 pub fn start(cx: &mut App, system: System) {
     end_on_panic();
+    #[cfg(feature = "loopback-fixture")]
+    if let Some(page) = std::env::var_os("GHO_EDITOR_PAGE") {
+        editor_page::open(cx, page == "measure");
+        cx.activate(true);
+        return;
+    }
     let config = config::load();
     // The release request shares nothing with the authenticated client.
     let releases = PublicReleases::new(config::releases());

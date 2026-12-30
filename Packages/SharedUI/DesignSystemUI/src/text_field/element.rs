@@ -154,28 +154,7 @@ impl Element for Line {
                 window.paint_quad(fill(caret, p.foreground));
             }
         });
-        // A drag goes on outside the field. Both listeners exist on every
-        // frame, because a press and release can come between two frames.
-        let entity = self.0.clone();
-        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-            if phase.bubble() && entity.read(cx).selecting {
-                let held = event.pressed_button == Some(MouseButton::Left);
-                let position = event.position;
-                entity.update(cx, |field, cx| {
-                    if held {
-                        field.drag(position, window, cx);
-                    } else {
-                        field.selecting = false;
-                    }
-                });
-            }
-        });
-        let entity = self.0.clone();
-        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-            if phase.bubble() && event.button == MouseButton::Left {
-                entity.update(cx, |field, _| field.selecting = false);
-            }
-        });
+        drag_listeners(&self.0, window);
         let line = prepared.line.clone();
         let scroll = prepared.scroll;
         self.0.update(cx, |field, _| {
@@ -185,9 +164,37 @@ impl Element for Line {
     }
 }
 
+/// A drag goes on outside the field. Both listeners exist on every frame,
+/// because a press and release can come between two frames.
+pub(super) fn drag_listeners(field: &Entity<TextField>, window: &mut Window) {
+    let entity = field.clone();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+        if phase.bubble() && entity.read(cx).selecting {
+            let held = event.pressed_button == Some(MouseButton::Left);
+            let position = event.position;
+            entity.update(cx, |field, cx| {
+                if held {
+                    field.drag(position, window, cx);
+                } else {
+                    field.selecting = false;
+                }
+            });
+        }
+    });
+    let entity = field.clone();
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        if phase.bubble() && event.button == MouseButton::Left {
+            entity.update(cx, |field, _| field.selecting = false);
+        }
+    });
+}
+
 impl TextField {
     /// The caret position closest to a point of the window.
     pub(super) fn index_at(&self, position: gpui::Point<Pixels>) -> usize {
+        if self.area.is_some() {
+            return self.hit(position).0;
+        }
         match &self.layout {
             Some((line, bounds)) if !self.editor.text().is_empty() => {
                 line.closest_index_for_x(position.x - bounds.left() + self.scroll)
@@ -202,6 +209,9 @@ impl TextField {
         range: std::ops::Range<usize>,
         bounds: Bounds<Pixels>,
     ) -> Option<Bounds<Pixels>> {
+        if self.area.is_some() {
+            return self.area_bounds_of(range, bounds);
+        }
         let (line, _) = self.layout.as_ref()?;
         let text = self.editor.text();
         let x = |units| {
