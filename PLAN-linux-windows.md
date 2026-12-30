@@ -305,8 +305,8 @@
   - Conversation has no timeline events, status card or review threads.
   - The file list of Files changed has no search or extension filter.
   - No avatars. A link to a line of a diff opens the browser.
-  - The excerpt of a thread in Comments is raw Markdown. macOS shows plain text there.
-  - Thread cards have no avatar, comment menu or "Copy link". The focus order and the fold of a card have no result from a real window.
+  - The excerpt of a thread in Comments is raw Markdown. macOS shows plain text there. The cards of Files changed have no result for reach, fold and load replies by keyboard.
+  - Thread cards have no avatar, comment menu or "Copy link". The fold of a card has no result from a real window.
   - No screen reader or real Linux or Windows window test.
 - follow-on notes: call the S7b title bar wrapper at the end of `Viewer::render`, through a `Commands` hook, when that branch is in the base. The measured code advance is only used on Linux and Windows; macOS keeps the SF Mono value.
 - required in PR B: a runner must be able to open the drawn viewer window on Linux and Windows. Smallest way: a fixture switch in the desktop app, as #378 has, that opens one viewer with synthetic data.

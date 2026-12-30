@@ -79,10 +79,18 @@ def activity():
 
 
 def threads():
-    first = comment(3, "reviewer", "Should a moved branch drop its entry here? " + LONG)
+    question = "Should a moved branch drop its entry here? " + LONG
+    html = (f"<p>{question}</p>"
+            '<div class="highlight highlight-source-swift"><pre><span class="pl-k">let</span> key = branch.name\n'
+            'cache.store(entry, for: key)</pre></div>'
+            "<p>Suggested change</p><table><tbody>"
+            '<tr><td class="blob-num"></td><td class="blob-code-inner blob-code-deletion">entries[branch] = entry</td></tr>'
+            '<tr><td class="blob-num"></td><td class="blob-code-inner blob-code-addition">entries[branch.head] = entry</td></tr>'
+            "</tbody></table>")
+    first = comment(3, "reviewer", question, bodyHTML=html)
     reply = comment(4, "fixture-author", "Yes, `store` replaces it.")
     return {"pageInfo": PAGE, "nodes": [{
-        "id": "thread", "path": FILES[0][0], "line": 8, "diffSide": "RIGHT", "isResolved": False,
+        "id": "thread", "path": FILES[0][0], "line": 2, "diffSide": "RIGHT", "isResolved": False,
         "isOutdated": False, "comments": {"nodes": [first, reply], "pageInfo": PAGE}}]}
 
 
