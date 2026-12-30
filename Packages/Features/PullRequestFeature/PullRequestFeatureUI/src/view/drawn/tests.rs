@@ -116,3 +116,27 @@ fn a_host_that_writes_offers_writes(cx: &mut TestAppContext) {
         assert!(names.contains(write), "{write}: {names}");
     }
 }
+
+#[gpui::test]
+fn a_failed_read_is_a_named_status(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Commands {
+            native_host: drawn_host(),
+            ..test_commands()
+        })
+    });
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    answer(&mut state, "h1", None);
+    state
+        .errors
+        .insert(Resource::Summary, "GitHub did not answer.".into());
+    let (_, cx) = cx.add_window_view(|_, cx| {
+        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, document, footer, drawn_host())
+    });
+    cx.simulate_accessibility_activation();
+    cx.run_until_parked();
+    let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(tree.contains("GitHub did not answer."));
+}

@@ -17,13 +17,19 @@ impl Viewer {
             } else {
                 "Loading checks…"
             };
-            statuses.push(gh_design_system::label(text, typography::BODY, p.secondary));
+            statuses.push(gh_design_system::status_line(
+                ("viewer-checks-status", statuses.len()),
+                text,
+                typography::BODY,
+                p.secondary,
+            ));
         }
         if let Some(error) = self.state.errors.get(&Resource::Checks) {
             if checks.paging.loaded {
                 statuses.push(checks_feature_ui::stale(p));
             }
-            statuses.push(gh_design_system::label(
+            statuses.push(gh_design_system::status_line(
+                ("viewer-checks-status", statuses.len()),
                 error.clone(),
                 typography::BODY,
                 p.warning,

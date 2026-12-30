@@ -1,5 +1,5 @@
 use crate::{Palette, radius, typography};
-use gpui::{Div, FontWeight, Rgba, SharedString, div, prelude::*, px, rgb};
+use gpui::{Div, ElementId, FontWeight, Rgba, Role, SharedString, div, prelude::*, px, rgb};
 
 pub fn row() -> Div {
     div().flex().items_center().gap_2().flex_none()
@@ -14,6 +14,18 @@ pub fn label(text: impl Into<SharedString>, size: f32, color: Rgba) -> Div {
         .text_size(px(size))
         .text_color(color)
         .child(text.into())
+}
+
+/// A line that reports an error or progress. A screen reader can find it.
+pub fn status_line(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    size: f32,
+    color: Rgba,
+) -> Div {
+    let text = text.into();
+    let line = label(text.clone(), size, color);
+    div().child(line.id(id).role(Role::Status).aria_label(text))
 }
 
 pub fn card(p: Palette) -> Div {

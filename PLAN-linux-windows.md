@@ -298,6 +298,7 @@
   - No screen reader or real Linux or Windows window test.
 - follow-on notes: call the S7b title bar wrapper at the end of `Viewer::render`, through a `Commands` hook, when that branch is in the base. The measured code advance is only used on Linux and Windows; macOS keeps the SF Mono value.
 - required in PR B: a runner must be able to open the drawn viewer window on Linux and Windows. Smallest way: a fixture switch in the desktop app, as #378 has, that opens one viewer with synthetic data.
+- accessibility: the error and progress lines of the viewer have the status role and their text as the name. A new failure is not a live announcement. The pinned GPUI has no live property and does not export the `accesskit` type that sets one; a direct `accesskit` dependency needs owner approval. A real VoiceOver run is for a person.
 - check in PR B, with that window: the portable host sends times in seconds from 2001, as `relative_time` expects; and long comment text wraps in the thread comments.
 
 ### P3a: GPUI Menu
