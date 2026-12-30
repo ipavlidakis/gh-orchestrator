@@ -1,13 +1,14 @@
-//! The shell of a system without a tray so far: the dashboard is a normal
-//! window, and closing it ends the app.
+//! The shell of Linux and Windows. The dashboard is a normal window. With a tray,
+//! closing it puts it away. Without one, closing it ends the app.
 
-use crate::title_bar;
+use crate::{title_bar, tray::Tray};
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{
-    AnyElement, App, SharedString, TitlebarOptions, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions, px,
+    AnyElement, AnyWindowHandle, App, SharedString, TitlebarOptions, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, px,
 };
 use platform_composition_ui::{AppWindow, ShellHost, WindowEvent};
+use std::rc::Rc;
 
 /// The first height of the dashboard window.
 const HEIGHT: f32 = 620.;
@@ -30,14 +31,43 @@ fn title(kind: &AppWindow) -> SharedString {
     }
 }
 
-/// There is no tray, so closing the dashboard is the way to quit.
-fn quits(kind: &AppWindow) -> bool {
-    *kind == AppWindow::Dashboard
+/// Without a tray, closing the dashboard is the way to quit.
+fn quits(tray: &Tray, kind: &AppWindow) -> bool {
+    *kind == AppWindow::Dashboard && !tray.present()
 }
 
-pub struct NormalWindowShell;
+/// Puts the dashboard away when a tray can bring it back. The event enters the
+/// app again, so it must wait until the current update is over.
+fn dismiss(tray: Rc<Tray>, cx: &mut App) {
+    cx.spawn(async move |_| tray.send(WindowEvent::DismissDashboard))
+        .detach();
+}
 
-impl ShellHost for NormalWindowShell {
+/// The drawn close button and Ctrl+W, which read the tray at the time of the click.
+fn close(tray: Rc<Tray>, kind: AppWindow) -> impl Fn(AnyWindowHandle, &mut App) + Clone {
+    move |window, cx| {
+        if quits(&tray, &kind) {
+            cx.quit();
+        } else if kind == AppWindow::Dashboard {
+            dismiss(tray.clone(), cx);
+        } else {
+            cx.defer(move |cx| {
+                window
+                    .update(cx, |_, window, _| window.remove_window())
+                    .ok();
+            });
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct DesktopShell {
+    pub tray: Rc<Tray>,
+    /// The app starts with no window and waits for a tray.
+    pub waits_for_tray: bool,
+}
+
+impl ShellHost for DesktopShell {
     fn icons(&self) -> &'static dyn IconSource {
         &Octicons
     }
@@ -49,16 +79,27 @@ impl ShellHost for NormalWindowShell {
     /// There is no menu bar.
     fn install_menus(&self, _: Vec<gpui::Menu>, _: &mut App) {}
 
-    /// There is no tray, so no event comes.
-    fn install(&self, _: Box<dyn Fn(WindowEvent)>) {}
+    fn install(&self, events: Box<dyn Fn(WindowEvent)>) {
+        self.tray.connect(events);
+    }
 
     fn watch(&self, window: &Window, kind: &AppWindow, cx: &mut App) {
-        if quits(kind) {
-            window.on_window_should_close(cx, |_, cx| {
-                cx.quit();
-                true
+        if *kind == AppWindow::Dashboard {
+            let tray = self.tray.clone();
+            window.on_window_should_close(cx, move |_, cx| {
+                if tray.present() {
+                    dismiss(tray.clone(), cx);
+                    false
+                } else {
+                    cx.quit();
+                    true
+                }
             });
         }
+    }
+
+    fn opens_dashboard_at_start(&self) -> bool {
+        !self.waits_for_tray
     }
 
     fn window_options(&self, options: &mut WindowOptions, kind: &AppWindow) {
@@ -111,7 +152,12 @@ impl ShellHost for NormalWindowShell {
 
     fn frame(&self, content: AnyElement, kind: &AppWindow, window: &mut Window) -> AnyElement {
         // The drawn buttons and Ctrl+W close as the system button does in `watch`.
-        title_bar::frame(content, title(kind), quits(kind), window)
+        title_bar::frame(
+            content,
+            title(kind),
+            close(self.tray.clone(), kind.clone()),
+            window,
+        )
     }
 
     fn show_settings(&self, window: &Window) {
@@ -123,7 +169,7 @@ impl ShellHost for NormalWindowShell {
     }
 
     fn can_dismiss_dashboard(&self) -> bool {
-        false
+        self.tray.present()
     }
 
     /// Linux cannot hide a window. A later tray opens a new one.
@@ -146,3 +192,7 @@ mod tests {
         assert_eq!(version(Some("0.9.14")), "0.9.14");
     }
 }
+
+// On macOS the composition needs the Swift half of the app, so these do not link.
+#[cfg(all(test, not(target_os = "macos")))]
+mod composition_tests;

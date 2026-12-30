@@ -52,6 +52,10 @@ pub trait ShellHost {
     fn keeps_hidden_dashboard(&self) -> bool {
         true
     }
+    /// When false, the app starts without a dashboard. The first toggle opens it.
+    fn opens_dashboard_at_start(&self) -> bool {
+        true
+    }
     /// The version of the app. Only a system without the updater reads it.
     fn version(&self) -> &str {
         ""

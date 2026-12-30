@@ -58,6 +58,7 @@ struct CompositionState {
     settings_storage: Arc<dyn gh_platform::Storage>,
     settings_read_error: Option<String>,
     dashboard: Option<WindowHandle<dashboard::Dashboard>>,
+    opening_dashboard: bool,
     settings: Option<WindowHandle<settings::Settings>>,
     opening_settings: bool,
     notification_permission: settings::notifications::Permission,
@@ -87,6 +88,7 @@ impl CompositionState {
             settings_storage,
             settings_read_error: None,
             dashboard: None,
+            opening_dashboard: false,
             settings: None,
             opening_settings: false,
             notification_permission: settings::notifications::Permission::default(),
@@ -143,6 +145,7 @@ pub fn start_with(
             settings_storage: adapters.storage,
             settings_read_error,
             dashboard: None,
+            opening_dashboard: false,
             settings: None,
             opening_settings: false,
             notification_permission: settings::notifications::Permission::default(),
@@ -196,7 +199,9 @@ pub fn start_with(
         fixture::start_driver(composition, cx);
     }
     backend::start(composition, cx);
-    open_dashboard(composition, cx);
+    if shell.opens_dashboard_at_start() {
+        open_dashboard(composition, cx);
+    }
 }
 
 fn window_options(title: Option<&str>, width: f32, height: f32, cx: &App) -> WindowOptions {
@@ -218,6 +223,10 @@ fn window_options(title: Option<&str>, width: f32, height: f32, cx: &App) -> Win
 }
 
 fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
+    // A second click can arrive before the first window exists.
+    if std::mem::replace(&mut composition.borrow_mut().opening_dashboard, true) {
+        return;
+    }
     let mut options = window_options(
         None,
         DASHBOARD_WIDTH,
@@ -243,14 +252,16 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
     });
     let composition = composition.clone();
     cx.spawn(async move |cx| {
-        if let Ok(handle) = open.await {
-            cx.update(|cx| {
+        let window = open.await;
+        cx.update(|cx| {
+            composition.borrow_mut().opening_dashboard = false;
+            if let Ok(handle) = window {
                 composition.borrow_mut().dashboard = Some(handle);
                 if shown {
                     dispatch(&composition, Event::DashboardVisibility(true), cx);
                 }
-            });
-        }
+            }
+        });
     })
     .detach();
 }
@@ -260,23 +271,29 @@ fn toggle_dashboard(composition: &crate::Composition, cx: &mut App) {
         let state = composition.borrow();
         (state.dashboard_height, state.dashboard)
     };
-    if handle.is_none() && !platform::shell().keeps_hidden_dashboard() {
-        open_dashboard(composition, cx);
+    let Some(window) = handle else {
+        let shell = platform::shell();
+        if !shell.keeps_hidden_dashboard() || !shell.opens_dashboard_at_start() {
+            open_dashboard(composition, cx);
+        }
         return;
-    }
-    if let Some(window) = handle {
-        let visible = window
-            .update(cx, |view, window, cx| {
-                if platform::visible(window) {
-                    hide_dashboard(composition, view, height, true, window, cx);
-                    false
-                } else {
-                    view.reset_focus(window, cx);
-                    platform::dashboard(window, true, height, false)
-                }
-            })
-            .unwrap_or(false);
-        dispatch(composition, Event::DashboardVisibility(visible), cx);
+    };
+    let toggled = window.update(cx, |view, window, cx| {
+        if platform::visible(window) {
+            hide_dashboard(composition, view, height, true, window, cx);
+            false
+        } else {
+            view.reset_focus(window, cx);
+            platform::dashboard(window, true, height, false)
+        }
+    });
+    match toggled {
+        Ok(visible) => dispatch(composition, Event::DashboardVisibility(visible), cx),
+        // The system closed the window behind the back of the app.
+        Err(_) => {
+            composition.borrow_mut().dashboard = None;
+            open_dashboard(composition, cx);
+        }
     }
 }
 
@@ -307,12 +324,14 @@ fn dismiss_dashboard(composition: &crate::Composition, restore_focus: bool, cx: 
 
 fn close_dashboard(composition: &crate::Composition, restore_focus: bool, cx: &mut App) {
     let handle = composition.borrow().dashboard;
-    if let Some(handle) = handle {
-        handle
+    if let Some(handle) = handle
+        && handle
             .update(cx, |view, window, cx| {
                 hide_dashboard(composition, view, 0., restore_focus, window, cx);
             })
-            .ok();
+            .is_err()
+    {
+        composition.borrow_mut().dashboard = None;
     }
 }
 

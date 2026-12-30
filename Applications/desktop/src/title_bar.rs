@@ -16,16 +16,16 @@ const EDGE: f32 = 6.;
 const CORNER: f32 = 14.;
 
 /// The root of every window: Ctrl+W on each system, and a title bar where the
-/// system draws none. `quits` says that closing this window ends the app.
+/// system draws none. Both call `close`.
 pub fn frame(
     content: AnyElement,
     title: SharedString,
-    quits: bool,
+    close: impl Fn(AnyWindowHandle, &mut App) + Clone + 'static,
     window: &mut Window,
 ) -> AnyElement {
     let handle = window.window_handle();
     let page = match window.window_decorations() {
-        Decorations::Client { tiling } => with_bar(content, title, quits, tiling, window),
+        Decorations::Client { tiling } => with_bar(content, title, close.clone(), tiling, window),
         Decorations::Server => content,
     };
     div()
@@ -33,7 +33,7 @@ pub fn frame(
         .on_action(move |_: &CloseWindow, window, cx| {
             // An open menu has the keys.
             if !menu_is_open(window, cx) {
-                close(handle, quits, cx);
+                close(handle, cx);
             }
         })
         .child(page)
@@ -43,7 +43,7 @@ pub fn frame(
 fn with_bar(
     content: AnyElement,
     title: SharedString,
-    quits: bool,
+    close: impl Fn(AnyWindowHandle, &mut App) + Clone + 'static,
     tiling: Tiling,
     window: &mut Window,
 ) -> AnyElement {
@@ -69,7 +69,7 @@ fn with_bar(
             )
         })
         .child(
-            control("window-close", "✕", p, move |cx| close(handle, quits, cx))
+            control("window-close", "✕", p, move |cx| close(handle, cx))
                 .aria_label("Close")
                 .w(px(28.)),
         );
@@ -114,19 +114,6 @@ fn with_bar(
         frame = frame.child(handle_for(edge));
     }
     frame.into_any_element()
-}
-
-/// Closing the dashboard ends the app, as the close button of the system does.
-fn close(window: AnyWindowHandle, quits: bool, cx: &mut App) {
-    if quits {
-        cx.quit();
-    } else {
-        cx.defer(move |cx| {
-            window
-                .update(cx, |_, window, _| window.remove_window())
-                .ok();
-        });
-    }
 }
 
 /// The edges and corners that can resize. A tiled side stays where it is.
