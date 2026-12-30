@@ -31,10 +31,11 @@ pub struct Instance(Option<Connection>);
 
 impl Instance {
     /// Puts the icon of the app in the panel. `on_event` runs on another thread.
-    /// Without a session bus there is no icon, and no event comes.
+    /// Without a session bus there is no icon, and the only event says so.
     pub fn show_tray(&self, on_event: impl Fn(TrayEvent) + Send + Sync + 'static) {
-        if let Some(connection) = &self.0 {
-            crate::tray::serve(connection.clone(), Arc::new(on_event));
+        match &self.0 {
+            Some(connection) => crate::tray::serve(connection.clone(), Arc::new(on_event)),
+            None => on_event(TrayEvent::Present(false)),
         }
     }
 }

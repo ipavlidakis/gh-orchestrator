@@ -8,7 +8,7 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, px,
 };
 use platform_composition_ui::{AppWindow, ShellHost, WindowEvent};
-use std::rc::Rc;
+use std::{rc::Rc, time::Instant};
 
 /// The first height of the dashboard window.
 const HEIGHT: f32 = 620.;
@@ -95,6 +95,14 @@ impl ShellHost for DesktopShell {
                     true
                 }
             });
+        }
+    }
+
+    fn dashboard_lost_focus(&self, cx: &mut App) {
+        if self.tray.present() {
+            eprintln!("the dashboard lost the focus");
+            self.tray.hid_for_focus(Instant::now());
+            dismiss(self.tray.clone(), cx);
         }
     }
 

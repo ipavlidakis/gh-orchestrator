@@ -25,6 +25,7 @@ BAR = 36
 MONITOR = (1600, 1100)
 LEFT_BUTTON = 0x110
 KEY_LEFTCTRL, KEY_W = 29, 17
+KEY_ESC = 1
 KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_S = 15, 28, 42, 31
 
 binary, out, scheme = sys.argv[1:4]
@@ -405,3 +406,29 @@ finally:
     app.kill()
     app.wait()
 print(f"title bar passed ({scheme})")
+
+# With a tray. Mutter gets no activation token from a click on the icon, so record
+# whether the new window has the keys rather than require it.
+watcher_log = f"{out}/watcher-mutter-{scheme}.log"
+with open(watcher_log, "w") as log:
+    watcher = subprocess.Popen(["/usr/bin/python3", os.path.join(here, "tray_watcher.py")], stdout=log)
+wait(1)
+app = subprocess.Popen([binary], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+try:
+    wait(15)
+    assert capture("tray-start") is None, "a window opened with a panel"
+    with open(watcher_log) as log:
+        item = log.read().split()[1]
+    call(item, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "Activate", "(ii)", 0, 0)
+    wait(5)
+    assert capture("tray-open"), "a click opened no window"
+    key(KEY_ESC, True)
+    key(KEY_ESC, False)
+    wait(3)
+    closed = capture("tray-escape") is None
+    print(f"RESULT mutter escape-closes-a-tray-window={'yes' if closed else 'no'}")
+    assert app.poll() is None, "the app ended with a tray"
+finally:
+    app.kill()
+    app.wait()
+    watcher.kill()

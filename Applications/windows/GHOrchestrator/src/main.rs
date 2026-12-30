@@ -42,6 +42,7 @@ fn main() {
                     storage: Arc::new(FileStorage),
                     config_home,
                     launches,
+                    tray: None,
                 },
             );
             STARTING.store(false, Ordering::SeqCst);

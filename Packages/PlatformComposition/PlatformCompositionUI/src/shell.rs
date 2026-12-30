@@ -54,6 +54,8 @@ pub trait ShellHost {
     fn keeps_hidden_dashboard(&self) -> bool {
         true
     }
+    /// The dashboard window had the focus and lost it.
+    fn dashboard_lost_focus(&self, _: &mut App) {}
     /// When false, the app starts without a dashboard. The first toggle opens it.
     fn opens_dashboard_at_start(&self) -> bool {
         true

@@ -4,20 +4,33 @@
 
 #[cfg(target_os = "linux")]
 fn main() {
-    use gh_desktop_app::{Signal, System, start};
-    use gh_platform_linux::{FileStorage, LinuxPlatform, claim_instance, config_home};
+    use gh_desktop_app::{Signal, System, TrayEvent, TrayEvents, TrayStart, start};
+    use gh_platform_linux::{
+        FileStorage, LinuxPlatform, TrayEvent as Item, claim_instance, config_home,
+    };
     use gpui::QuitMode;
     use std::sync::Arc;
 
     let launches = Arc::<Signal>::default();
     let raised = launches.clone();
-    let Some(_instance) = claim_instance(move || raised.raise()) else {
+    let Some(instance) = claim_instance(move || raised.raise()) else {
         return;
     };
 
+    // The autostart entry passes this: wait for a panel and open no window.
+    let background = std::env::args_os().any(|argument| argument == "--background");
+    let events = Arc::<TrayEvents>::default();
+    let reported = events.clone();
+    instance.show_tray(move |event| {
+        reported.push(match event {
+            Item::Present(present) => TrayEvent::Present(present),
+            Item::Click => TrayEvent::Click,
+        });
+    });
+
     let config_home = config_home().expect("a directory for settings");
     gpui_platform::application()
-        .with_quit_mode(QuitMode::LastWindowClosed)
+        .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             start(
                 cx,
@@ -26,6 +39,7 @@ fn main() {
                     storage: Arc::new(FileStorage),
                     config_home,
                     launches,
+                    tray: Some(TrayStart { events, background }),
                 },
             );
         });
