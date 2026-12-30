@@ -316,6 +316,7 @@ mod comments;
 mod discuss;
 mod ended;
 mod merge;
+mod reactions;
 mod refresh;
 
 #[test]

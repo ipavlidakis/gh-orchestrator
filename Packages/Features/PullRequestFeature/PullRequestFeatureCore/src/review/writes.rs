@@ -106,7 +106,8 @@ impl Writes {
             Target::Reply(thread) => self.replies.get(thread).map_or("", String::as_str),
             Target::Line { selection, .. } => self.lines.get(selection).map_or("", String::as_str),
             Target::Review => &self.formal.body,
-            Target::Resolution(_)
+            Target::Reaction(_)
+            | Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
             | Target::Merge(_)
@@ -246,6 +247,14 @@ impl Writes {
     }
 
     pub fn uncertain(&mut self, id: Uuid) {
+        // No read settles one reaction, and to add or remove it again is harmless. So it
+        // does not stay pending and does not hold other changes back.
+        if self.pending.as_ref().is_some_and(|(attempt, _)| {
+            attempt.id == id && matches!(attempt.action, Action::React(_))
+        }) {
+            self.settle_failure("GitHub did not confirm the reaction.".into());
+            return;
+        }
         if let Some((attempt, phase)) = self
             .pending
             .as_mut()
@@ -296,6 +305,7 @@ impl Writes {
             Action::Lifecycle { change, .. } => (change.failure().to_owned(), true),
             Action::Merge(request) => (request.action.failure().to_owned(), true),
             Action::Task(_) => ("Couldn’t update the task. ".into(), true),
+            Action::React(_) => (String::new(), true),
             Action::Metadata(edit) => (edit.field().failure(), true),
             _ => (String::new(), false),
         };
@@ -332,7 +342,8 @@ impl Writes {
                 self.lines.remove(selection);
             }
             Target::Review => self.formal = FormalDraft::default(),
-            Target::Resolution(_)
+            Target::Reaction(_)
+            | Target::Resolution(_)
             | Target::Deletion(_)
             | Target::Lifecycle(_)
             | Target::Merge(_)
@@ -348,6 +359,7 @@ impl Writes {
             }
             Confirmed::Review(review) => (Some("Review submitted.".into()), review.url.clone()),
             Confirmed::Resolution(_)
+            | Confirmed::Reaction(_)
             | Confirmed::Deleted
             | Confirmed::Lifecycle(_)
             | Confirmed::Merge(_)

@@ -31,6 +31,11 @@ pub fn one_of_each_write() -> Vec<Action> {
             pull_request: text(),
             evidence: evidence(),
         },
+        Action::React(crate::review::Reaction {
+            subject: text(),
+            content: "HEART",
+            added: true,
+        }),
         Action::Reply {
             thread: text(),
             evidence: evidence(),
@@ -152,6 +157,7 @@ fn listed(action: &Action) {
             Edit::Title { .. } | Edit::RequestReviewers(_) => {}
         },
         Action::Comment { .. }
+        | Action::React(_)
         | Action::Reply { .. }
         | Action::Line { .. }
         | Action::Review(_)

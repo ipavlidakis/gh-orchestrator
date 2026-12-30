@@ -211,6 +211,7 @@ pub struct Activity {
     pub last_edited_at: Option<f64>,
     /// Shown as GitHub reports them.
     pub reaction_groups: Option<Value>,
+    pub viewer_can_react: Option<bool>,
     /// The branches of a base change, or the commit SHAs of a force push.
     pub before: Option<String>,
     pub after: Option<String>,
@@ -252,6 +253,7 @@ pub struct Comment {
     pub viewer_can_update: Option<bool>,
     pub last_edited_at: Option<f64>,
     pub reaction_groups: Option<Value>,
+    pub viewer_can_react: Option<bool>,
 }
 
 impl Comment {

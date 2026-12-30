@@ -135,6 +135,8 @@ pub struct Submission {
 pub enum Target {
     /// A new comment on the pull request.
     Comment,
+    /// The reactions of a comment.
+    Reaction(String),
     Reply(String),
     Line {
         selection: Selection,
@@ -155,6 +157,8 @@ pub enum Action {
         pull_request: String,
         evidence: Evidence,
     },
+    /// Adds or removes the person's reaction on a comment.
+    React(Reaction),
     Reply {
         thread: String,
         evidence: Evidence,
@@ -228,6 +232,7 @@ impl Attempt {
     pub fn target(&self) -> Target {
         match &self.action {
             Action::Comment { .. } => Target::Comment,
+            Action::React(reaction) => Target::Reaction(reaction.subject.clone()),
             Action::Reply { thread, .. } => Target::Reply(thread.clone()),
             Action::Line {
                 selection,
@@ -257,6 +262,7 @@ impl Attempt {
                 json!({"pullRequestID":pull_request,"body":evidence.body}),
                 "comment",
             ),
+            Action::React(reaction) => reaction.operation(),
             Action::Reply { thread, evidence } => (
                 "reply",
                 json!({"threadID":thread,"body":evidence.body}),
@@ -340,7 +346,7 @@ impl Attempt {
                 Some(comment) => ("comment", json!({"_0":comment}), "comment"),
             },
             Action::Metadata(edit) => edit.confirmation(),
-            Action::Resolve { .. } | Action::Delete(_) => return None,
+            Action::Resolve { .. } | Action::Delete(_) | Action::React(_) => return None,
         })
     }
 
@@ -353,6 +359,7 @@ impl Attempt {
                 (!comment.id.is_empty() && !evidence.known_ids.contains(&comment.id))
                     .then_some(Confirmed::Comment(comment))
             }
+            Action::React(reaction) => reaction.outcome(value).map(Confirmed::Reaction),
             Action::Review(submission) => {
                 let review: Activity = serde_json::from_value(value).ok()?;
                 (!review.id.is_empty()
@@ -436,6 +443,7 @@ pub struct EditedText {
 
 pub enum Confirmed {
     Comment(Comment),
+    Reaction(Reactions),
     Review(Activity),
     Resolution(Resolution),
     Deleted,
@@ -462,6 +470,7 @@ mod every_write;
 mod lifecycle;
 mod merge;
 mod metadata;
+mod reaction;
 mod tasks;
 mod writes;
 pub use context::DiffRow;
@@ -470,6 +479,8 @@ pub use every_write::one_of_each_write;
 pub use lifecycle::LifecycleChange;
 pub use merge::{MergeAction, MergeMethod, MergeRequest, MergeUpdate};
 pub use metadata::{Edit, Field, MetadataEdit, MetadataReceipt};
+pub(crate) use reaction::reacted;
+pub use reaction::{Content, Reaction, Reactions};
 pub use tasks::{Task, TaskEdit, tasks};
 pub use writes::{Phase, Writes};
 

@@ -50,6 +50,7 @@ pub fn sheet(state: &State) -> Value {
             revision: writes.formal.revision.as_ref(),
             ..composer("Finish your review", "Submit review")
         },
+        Target::Reaction(_) => composer("Reaction", ""),
         Target::Resolution(_) => composer("Thread change", ""),
         Target::Deletion(_) => composer("Delete comment", ""),
         Target::Lifecycle(_) => composer("Pull request status", ""),
