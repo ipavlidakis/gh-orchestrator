@@ -1,0 +1,287 @@
+//! How the header looks, after `App/Resources/PRConversation.html`.
+
+use super::super::{ConversationView, render::Painter};
+use super::{COPY, Parts, Status, Tile};
+use gh_design_system::{Palette, column, icon, radius, row, typography};
+use gpui::{
+    AnyElement, Background, Div, Rgba, Role, Stateful, Window, div, pattern_slash, prelude::*, px,
+    rgb, white,
+};
+use serde_json::Value;
+
+/// The pill of a state: its colour and symbol.
+fn state(name: &str) -> (Rgba, &'static str) {
+    match name {
+        "MERGED" => (rgb(0x8250df), "arrow.triangle.merge"),
+        "CLOSED" => (rgb(0xcf222e), "xmark.circle"),
+        "DRAFT" => (rgb(0x59636e), "arrow.triangle.pull"),
+        _ => (rgb(0x1f883d), "arrow.triangle.pull"),
+    }
+}
+
+/// The symbol that the core names for a merge status.
+fn symbol(name: &str) -> &'static str {
+    match name {
+        "ready" => "checkmark.circle",
+        "blocked" => "exclamationmark.circle",
+        "conflicts" => "exclamationmark.triangle",
+        "draft" => "circle.dashed",
+        "merged" => "arrow.triangle.merge",
+        "closed" => "xmark.circle",
+        _ => "clock",
+    }
+}
+
+fn tone(value: &Value, p: Palette) -> Rgba {
+    match value.as_str().unwrap_or_default() {
+        "success" => p.success,
+        "warning" => p.warning,
+        "danger" => p.danger,
+        "accent" => p.accent,
+        _ => p.secondary,
+    }
+}
+
+pub(in super::super) fn draw(mut painter: Painter<'_, '_>, parts: &Parts) -> AnyElement {
+    let p = painter.p;
+    let title = div()
+        .text_size(px(24.))
+        .line_height(px(30.))
+        .child(painter.text(parts.title, Some(1), false));
+    let line = subtitle(&mut painter, parts);
+    let card = parts
+        .status
+        .as_ref()
+        .map(|status| card(&mut painter, parts, status, p));
+    column()
+        .w_full()
+        .min_w_0()
+        .gap_3()
+        .px_4()
+        .pb_3()
+        .child(title)
+        .child(line)
+        .children(card)
+        .into_any_element()
+}
+
+fn subtitle(painter: &mut Painter<'_, '_>, parts: &Parts) -> Div {
+    let p = painter.p;
+    let (color, mark) = state(&parts.head.line.state);
+    let pill = row()
+        .flex_none()
+        .h(px(26.))
+        .gap_1()
+        .px_3()
+        .rounded_full()
+        .bg(color)
+        .text_color(white())
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .child(icon(mark, white().into()))
+        .child(parts.head.line.label());
+    painter.color = p.secondary;
+    let words =
+        |painter: &Painter<'_, '_>, index| div().min_w_0().child(painter.text(index, None, true));
+    let line = words(painter, parts.line);
+    let from = words(painter, parts.from);
+    let time = parts.time.map(|time| words(painter, time));
+    painter.color = p.accent;
+    let chip = |painter: &mut Painter<'_, '_>, index, copy| {
+        let name = div()
+            .min_w_0()
+            .px_2()
+            .rounded(px(radius::BUTTON))
+            .bg(p.accent.opacity(0.12))
+            .text_size(px(typography::METADATA))
+            .child(painter.text(index, None, true));
+        row()
+            .min_w_0()
+            .max_w_full()
+            .gap_1()
+            .child(name)
+            .child(copy_button(painter, copy))
+    };
+    let base = chip(painter, parts.base, parts.copy_base);
+    let branch = chip(painter, parts.branch, parts.copy_branch);
+    painter.color = p.foreground;
+    row()
+        .w_full()
+        .min_w_0()
+        .flex_wrap()
+        .gap_x_2()
+        .gap_y_1()
+        .text_size(px(typography::TOOLBAR_TITLE))
+        .child(pill)
+        .child(line)
+        .child(base)
+        .child(from)
+        .child(branch)
+        .children(time)
+}
+
+fn copy_button(painter: &mut Painter<'_, '_>, text: usize) -> Stateful<Div> {
+    let (card, p) = (painter.card, painter.p);
+    let url = painter.body.texts[text].links[0].1.clone();
+    let name = url.strip_prefix(COPY).unwrap_or_default().to_owned();
+    let focused = painter.view.keyboard == Some((card, text, 0));
+    let click = painter
+        .cx
+        .listener(move |view: &mut ConversationView, _, _: &mut Window, cx| {
+            view.follow(card, &url, cx)
+        });
+    div()
+        .id(("conversation-copy", text))
+        .role(Role::Button)
+        .aria_label(format!("Copy branch name {name}"))
+        .flex()
+        .flex_none()
+        .size(px(22.))
+        .items_center()
+        .justify_center()
+        .rounded(px(radius::BUTTON))
+        .border_1()
+        .border_color(if focused {
+            p.accent
+        } else {
+            gpui::transparent_black().into()
+        })
+        .cursor_pointer()
+        .hover(move |style| style.bg(p.foreground.opacity(0.08)))
+        .on_click(click)
+        .child(icon("doc.on.doc", p.secondary))
+}
+
+fn card(painter: &mut Painter<'_, '_>, parts: &Parts, status: &Status, p: Palette) -> Div {
+    let value = &parts.head.status;
+    let tint = tone(&value["tint"], p);
+    let badge = div()
+        .flex()
+        .flex_none()
+        .size_8()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(tint.opacity(0.14))
+        .child(icon(symbol(value["symbol"].as_str().unwrap_or_default()), tint).points(20));
+    let title = div()
+        .text_size(px(15.))
+        .child(painter.text(status.title, Some(2), false));
+    painter.color = p.secondary;
+    let reason = div()
+        .text_size(px(typography::TOOLBAR_TITLE))
+        .child(painter.text(status.reason, None, false));
+    painter.color = p.foreground;
+    let top = row().w_full().gap_3().px_4().py_3().child(badge).child(
+        column()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .child(title)
+            .child(reason),
+    );
+    let tiles: Vec<_> = status
+        .tiles
+        .iter()
+        .enumerate()
+        .map(|(index, parts)| tile(painter, parts, &value["tiles"][index], p))
+        .collect();
+    column()
+        .w_full()
+        .min_w_0()
+        .gap_0()
+        .overflow_hidden()
+        .rounded(px(radius::CONTROL))
+        .border_1()
+        .border_color(p.border)
+        .bg(p.card)
+        .child(top)
+        // Each tile draws its own top and left edge. The card hides the outer ones.
+        .child(div().flex().flex_wrap().ml(px(-1.)).children(tiles))
+}
+
+fn tile(painter: &mut Painter<'_, '_>, parts: &Tile, value: &Value, p: Palette) -> Stateful<Div> {
+    let card = painter.card;
+    let link = painter.body.texts[parts.title].links.first();
+    let link = link.map(|(_, url)| url.clone());
+    let title = painter.text(parts.title, None, false);
+    painter.color = p.secondary;
+    let text = painter.text(parts.text, None, false);
+    let note = parts.note.map(|note| painter.text(note, None, false));
+    painter.color = p.foreground;
+    let word = |key: &str| value[key].as_str().unwrap_or_default();
+    let mut spoken = format!("{}: {}", word("title"), word("detail"));
+    if !word("note").is_empty() {
+        spoken = format!("{spoken}. {}", word("note"));
+    }
+    let view = div()
+        .id(("conversation-tile", parts.title))
+        .role(Role::Group)
+        .aria_label(spoken)
+        .flex_1()
+        .min_w(px(170.))
+        .px_4()
+        .py_3()
+        .border_t_1()
+        .border_l_1()
+        .border_color(p.border)
+        .bg(p.foreground.opacity(0.03))
+        .text_size(px(typography::METADATA))
+        .child(
+            row()
+                .gap_1()
+                .text_size(px(typography::TOOLBAR_TITLE))
+                .child(div().flex_1().min_w_0().child(title))
+                .children(
+                    link.is_some()
+                        .then(|| icon("chevron.right", p.secondary).points(12)),
+                ),
+        )
+        .child(text)
+        .child(bar(value, p))
+        .children(note.map(|note| div().pt_1().child(note)));
+    let Some(url) = link else {
+        return view;
+    };
+    let open = painter
+        .cx
+        .listener(move |view: &mut ConversationView, _, _: &mut Window, cx| {
+            // A drag across the tile selects its text.
+            if view.selected_text().is_none() {
+                view.follow(card, &url, cx);
+            }
+        });
+    view.cursor_pointer()
+        .hover(move |style| style.bg(p.foreground.opacity(0.08)))
+        .on_click(open)
+}
+
+/// One part for each result, as wide as its count. A striped part stands for
+/// what is not loaded, or for a tile without any result.
+fn bar(value: &Value, p: Palette) -> Div {
+    let part = |count: f32, fill: Background| {
+        let mut part = div().h_full().min_w_0().flex_basis(px(0.)).bg(fill);
+        part.style().flex_grow = Some(count);
+        part
+    };
+    let segments = value["segments"].as_array();
+    let mut parts: Vec<_> = segments
+        .into_iter()
+        .flatten()
+        .map(|segment| {
+            let count = segment["count"].as_u64().unwrap_or(1) as f32;
+            part(count, tone(&segment["tint"], p).into())
+        })
+        .collect();
+    if parts.is_empty() || value["more"] == true {
+        let rest = tone(&value["rest"], p).opacity(0.5);
+        parts.push(part(1., pattern_slash(rest, 2., 3.)));
+    }
+    row()
+        .mt_2()
+        .w_full()
+        .h_2()
+        .gap(px(2.))
+        .overflow_hidden()
+        .rounded_full()
+        .children(parts)
+}

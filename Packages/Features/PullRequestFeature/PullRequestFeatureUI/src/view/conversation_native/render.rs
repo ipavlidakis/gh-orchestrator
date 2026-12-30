@@ -57,13 +57,16 @@ pub(super) fn runs(
             let link = text
                 .links
                 .get(link_at)
-                .is_some_and(|(range, _)| holds(range));
+                .is_some_and(|(range, _)| holds(range))
+                && !face.quiet;
             let color: Rgba = match face.token {
                 Some(Token::Comment) => p.secondary,
                 Some(Token::Keyword) => p.danger,
                 Some(Token::String) => pick(0x0969da, 0x58a6ff),
                 Some(Token::Constant) => pick(0x8250df, 0xd2a8ff),
                 None if link => p.accent,
+                None if face.strong => p.foreground,
+                None if face.muted => p.secondary,
                 None if face.placeholder => p.secondary,
                 None => plain,
             };

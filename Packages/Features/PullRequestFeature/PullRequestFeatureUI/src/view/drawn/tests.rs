@@ -45,7 +45,7 @@ fn every_section_draws_without_the_native_services(cx: &mut TestAppContext) {
             .map(|source| source.id)
             .collect();
         // The description, then the newest first.
-        assert_eq!(ids, ["summary", "issue-99", "review-7", "issue-1"]);
+        assert_eq!(ids, ["head", "summary", "issue-99", "review-7", "issue-1"]);
         assert!(viewer.conversation_view.is_some());
         assert!(viewer.conversation_sent.is_none(), "no document was sent");
     });
@@ -357,7 +357,7 @@ fn the_timeline_draws_its_events_and_follows_the_filter(cx: &mut TestAppContext)
     });
     viewer.update(cx, |viewer, _| {
         let sources = viewer.sources();
-        let [pushed, commit] = [&sources[1], &sources[2]];
+        let [pushed, commit] = [&sources[2], &sources[3]];
         assert!(
             pushed
                 .markdown
@@ -388,6 +388,6 @@ fn the_timeline_draws_its_events_and_follows_the_filter(cx: &mut TestAppContext)
             .into_iter()
             .map(|source| source.id)
             .collect();
-        assert_eq!(ids, ["summary", "0123456789abcdef"]);
+        assert_eq!(ids, ["head", "summary", "0123456789abcdef"]);
     });
 }

@@ -1,3 +1,4 @@
+mod head;
 mod review;
 
 use super::{
@@ -14,7 +15,7 @@ fn body(html: &str) -> Body {
         author: "a".into(),
         html: html.into(),
         markdown: "raw".into(),
-        event: None,
+        ..Default::default()
     })
 }
 
@@ -359,7 +360,7 @@ fn source(id: &str, html: &str) -> Source {
         author: "a".into(),
         html: html.into(),
         markdown: String::new(),
-        event: None,
+        ..Default::default()
     }
 }
 

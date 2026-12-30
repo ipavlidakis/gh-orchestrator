@@ -2,6 +2,7 @@
 //! the stable id of a comment and a revision of its content, never by position
 //! alone.
 
+use super::head;
 use super::{ConversationView, Source, model::Body, rows, select::Selection};
 use gpui::{ClipboardItem, Context, ListOffset, Pixels, px};
 use std::{
@@ -35,7 +36,14 @@ impl Key {
 
     fn of(source: &Source, occurrence: usize) -> Self {
         let mut hasher = DefaultHasher::new();
-        (&source.author, &source.html, &source.markdown).hash(&mut hasher);
+        (&source.author, &source.note, source.bot).hash(&mut hasher);
+        (&source.html, &source.markdown).hash(&mut hasher);
+        // The status card holds JSON, which has no hash of its own.
+        source
+            .head
+            .as_ref()
+            .map(|head| format!("{head:?}"))
+            .hash(&mut hasher);
         source
             .event
             .as_ref()
@@ -44,6 +52,23 @@ impl Key {
         Self {
             id: (source.id.clone(), occurrence),
             revision: hasher.finish(),
+        }
+    }
+}
+
+/// Who a card is by, for its header.
+pub(super) struct Author {
+    pub name: String,
+    pub note: String,
+    pub bot: bool,
+}
+
+impl Author {
+    pub fn of(source: &Source) -> Self {
+        Self {
+            name: source.author.clone(),
+            note: source.note.clone(),
+            bot: source.bot,
         }
     }
 }
@@ -162,7 +187,7 @@ impl ConversationView {
             self.list.scroll_to(ListOffset::default());
         }
         self.keys = keys;
-        self.authors = sources.iter().map(|source| source.author.clone()).collect();
+        self.authors = sources.iter().map(Author::of).collect();
         self.registry.borrow_mut().clear();
         self.pointer.reset();
         self.reveal = None;
@@ -171,6 +196,22 @@ impl ConversationView {
 
     /// Opens a link, or scrolls to its target in the same body.
     pub(super) fn follow(&mut self, card: usize, url: &str, cx: &mut Context<Self>) {
+        // Only the header has these. A comment cannot write the clipboard.
+        if self
+            .bodies
+            .get(card)
+            .is_some_and(|body| body.head.is_some())
+        {
+            if let Some(name) = url.strip_prefix(head::COPY) {
+                cx.write_to_clipboard(ClipboardItem::new_string(name.to_owned()));
+                return;
+            }
+            if url.starts_with(head::SECTION) {
+                let (open, url) = (self.open.clone(), url.to_owned());
+                cx.defer(move |cx| open(&url, cx));
+                return;
+            }
+        }
         if !opens(url) {
             return;
         }

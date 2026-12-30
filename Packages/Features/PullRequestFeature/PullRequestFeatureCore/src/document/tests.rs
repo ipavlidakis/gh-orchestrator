@@ -236,3 +236,52 @@ fn a_line_comment_belongs_to_the_text_that_the_person_saw() {
     state.add_review_annotation();
     assert!(state.writes.formal.annotations.is_empty());
 }
+
+#[test]
+fn the_subtitle_says_who_did_what_in_every_state() {
+    let mut state =
+        State::new(Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap());
+    for read in state.drain() {
+        let result = response(&read);
+        state.complete(read, Ok(result));
+    }
+    let mut summary = state.summary.clone().unwrap();
+    summary.author = None;
+    summary.timeline_commits =
+        serde_json::from_value(serde_json::json!({"filteredCount":1})).unwrap();
+    let line = |state: &State, summary: &Summary| {
+        let line = subtitle(state, summary, |_| "1 day ago".into());
+        let actor = line.actor.as_ref().map(|actor| actor.login.clone());
+        (line.label(), actor, line.words)
+    };
+    let deleted = Some("Deleted user".to_owned());
+    for (name, label) in [("OPEN", "Open"), ("CLOSED", "Closed")] {
+        summary.state = name.into();
+        summary.is_draft = false;
+        assert_eq!(
+            line(&state, &summary),
+            (label, deleted.clone(), "wants to merge 1 commit".into())
+        );
+    }
+    summary.state = "OPEN".into();
+    summary.is_draft = true;
+    assert_eq!(line(&state, &summary).0, "Draft");
+    // The event of the merge is not loaded, so nobody is named.
+    summary.state = "MERGED".into();
+    assert_eq!(
+        line(&state, &summary),
+        ("Merged", None, "1 commit merged".into())
+    );
+    summary.timeline_commits = None;
+    assert_eq!(line(&state, &summary), ("Merged", None, "Merged".into()));
+    let merged = serde_json::json!({"id":"m","__typename":"MergedEvent","body":"","createdAt":1.0,
+        "author":{"login":"merger","url":null}});
+    state
+        .activity
+        .rows
+        .push(serde_json::from_value(merged).unwrap());
+    assert_eq!(
+        line(&state, &summary),
+        ("Merged", Some("merger".into()), "merged".into())
+    );
+}

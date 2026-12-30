@@ -458,13 +458,12 @@ button:disabled { cursor: default; opacity: .55; }
         container.append(header);
         if (row.header) {
             const metadata = element("div", "pr-subtitle"), info = row.header;
-            const merged = info.state === "MERGED", states = { OPEN: "Open", DRAFT: "Draft", MERGED: "Merged", CLOSED: "Closed" };
-            if (states[info.state]) metadata.append(statePill(info.state, states[info.state]));
-            const text = element("div", "merge-text"), actor = merged ? info.mergedBy : row.author;
-            const commits = info.commits == null ? "" : info.commits + (info.commits === 1 ? " commit " : " commits ");
+            const merged = info.state === "MERGED";
+            metadata.append(statePill(info.state, info.stateLabel));
+            const text = element("div", "merge-text"), actor = info.actor;
             // A merge whose event is not loaded has no known actor.
-            if (merged && !actor) text.append(commits ? commits + "merged" : "Merged");
-            else text.append(link(actor ? actor.login : "Deleted user", actor && actor.url, "author"), (merged ? " merged " : " wants to merge ") + commits.trim());
+            if (actor) text.append(link(actor.login, actor.url, "author"), " " + info.words);
+            else text.append(info.words);
             const repositoryURL = row.url.slice(0, row.url.indexOf("/pull/"));
             text.append(" into ", branchName(info.base, repositoryURL), " from ", branchName(info.head, repositoryURL));
             if (merged && info.mergedTime) text.append(" " + info.mergedTime);

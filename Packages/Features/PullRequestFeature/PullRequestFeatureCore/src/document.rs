@@ -237,22 +237,88 @@ fn ref_change(row: &Activity) -> Option<String> {
     ))
 }
 
-/// The page header: number, state, commits, branches and the title editor.
-fn header(state: &State, summary: &Summary, relative_time: impl Fn(f64) -> String) -> Value {
-    let merge = state
+/// The line below the title: the state, who did what, and the two branches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subtitle {
+    /// `OPEN`, `DRAFT`, `MERGED` or `CLOSED`.
+    pub state: String,
+    /// Absent when a merge is known and its event is not loaded.
+    pub actor: Option<Actor>,
+    /// Stands after the actor and before "into" the base branch.
+    pub words: String,
+    /// When it was merged.
+    pub time: Option<String>,
+}
+
+impl Subtitle {
+    pub fn label(&self) -> &'static str {
+        match self.state.as_str() {
+            "DRAFT" => "Draft",
+            "MERGED" => "Merged",
+            "CLOSED" => "Closed",
+            _ => "Open",
+        }
+    }
+}
+
+pub fn subtitle(
+    state: &State,
+    summary: &Summary,
+    relative_time: impl Fn(f64) -> String,
+) -> Subtitle {
+    let merged = summary.state == "MERGED";
+    let event = state
         .activity
         .rows
         .iter()
-        .rfind(|row| row.kind == "MergedEvent" && summary.state == "MERGED");
+        .rfind(|row| merged && row.kind == "MergedEvent");
+    let actor = if merged {
+        event.and_then(|row| row.author.clone())
+    } else {
+        Some(summary.author.clone().unwrap_or_else(|| Actor {
+            login: "Deleted user".into(),
+            url: None,
+            avatar_url: None,
+        }))
+    };
+    let commits = match summary.timeline_commits.map(|total| total.filtered_count) {
+        Some(1) => "1 commit".to_owned(),
+        Some(count) => format!("{count} commits"),
+        None => String::new(),
+    };
+    let verb = match (&actor, merged) {
+        (None, _) if commits.is_empty() => "Merged",
+        (None, _) => "merged",
+        (Some(_), true) => "merged",
+        (Some(_), false) => "wants to merge",
+    };
+    let words = if actor.is_none() {
+        format!("{commits} {verb}")
+    } else {
+        format!("{verb} {commits}")
+    };
+    let draft = summary.is_draft && summary.state == "OPEN";
+    Subtitle {
+        state: if draft { "DRAFT" } else { &summary.state }.to_owned(),
+        actor,
+        words: words.trim().to_owned(),
+        time: event.map(|row| relative_time(row.created_at)),
+    }
+}
+
+/// The page header: number, state, commits, branches and the title editor.
+fn header(state: &State, summary: &Summary, relative_time: impl Fn(f64) -> String) -> Value {
+    let line = subtitle(state, summary, relative_time);
     json!({
         "header": {
             "head": summary.head_ref_name,
             "base": summary.base_ref_name,
             "number": state.link.address.number,
-            "state": if summary.is_draft && summary.state == "OPEN" { "DRAFT" } else { &summary.state },
-            "commits": summary.timeline_commits.map(|total| total.filtered_count),
-            "mergedBy": merge.and_then(|row| row.author.as_ref()),
-            "mergedTime": merge.map(|row| relative_time(row.created_at)),
+            "state": line.state,
+            "stateLabel": line.label(),
+            "actor": line.actor,
+            "words": line.words,
+            "mergedTime": line.time,
         },
         "canEditTitle": state.can_edit(Field::Title),
         "isWriting": state.writes.phase().is_some(),

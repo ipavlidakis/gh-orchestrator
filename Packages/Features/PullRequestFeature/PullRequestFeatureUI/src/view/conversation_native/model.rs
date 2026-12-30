@@ -7,16 +7,21 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 /// One comment or description.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Source {
     /// The id that GitHub gives the comment. It stays across refreshes.
     pub id: String,
     pub author: String,
+    /// Stands after the author, in the secondary colour.
+    pub note: String,
+    pub bot: bool,
     pub html: String,
     /// Shown when the parser cannot keep all of `html`.
     pub markdown: String,
     /// A line of the timeline, which has no card. `markdown` is its text.
     pub event: Option<Event>,
+    /// The header of the Conversation. The other fields are unused.
+    pub head: Option<super::head::Head>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -36,6 +41,28 @@ pub(super) struct Face {
     pub placeholder: bool,
     pub token: Option<Token>,
     pub change: Option<Change>,
+    /// In the secondary colour.
+    pub muted: bool,
+    /// In the foreground colour, on a line that is secondary.
+    pub strong: bool,
+    /// A link that looks as the text around it.
+    pub quiet: bool,
+}
+
+impl Face {
+    pub const PLAIN: Self = Self {
+        bold: false,
+        italic: false,
+        strike: false,
+        underline: false,
+        code: false,
+        placeholder: false,
+        token: None,
+        change: None,
+        muted: false,
+        strong: false,
+        quiet: false,
+    };
 }
 
 /// A run of text that wraps as one paragraph.
@@ -104,10 +131,14 @@ pub(super) struct Body {
     pub starts: Vec<usize>,
     /// The symbol of a line of the timeline.
     pub event: Option<&'static str>,
+    pub head: Option<Box<super::head::Parts>>,
 }
 
 impl Body {
     pub fn new(source: &Source) -> Self {
+        if let Some(head) = &source.head {
+            return super::head::body(head);
+        }
         if let Some(event) = &source.event {
             let text = Text {
                 text: source.markdown.clone(),
