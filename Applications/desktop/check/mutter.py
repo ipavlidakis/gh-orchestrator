@@ -23,6 +23,7 @@ BAR = 36
 MONITOR = (1280, 900)
 LEFT_BUTTON = 0x110
 KEY_LEFTCTRL, KEY_W = 29, 17
+KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_S = 15, 28, 42, 31
 
 binary, out, scheme = sys.argv[1:4]
 here = os.path.dirname(os.path.abspath(__file__))
@@ -106,13 +107,18 @@ def pixels(path):
 
 def shot(name):
     path = f"{out}/{name}-{scheme}.png"
-    subprocess.run(
-        ["gst-launch-1.0", "-q", "pipewiresrc", f"path={node[0]}", "num-buffers=1", "always-copy=true",
-         "!", "videoconvert", "!", "video/x-raw,format=RGB", "!", "pngenc", "snapshot=true",
-         "!", "filesink", f"location={path}"],
-        check=True,
-        timeout=30,
-    )
+    command = ["gst-launch-1.0", "-q", "pipewiresrc", f"path={node[0]}", "num-buffers=1", "always-copy=true",
+               "!", "videoconvert", "!", "video/x-raw,format=RGB", "!", "pngenc", "snapshot=true",
+               "!", "filesink", f"location={path}"]
+    # Mutter sends a frame when something changes, so a capture of a still screen
+    # can wait for nothing. A new reader tries again.
+    for attempt in range(4):
+        try:
+            subprocess.run(command, check=True, timeout=10)
+            break
+        except subprocess.TimeoutExpired:
+            print(f"{name}: no frame, try {attempt + 1}")
+            assert attempt < 3, f"no frame for {name}"
     return pixels(path)
 
 
@@ -120,15 +126,16 @@ def shot(name):
 desktop = shot("desktop")
 
 
-def capture(name):
-    """Returns the window as (left, top, width, height), or None without one."""
-    changed = [[a != b for a, b in zip(row, empty)] for row, empty in zip(shot(name), desktop)]
+def capture(name, behind=None):
+    """Returns what differs from `behind` as (left, top, width, height), or None."""
+    changed = [[a != b for a, b in zip(row, empty)] for row, empty in zip(shot(name), behind or desktop)]
     used_rows = [y for y, row in enumerate(changed) if sum(row) > 200]
     if not used_rows:
         return None
+    used_columns = [x for x, column in enumerate(zip(*changed)) if sum(column) > 200]
     top, bottom = used_rows[0], used_rows[-1]
-    columns = [x for x, different in enumerate(changed[(top + bottom) // 2]) if different]
-    return columns[0], top, columns[-1] - columns[0] + 1, bottom - top + 1
+    left, right = used_columns[0], used_columns[-1]
+    return left, top, right - left + 1, bottom - top + 1
 
 
 def start(label):
@@ -142,7 +149,8 @@ def start(label):
 def ended(app):
     for _ in range(100):
         if app.poll() is not None:
-            return True
+            # A crash also ends the app.
+            return app.returncode == 0
         wait(0.1)
     return False
 
@@ -195,6 +203,7 @@ finally:
 
 app = start("keys")
 try:
+    assert capture("before-keys"), "no window before Ctrl+W"
     key(KEY_LEFTCTRL, True)
     key(KEY_W, True)
     key(KEY_W, False)
@@ -202,4 +211,129 @@ try:
     assert ended(app), "Ctrl+W did not end the app"
 finally:
     app.kill()
+
+
+def drag(x, y, right, down):
+    move(x, y)
+    button(True)
+    for step in range(1, 11):
+        move(x + right * step / 10, y + down * step / 10)
+    button(False)
+    wait(1.5)
+
+
+def tap(code, shift=False):
+    if shift:
+        key(KEY_LEFTSHIFT, True)
+    key(code, True)
+    key(code, False)
+    if shift:
+        key(KEY_LEFTSHIFT, False)
+    wait(0.8)
+
+
+def open_settings(label):
+    """Returns the app, the capture without Settings and the Settings window."""
+    app = start(label)
+    left, top, width, height = capture(f"{label}-dashboard")
+    dashboard = (left, top, width, height)
+    behind = shot(f"{label}-behind")
+    click(left + 402, top + BAR + 29)
+    tap(KEY_S)
+    tap(KEY_ENTER)
+    wait(4)
+    window = capture(f"{label}-settings", behind)
+    assert window, "Settings did not open"
+    print(f"dashboard {dashboard}, settings {window}")
+    move(5, 5)
+    return app, behind, window, dashboard
+
+
+def near(actual, expected):
+    return all(abs(a - b) <= 3 for a, b in zip(actual, expected))
+
+
+def tab_to(label, centre, shift):
+    """Presses Tab until the button at `centre` changes: it has the focus ring."""
+    x, y = centre
+
+    def button_pixels(name):
+        rows = shot(name)
+        return [row[x - 14 : x + 14] for row in rows[y - 14 : y + 14]]
+
+    before = button_pixels(f"{label}-unfocused")
+    for presses in range(1, 41):
+        tap(KEY_TAB, shift)
+        if button_pixels(f"{label}-focused") != before:
+            print(f"{label}: focus after {presses} presses")
+            return
+    raise AssertionError(f"Tab does not reach {label}")
+
+
+def buttons(window):
+    left, top, width, _ = window
+    close = (left + width - 8 - 14, top + BAR // 2)
+    return (close[0] - 28 - 4, close[1]), close
+
+
+app, behind, window, _ = open_settings("resize")
+try:
+    left, top, width, height = window
+    assert abs(width - 820) <= 2, f"Settings is {width} wide"
+
+    drag(left + width - 3, top + height // 2, 90, 0)
+    wider = capture("resized-side", behind)
+    print(f"side resize {wider}")
+    assert near(wider, (left, top, width + 90, height)), "the right side did not resize"
+
+    left, top, width, height = wider
+    drag(left + width - 4, top + height - 4, 40, 50)
+    larger = capture("resized-corner", behind)
+    print(f"corner resize {larger}")
+    assert near(larger, (left, top, width + 40, height + 50)), "the corner did not resize"
+
+    def double_click(x, y):
+        move(x, y)
+        for _ in range(2):
+            button(True)
+            button(False)
+        wait(2)
+
+    left, top, width, height = larger
+    double_click(left + 250, top + BAR // 2)
+    full = capture("maximized", behind)
+    print(f"maximized {full}")
+    assert full[2] >= MONITOR[0] - 4 and full[3] >= MONITOR[1] - 4, "a double-click did not maximize"
+    double_click(MONITOR[0] // 2 - 100, BAR // 2)
+    restored = capture("restored", behind)
+    print(f"restored {restored}")
+    assert near(restored, larger), "a second double-click did not restore"
+
+    move(5, 5)
+    minimize, close = buttons(restored)
+    tab_to("close", close, shift=True)
+    tab_to("minimize", minimize, shift=True)
+    tab_to("close again", close, shift=False)
+    tap(KEY_TAB, shift=True)
+    tap(KEY_ENTER)
+    wait(2)
+    assert capture("settings-minimized", behind) != restored, "Enter on Minimize did nothing"
+    assert app.poll() is None, "Minimize on Settings ended the app"
+finally:
+    app.kill()
+    app.wait()
+
+app, behind, window, dashboard = open_settings("close")
+try:
+    _, close = buttons(window)
+    tab_to("close", close, shift=True)
+    tap(KEY_ENTER)
+    wait(2)
+    assert app.poll() is None, "closing Settings ended the app"
+    left_over = capture("settings-closed")
+    print(f"after close {left_over}")
+    assert left_over and near(left_over, dashboard), "only the dashboard must stay"
+finally:
+    app.kill()
+    app.wait()
 print(f"title bar passed ({scheme})")
