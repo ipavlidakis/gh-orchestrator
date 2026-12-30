@@ -2,7 +2,9 @@
 # The `missing-gh` capture is the same app with a `gh` that does not exist.
 param(
     [Parameter(Mandatory)][string] $Binary,
-    [Parameter(Mandatory)][string] $Out
+    [Parameter(Mandatory)][string] $Out,
+    # The two parts run on runners of their own, so that each stays below its time limit.
+    [Parameter(Mandatory)][ValidateSet('reading', 'writing')][string] $Part
 )
 $ErrorActionPreference = 'Stop'
 $Binary = (Resolve-Path $Binary).Path
@@ -205,6 +207,8 @@ $pair = @()
 try {
     $env:APPDATA = (New-Item -ItemType Directory -Force "$Out/appdata").FullName
 
+    # Reading: the launch, the tray, the editor, and below what the viewer shows.
+    if ($Part -eq 'reading') {
     foreach ($case in @(@('list', "$PSScriptRoot\gh.cmd"), @('missing-gh', "$PSScriptRoot\no-such-gh.cmd"))) {
         $name, $env:GHO_FIXTURE_GH = $case
         $requests = Get-RequestCount
@@ -456,13 +460,18 @@ try {
     }
     Set-ItemProperty $personalize AppsUseLightTheme $(if ($null -eq $before) { 1 } else { $before }) -Type DWord
 
+    }
+
     # The pull request viewer. Only the setting opens it, and only in the fixture build.
     # A failed step does not end the run, so that one run shows every step.
     $failures = @()
     $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
     $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'), @('light', 'review'), @('dark', 'review'), @('light', 'reviewsilent'), @('light', 'own'), @('light', 'lines'))) {
+    # The cases that change something make the writing part.
+    $writing = 'writes', 'uncertain', 'comment', 'silent', 'review', 'reviewsilent', 'own', 'lines'
+    $cases = @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'), @('light', 'long'), @('light', 'merge'), @('dark', 'merge'), @('light', 'pictures'), @('dark', 'pictures'), @('light', 'threads'), @('dark', 'threads'), @('light', 'writes'), @('light', 'uncertain'), @('light', 'comment'), @('dark', 'comment'), @('light', 'silent'), @('light', 'title'), @('light', 'picker'), @('light', 'review'), @('dark', 'review'), @('light', 'reviewsilent'), @('light', 'own'), @('light', 'lines'))
+    foreach ($case in $cases | Where-Object { ($writing -contains $_[1]) -eq ($Part -eq 'writing') }) {
         $scheme, $failure = $case
         $name = "$scheme$failure"
         Write-Host "viewer: $name"

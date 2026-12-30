@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the app with the fixture on a virtual display and capture its window.
-# Usage: capture_linux.sh x11|wayland <app binary> <output directory> light|dark
+# Usage: capture_linux.sh x11|wayland <app binary> <output directory> light|dark reading|writing
+# The two parts run on runners of their own, so that each stays below its time limit.
 # The `missing-gh` capture is the same app with a `gh` that does not exist.
 set -euo pipefail
 
@@ -8,6 +9,10 @@ backend=${1:-}
 binary=${2:?app binary}
 out=${3:?output directory}
 scheme=${4:?light or dark}
+part=${5:?reading or writing}
+[[ $part == reading || $part == writing ]] || { echo "Unknown part: $part" >&2; exit 2; }
+# The changes are checked on X11 only.
+[[ $part == reading || $backend == x11 ]] || exit 0
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$out"
 # A session bus of its own, for the portal that says light or dark.
@@ -87,6 +92,53 @@ serve() {
 }
 serve
 
+# The pull request viewer. Only the setting opens it, and only in the fixture build.
+mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
+echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
+# A failed step does not end the run, so that one run shows every step.
+failures=()
+
+# The whole screen, so that a capture shows also a step that went wrong.
+shot() {
+    echo "viewer $backend $scheme: $1"
+    import -window root "png24:$out/viewer-$1-$backend-$scheme.png" || failures+=("capture $1")
+}
+
+# Raises a window and gives it the keyboard. There is no window manager.
+front() {
+    xdotool windowraise "$1" windowfocus --sync "$1"
+    sleep 1
+}
+
+# Types text.
+say() { xdotool type --delay 100 "$1"; sleep 0.5; }
+
+# Sends keys to the viewer.
+press() {
+    front "$viewer" && xdotool key --delay 200 "$@" || failures+=("press $*")
+}
+
+# Starts the app and opens the first pull request of the list.
+open_viewer() {
+    viewer=''
+    echo "viewer $backend $scheme: open$1"
+    GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/app-$backend-viewer$1-$scheme.log" 2>&1 &
+    app_pid=$!
+    sleep 10
+    dashboard=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
+    xdotool mousemove --window "$dashboard" 80 131 click 1
+    sleep 5
+    viewer=$(timeout 30 xdotool search --sync --name '^elsewhere/library #1$' | head -n 1)
+    [[ -n $viewer ]] || { failures+=("open the viewer $1"); shot "open$1"; return 1; }
+}
+
+close_viewer() {
+    kill "$app_pid" 2>/dev/null || failures+=("the app ended early")
+    wait "$app_pid" 2>/dev/null || true
+}
+
+# Reading: the launch, the editor, and what the viewer shows.
+if [[ $part == reading ]]; then
 capture() {
     if [[ $backend == x11 ]]; then
         window=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
@@ -208,7 +260,6 @@ wait "$app_pid" 2>/dev/null || true
 # ponytail: X11 only here. Mutter covers Wayland in mutter.py.
 [[ $backend == x11 ]] || exit 0
 edit() { xdotool key --delay 100 "$@"; sleep 0.5; }
-say() { xdotool type --delay 100 "$1"; sleep 0.5; }
 editor_shot() {
     import -window "$window" "png24:$out/editor-$1-$backend-$scheme.png"
 }
@@ -240,48 +291,6 @@ kill "$app_pid"
 wait "$app_pid" 2>/dev/null || true
 printf 'one\ntwo\nthree\nend' | cmp - "$out/submitted-$backend-$scheme" \
     || { echo 'The editor submitted something else.' >&2; cat "$out/submitted-$backend-$scheme" >&2; exit 1; }
-
-# The pull request viewer. Only the setting opens it, and only in the fixture build.
-mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
-echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
-# A failed step does not end the run, so that one run shows every step.
-failures=()
-
-# The whole screen, so that a capture shows also a step that went wrong.
-shot() {
-    echo "viewer $backend $scheme: $1"
-    import -window root "png24:$out/viewer-$1-$backend-$scheme.png" || failures+=("capture $1")
-}
-
-# Raises a window and gives it the keyboard. There is no window manager.
-front() {
-    xdotool windowraise "$1" windowfocus --sync "$1"
-    sleep 1
-}
-
-# Sends keys to the viewer.
-press() {
-    front "$viewer" && xdotool key --delay 200 "$@" || failures+=("press $*")
-}
-
-# Starts the app and opens the first pull request of the list.
-open_viewer() {
-    viewer=''
-    echo "viewer $backend $scheme: open$1"
-    GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/app-$backend-viewer$1-$scheme.log" 2>&1 &
-    app_pid=$!
-    sleep 10
-    dashboard=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
-    xdotool mousemove --window "$dashboard" 80 131 click 1
-    sleep 5
-    viewer=$(timeout 30 xdotool search --sync --name '^elsewhere/library #1$' | head -n 1)
-    [[ -n $viewer ]] || { failures+=("open the viewer $1"); shot "open$1"; return 1; }
-}
-
-close_viewer() {
-    kill "$app_pid" 2>/dev/null || failures+=("the app ended early")
-    wait "$app_pid" 2>/dev/null || true
-}
 
 if open_viewer ''; then
     sleep 3
@@ -394,6 +403,10 @@ for failure in offline missing scope long merge pictures threads title picker; d
     fi
     close_viewer
 done
+fi
+
+# Writing: every change of the viewer.
+if [[ $part == writing ]]; then
 # Resolve and Viewed, once with answers and once with none. Each is sent one time.
 click() {
     front "$viewer" && xdotool mousemove --window "$viewer" "$1" "$2" click 1 || failures+=("click $1 $2")
@@ -508,6 +521,7 @@ close_viewer
 [[ $(grep -c '^review: ' "$out/server-$backend-$scheme.log") == 2 ]] || failures+=("reviews: more than the approvals")
 [[ $(grep -c '^mutation: PRComment ' "$out/server-$backend-$scheme.log") == 2 ]] || failures+=("comments: not one for each run")
 [[ $(grep -c '^mutation: PRReply ' "$out/server-$backend-$scheme.log") == 1 ]] || failures+=("not one reply")
+fi
 if (( ${#failures[@]} )); then
     printf 'The viewer check failed: %s\n' "${failures[@]}" >&2
     exit 1
