@@ -1,5 +1,8 @@
 """The synthetic pull request that the viewer of the app check reads."""
 
+import struct
+import zlib
+
 AT = "2026-10-10T08:00:00Z"
 HEAD = "a" * 40
 DONE = set()  # what the mutations of this server changed
@@ -47,8 +50,32 @@ def counts(change, lines):
     return (len(lines), 0) if change == "ADDED" else (1, 1)
 
 
+def picture_of(login):
+    """An address of the avatar host. The app asks the loopback server for it."""
+    return f"https://avatars.githubusercontent.com/{login}?v=4"
+
+
+def picture(name):
+    """A synthetic picture: a head and shoulders on a colour of the name."""
+    hue = [(sum(name.encode()) * factor) % 160 + 60 for factor in (7, 13, 29)]
+    side = 64
+
+    def pixel(x, y):
+        head = (x - 32) ** 2 + (y - 24) ** 2 < 14 ** 2
+        shoulders = (x - 32) ** 2 + (y - 68) ** 2 < 28 ** 2
+        return bytes([240] * 3 if head or shoulders else hue)
+
+    rows = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(side)) for y in range(side))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 def actor(login):
-    return {"login": login, "avatarUrl": None, "url": f"https://github.com/{login}"}
+    return {"login": login, "avatarUrl": picture_of(login), "url": f"https://github.com/{login}"}
 
 
 def comment(number, author, body, **more):

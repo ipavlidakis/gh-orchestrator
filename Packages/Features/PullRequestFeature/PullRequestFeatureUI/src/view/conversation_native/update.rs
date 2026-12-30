@@ -36,7 +36,7 @@ impl Key {
 
     fn of(source: &Source, occurrence: usize) -> Self {
         let mut hasher = DefaultHasher::new();
-        (&source.author, &source.note, source.bot).hash(&mut hasher);
+        (&source.author, &source.note, source.bot, &source.avatar).hash(&mut hasher);
         (&source.html, &source.markdown).hash(&mut hasher);
         // The status card holds JSON, which has no hash of its own.
         source
@@ -61,6 +61,7 @@ pub(super) struct Author {
     pub name: String,
     pub note: String,
     pub bot: bool,
+    pub avatar: Option<String>,
 }
 
 impl Author {
@@ -69,6 +70,7 @@ impl Author {
             name: source.author.clone(),
             note: source.note.clone(),
             bot: source.bot,
+            avatar: source.avatar.clone(),
         }
     }
 }

@@ -47,7 +47,9 @@ impl Viewer {
                 None => open_browser(url, cx),
             },
         );
-        let view = cx.new(|cx| ConversationView::new(&sources, open, menu, cx));
+        let pictures = self.avatars.clone();
+        let view =
+            cx.new(|cx| ConversationView::new(&sources, open, menu, cx).with_pictures(pictures));
         self.conversation_view = Some((shown, view.clone()));
         view
     }
@@ -100,6 +102,7 @@ impl Viewer {
                     .map(self.host.relative_time)
                     .unwrap_or_default(),
                 bot: bot(author),
+                avatar: author.and_then(|author| author.avatar_url.clone()),
                 html: summary.body_html.clone().unwrap_or_default(),
                 markdown: summary.body.clone(),
                 ..Default::default()
@@ -128,6 +131,10 @@ impl Viewer {
                 author: name(row.author.as_ref()),
                 note,
                 bot: bot(row.author.as_ref()),
+                avatar: row
+                    .author
+                    .as_ref()
+                    .and_then(|author| author.avatar_url.clone()),
                 html: row.body_html.clone().unwrap_or_default(),
                 markdown: row.body.clone(),
                 ..Default::default()
@@ -145,13 +152,14 @@ impl Viewer {
                 links.push((0..text.len(), url.clone()));
             }
         };
+        // A commit of a person without an account has no picture.
+        let author = row.author.as_ref();
         let (symbol, line) = if row.kind == "PullRequestCommit" {
             link(&row.body, row.url.as_ref());
             let sha: String = row.id.chars().take(7).collect();
             let line = format!("{} · {time} · {sha}", row.body);
             ("smallcircle.filled.circle", line)
         } else {
-            let author = row.author.as_ref();
             let name = author.map_or("Deleted user", |author| author.login.as_str());
             link(name, author.and_then(|author| author.url.as_ref()));
             let line = format!("{name} {} · {time}", event_text(row));
@@ -159,6 +167,8 @@ impl Viewer {
         };
         Source {
             id: row.id.clone(),
+            author: author.map_or_else(String::new, |author| author.login.clone()),
+            avatar: author.and_then(|author| author.avatar_url.clone()),
             markdown: line,
             event: Some(Event { symbol, links }),
             ..Default::default()
@@ -169,6 +179,7 @@ impl Viewer {
     pub(super) fn sync_thread_bodies(&mut self, cx: &mut App) {
         let time = self.host.relative_time;
         let rows = &self.state.threads.rows;
+        self.thread_bodies.pictures = self.avatars.clone();
         self.thread_bodies
             .retain(|id| rows.iter().any(|thread| thread.id == id));
         for thread in rows {
@@ -185,6 +196,10 @@ impl Viewer {
                         id: comment.id.clone(),
                         author: name.into(),
                         note: time(comment.created_at),
+                        avatar: comment
+                            .author
+                            .as_ref()
+                            .and_then(|author| author.avatar_url.clone()),
                         html: comment.body_html.clone().unwrap_or_default(),
                         markdown: comment.body.clone(),
                         ..Default::default()

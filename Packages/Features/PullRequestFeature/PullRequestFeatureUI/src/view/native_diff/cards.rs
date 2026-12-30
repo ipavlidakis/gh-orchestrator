@@ -177,6 +177,10 @@ impl Cards {
 }
 
 impl NativeDiff {
+    pub(in super::super) fn set_pictures(&mut self, pictures: super::super::pictures::Pictures) {
+        self.cards.drawn.bodies.pictures = pictures;
+    }
+
     pub(super) fn sync_cards(&mut self, state: &State, paths: &[String], cx: &mut Context<Self>) {
         let host = commands(cx).native_host;
         let (anchors, contents) = document::inline_cards(state, paths, host.relative_time);

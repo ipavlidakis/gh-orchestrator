@@ -1939,6 +1939,7 @@ dependencies = [
  "gh_rust_backend_bridge",
  "gh_settings",
  "icu_normalizer",
+ "image",
  "serde_json",
  "ureq",
  "uuid",

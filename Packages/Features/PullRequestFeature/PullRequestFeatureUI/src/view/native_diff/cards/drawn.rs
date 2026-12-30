@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub(super) struct Drawn {
-    bodies: ThreadBodies,
+    pub bodies: ThreadBodies,
     collapsed: BTreeSet<SharedString>,
 }
 
@@ -42,6 +42,7 @@ impl Drawn {
                         id: text("id").to_owned(),
                         author: text("author").to_owned(),
                         note: note.join(" · "),
+                        avatar: comment["avatarURL"].as_str().map(str::to_owned),
                         html: html.unwrap_or_default(),
                         markdown: text("body").to_owned(),
                         ..Default::default()

@@ -1,6 +1,6 @@
 //! What the composition needs from the window system of one operating system.
 
-use gh_backend::public_releases::ReleaseSource;
+use gh_backend::{public_pictures::PictureSource, public_releases::ReleaseSource};
 use gh_design_system::{IconSource, MenuPort};
 use gpui::{
     AnyElement, App, Bounds, NativeView, Pixels, Rgba, SharedString, Window, WindowOptions,
@@ -70,6 +70,11 @@ pub trait ShellHost {
     /// Where a system without the updater reads the latest release. Without
     /// one there is no update notice.
     fn releases(&self) -> Option<std::sync::Arc<dyn ReleaseSource>> {
+        None
+    }
+    /// Where a system without the macOS services reads profile pictures. Without
+    /// one the viewer shows initials.
+    fn pictures(&self) -> Option<std::sync::Arc<dyn PictureSource>> {
         None
     }
     /// The name parts of the release files for this system.

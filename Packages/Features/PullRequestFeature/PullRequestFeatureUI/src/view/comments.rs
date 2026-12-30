@@ -26,12 +26,13 @@ impl Viewer {
             })
             .into_iter()
             .filter_map(|row| row.first?.author.as_ref()?.avatar_url.clone())
-            .filter(|address| !self.avatars.contains_key(address))
+            .filter(|address| !self.avatars.borrow().contains_key(address))
             .collect();
         for address in missing {
+            self.avatars.borrow_mut().insert(address.clone(), None);
             (self.host.load_avatar)(self.id, &address);
-            self.avatars.insert(address, None);
         }
+        self.request_drawn_avatars();
     }
 
     pub(super) fn comments_panel(&self, p: Palette) -> impl IntoElement {

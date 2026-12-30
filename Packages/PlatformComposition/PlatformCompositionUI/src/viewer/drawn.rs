@@ -1,5 +1,8 @@
 //! The viewer of a system without the macOS services. GPUI draws all of it.
 
+#[path = "pictures.rs"]
+mod pictures;
+
 use crate::AppWindow;
 use gh_design_system::{GpuiControls, TextFieldHandle, TextFieldModel, TextFieldPort};
 use gpui::{App, Window};
@@ -10,6 +13,7 @@ pub(super) fn host() -> NativeHost {
         frame: |content, title, window| {
             crate::platform::frame(content, &AppWindow::Viewer(title), window)
         },
+        load_avatar: pictures::load,
         ..drawn_host()
     }
 }

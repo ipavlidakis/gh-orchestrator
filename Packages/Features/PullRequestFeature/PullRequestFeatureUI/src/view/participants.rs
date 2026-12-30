@@ -41,17 +41,49 @@ impl Viewer {
             .chain(assignees)
             .chain(choices)
             .collect();
+        self.ask_pictures(addresses);
+        self.request_drawn_avatars();
+    }
+
+    /// The authors of what a drawn view shows. A document loads its own.
+    pub(super) fn request_drawn_avatars(&mut self) {
+        if !self.host.drawn {
+            return;
+        }
+        let state = &self.state;
+        let summary = state.summary.iter().filter_map(|row| row.author.as_ref());
+        let rows = state.activity.rows.iter();
+        let replies = state.replies.values().chain(state.file_replies.values());
+        let comments = replies.flat_map(|list| &list.rows);
+        let threads = state.threads.rows.iter().chain(&state.file_threads.rows);
+        let first = threads.flat_map(|thread| &thread.comments.nodes);
+        let addresses: Vec<_> = summary
+            .chain(rows.filter_map(|row| row.author.as_ref()))
+            .chain(
+                comments
+                    .chain(first)
+                    .filter_map(|comment| comment.author.as_ref()),
+            )
+            .filter_map(|author| author.avatar_url.clone())
+            .collect();
+        self.ask_pictures(addresses);
+    }
+
+    fn ask_pictures(&mut self, addresses: Vec<String>) {
         for address in addresses {
-            if !self.avatars.contains_key(&address) {
+            let new = !self.avatars.borrow().contains_key(&address);
+            if new {
+                self.avatars.borrow_mut().insert(address.clone(), None);
                 (self.host.load_avatar)(self.id, &address);
-                self.avatars.insert(address, None);
             }
         }
     }
 
     pub fn set_avatar(&mut self, address: String, png: Vec<u8>) {
         let image = Image::from_bytes(ImageFormat::Png, png);
-        self.avatars.insert(address, Some(Arc::new(image)));
+        self.avatars
+            .borrow_mut()
+            .insert(address, Some(Arc::new(image)));
     }
 
     /// A round profile image, or the initial until the image arrives.
@@ -62,25 +94,7 @@ impl Viewer {
         size: f32,
         p: Palette,
     ) -> Div {
-        let face = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(px(size))
-            .rounded_full()
-            .bg(p.border)
-            .text_size(px(11.))
-            .text_color(p.secondary);
-        match address.and_then(|address| self.avatars.get(address)?.clone()) {
-            Some(image) => face.child(gpui::img(image).size(px(size)).rounded_full()),
-            None => face.child(
-                name.chars()
-                    .take(1)
-                    .flat_map(char::to_uppercase)
-                    .collect::<String>(),
-            ),
-        }
+        pictures::face(&self.avatars, name, address, size, p)
     }
 
     pub(super) fn participants_inspector(&self, p: Palette) -> Option<Div> {

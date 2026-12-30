@@ -2,7 +2,7 @@
 //! closing it puts it away. Without one, closing it ends the app.
 
 use crate::{title_bar, tray::Tray};
-use gh_backend::public_releases::ReleaseSource;
+use gh_backend::{public_pictures::PictureSource, public_releases::ReleaseSource};
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{
     AnyElement, AnyWindowHandle, App, Pixels, SharedString, Size, TitlebarOptions, Window,
@@ -77,6 +77,8 @@ pub struct DesktopShell {
     pub waits_for_tray: bool,
     /// Where the update notice reads the latest release.
     pub releases: Option<Arc<dyn ReleaseSource>>,
+    /// Where the viewer reads profile pictures.
+    pub pictures: Option<Arc<dyn PictureSource>>,
     /// `--background`: a tray is expected, so no window shows without one.
     pub background: bool,
     pub window: Option<Box<dyn TrayWindow>>,
@@ -249,6 +251,10 @@ impl ShellHost for DesktopShell {
 
     fn releases(&self) -> Option<Arc<dyn ReleaseSource>> {
         self.releases.clone()
+    }
+
+    fn pictures(&self) -> Option<Arc<dyn PictureSource>> {
+        self.pictures.clone()
     }
 
     fn release_files(&self) -> &'static [&'static str] {

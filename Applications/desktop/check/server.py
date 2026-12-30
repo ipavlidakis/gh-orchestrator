@@ -55,6 +55,17 @@ class Handler(BaseHTTPRequestHandler):
                     ],
                 }
             )
+        elif path.startswith("/avatars/"):
+            # Profile pictures are read without a token.
+            if self.headers.get("authorization"):
+                self.send_error(400)
+                return
+            body = viewer.picture(path.removeprefix("/avatars/"))
+            self.send_response(200)
+            self.send_header("content-type", "image/png")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif not self.authorized():
             return
         elif path.endswith("/pulls/1/files"):
