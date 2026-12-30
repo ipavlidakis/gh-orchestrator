@@ -12,8 +12,17 @@ Add-Type -Namespace Check -Name User32 -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int cx, int cy, uint flags);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
 '@
 [Check.User32]::SetProcessDPIAware() | Out-Null
+
+function Wait-Window([bool] $visible, $message) {
+    foreach ($try in 1..100) {
+        if ([Check.User32]::IsWindowVisible($window) -eq $visible) { return }
+        Start-Sleep -Milliseconds 100
+    }
+    throw $message
+}
 
 $app = Start-Process (Resolve-Path $Binary) -PassThru -RedirectStandardError "$Out/app.log"
 try {
@@ -38,9 +47,14 @@ try {
     $bitmap.Dispose()
     python "$PSScriptRoot/../Proofs/PortableWindow/check_window.py" "$Out/start.png" 30
     if ($LASTEXITCODE -ne 0) { throw 'The capture does not show the app.' }
-    # WM_CLOSE: closing the window quits the app.
+    # WM_CLOSE: the window goes away and the app stays in the notification area.
     [Check.User32]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-    if (-not $app.WaitForExit(10000)) { throw 'The app stayed after its window closed.' }
+    Wait-Window $false 'The window stayed after it was closed.'
+    if ($app.HasExited) { throw 'The app ended with its window.' }
+    # A second launch ends at once and asks the first one for the window.
+    $second = Start-Process (Resolve-Path $Binary) -PassThru
+    if (-not $second.WaitForExit(10000)) { throw 'The second launch did not end.' }
+    Wait-Window $true 'A second launch did not show the window again.'
 } finally {
     if (-not $app.HasExited) { $app.Kill($true) }
     Get-Content "$Out/app.log" -ErrorAction SilentlyContinue
