@@ -58,6 +58,10 @@ impl Dashboard {
         }
     }
 
+    pub(super) fn generation(&self) -> (Uuid, u64) {
+        self.generation
+    }
+
     /// The tickets that still wait.
     pub(super) fn drain(&mut self) -> Vec<u64> {
         let waiting = std::mem::take(&mut self.waiting);
@@ -85,10 +89,11 @@ pub(super) struct Feed {
     /// Only a pull request scope has one, and then its bridge binding.
     pub(super) viewer: Option<crate::viewer::Address>,
     pub(super) binding: Option<u64>,
+    diagnostics: bool,
     /// Only a dashboard scope has one.
     category: Option<&'static str>,
     /// Epoch and revision of the last delivery.
-    seen: Option<(u64, u64)>,
+    pub(super) seen: Option<(u64, u64)>,
     snapshot: Value,
     refreshed_at: Option<Value>,
     /// Frontend handles by reference ID, each with the reference that it stands for.
@@ -96,17 +101,22 @@ pub(super) struct Feed {
 }
 
 impl Feed {
-    pub(super) fn new(category: Option<&'static str>, repositories: bool) -> Self {
+    pub(super) fn new(
+        category: Option<&'static str>,
+        repositories: bool,
+        diagnostics: bool,
+    ) -> Self {
         Self {
             category,
             repositories,
+            diagnostics,
             ..Self::default()
         }
     }
 
     pub(super) fn forget(&mut self) {
         let (viewer, binding) = (self.viewer.take(), self.binding);
-        *self = Self::new(self.category, self.repositories);
+        *self = Self::new(self.category, self.repositories, self.diagnostics);
         (self.viewer, self.binding) = (viewer, binding);
     }
 
@@ -308,7 +318,8 @@ impl Engine {
     }
 
     fn synchronize(&mut self, ticket: u64, scope: u64, wait: bool) {
-        if self.feeds.get(&scope).is_none_or(|f| f.category.is_none()) {
+        let feed = self.feeds.get(&scope);
+        if feed.is_none_or(|f| f.category.is_none() && !f.diagnostics) {
             return self.fail(ticket, "unavailable");
         }
         let waiting = self.session.as_ref().map(|s| &s.dashboard.waiting);
@@ -360,6 +371,9 @@ impl Engine {
     fn deliver(&mut self, scope: u64) -> Result<(bool, (Option<Uuid>, Value)), &'static str> {
         let session = self.session.as_ref().ok_or("signedOut")?;
         let feed = self.feeds.get(&scope).ok_or("expiredReference")?;
+        if feed.diagnostics {
+            return self.deliver_diagnostics(scope);
+        }
         let category = feed.category.ok_or("unavailable")?;
         let (authority, account) = (session.authority, session.scope.account);
         let (configuration, epoch) = session.dashboard.generation;

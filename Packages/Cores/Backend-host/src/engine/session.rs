@@ -131,6 +131,7 @@ impl Engine {
             authority: Uuid::new_v4(),
             scope: check.scope,
             dashboard: Dashboard::new(),
+            history: Arc::default(),
         });
         let reply = match check.kind {
             Kind::Connect => Ok((None, json!({"authorized": {"account": login}}))),

@@ -58,6 +58,10 @@ impl Engine {
             .map(|check| &check.token)
             .or(self.session.as_ref().map(|session| &session.token))
             .and_then(|token| request(self.config.endpoint, token, &event));
+        // As the Swift host, the account check is not recorded.
+        let history = self.check.is_none().then_some(self.session.as_ref());
+        let history = history.flatten().map(|session| session.history.clone());
+        let clock = self.config.clock.clone();
         let (transport, flag, input) = (
             self.config.transport.clone(),
             cancel.clone(),
@@ -72,7 +76,10 @@ impl Engine {
             self.spawn(panicked, move || Input::Http {
                 account,
                 attempt,
-                result: transport.send(&request, &flag),
+                result: match history {
+                    Some(history) => history.send(&transport, &clock, &request, &flag),
+                    None => transport.send(&request, &flag),
+                },
             })
         });
         self.attempts.insert(attempt, cancel);
