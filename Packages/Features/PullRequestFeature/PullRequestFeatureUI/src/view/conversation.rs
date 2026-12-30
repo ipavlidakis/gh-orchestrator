@@ -30,33 +30,27 @@ impl Viewer {
             )
     }
 
-    pub(super) fn conversation_controls(&self, p: Palette) -> Div {
+    /// The row under the Conversation. A read-only viewer has none without something to load.
+    pub(super) fn conversation_controls(&self, p: Palette) -> Option<Div> {
         let id = self.id;
         let url = self.state.link.canonical_url(Section::Conversation);
-        let mut controls = gh_design_system::row()
-            .px_4()
-            .py_2()
-            .flex_none()
-            .flex_wrap()
-            .border_t_1()
-            .border_color(p.border)
-            .bg(p.content)
-            // A read-only viewer has one link to GitHub, in the toolbar.
-            .when(!self.host.read_only, |controls| {
-                controls.child(gh_design_system::control(
-                    "viewer-comment-browser",
-                    "New comment on GitHub",
-                    p,
-                    move |cx| open_browser(&url, cx),
-                ))
-            });
+        let mut controls: Vec<Stateful<Div>> = Vec::new();
+        // A read-only viewer has one link to GitHub, in the toolbar.
+        if !self.host.read_only {
+            controls.push(gh_design_system::control(
+                "viewer-comment-browser",
+                "New comment on GitHub",
+                p,
+                move |cx| open_browser(&url, cx),
+            ));
+        }
         if self.state.activity_filter.is_some() && !self.show_sidebar {
-            controls = controls.child(activity::clear_filter("viewer-controls-all", id, p));
+            controls.push(activity::clear_filter("viewer-controls-all", id, p));
         }
         if self.state.activity.paging.next.is_some()
             || self.state.errors.contains_key(&Resource::Activity)
         {
-            controls = controls.child(gh_design_system::control(
+            controls.push(gh_design_system::control(
                 "viewer-more-activity",
                 "Load activity",
                 p,
@@ -66,7 +60,7 @@ impl Viewer {
         if self.state.threads.paging.next.is_some()
             || self.state.errors.contains_key(&Resource::Threads)
         {
-            controls = controls.child(gh_design_system::control(
+            controls.push(gh_design_system::control(
                 "viewer-more-threads",
                 "Load threads",
                 p,
@@ -82,7 +76,7 @@ impl Viewer {
                     _ => None,
                 })
         {
-            controls = controls.child(gh_design_system::control(
+            controls.push(gh_design_system::control(
                 "viewer-retry-replies",
                 "Retry replies",
                 p,
@@ -92,6 +86,16 @@ impl Viewer {
                 },
             ));
         }
-        controls
+        (!controls.is_empty()).then(|| {
+            gh_design_system::row()
+                .px_4()
+                .py_2()
+                .flex_none()
+                .flex_wrap()
+                .border_t_1()
+                .border_color(p.border)
+                .bg(p.content)
+                .children(controls)
+        })
     }
 }

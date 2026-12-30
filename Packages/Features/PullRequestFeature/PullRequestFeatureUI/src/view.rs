@@ -265,7 +265,7 @@ impl gpui::Render for Viewer {
                     .min_h_0()
                     .gap_0()
                     .child(self.conversation_body(p, cx))
-                    .child(self.conversation_controls(p));
+                    .children(self.conversation_controls(p));
                 let mut split = div().flex().flex_1().min_h_0().child(document);
                 if self.show_sidebar {
                     split = split.child(self.conversation_sidebar(p));
