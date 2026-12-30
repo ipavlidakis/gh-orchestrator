@@ -239,6 +239,8 @@ if [[ $backend == x11 ]]; then
     echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
     start viewer "$binary"
     app=$last
+    # The watcher still holds the name of the app before.
+    seen "$out/watcher-late-$backend.log" '^item ' 2
     item_of "$out/watcher-late-$backend.log"
     sleep 10
     click
