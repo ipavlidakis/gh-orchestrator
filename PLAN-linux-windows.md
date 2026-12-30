@@ -69,11 +69,15 @@
   - The workspace tests, formatting, Clippy, the architecture check and `cargo check` of the crate for Linux and Windows passed.
   - Unproven: Linux and Windows windows, a person at the mouse or with VoiceOver, drag autoscroll in a real window, the Linux primary selection and input methods.
 - notes:
-  - Right-to-left: text draws and copies correctly. The pinned GPUI draws no highlight for part of a right-to-left run, and the ends of such a selection are approximate.
-  - Not possible with the pinned `TextRun`: sub and superscript, and a smaller inline code font.
+  - Accepted limit, right-to-left: text draws and copies correctly. The pinned GPUI draws no highlight for part of a right-to-left run, and the ends of such a selection are approximate.
+  - Not possible with the pinned `TextRun`: a baseline shift and a smaller inline code font. The view shows `x^2` and `x_2` for superscript and subscript.
+  - macOS keeps the webview until a person has tested the native view with VoiceOver. Text runs for reading by character and word are possible with GPUI synthetic children and are not implemented.
   - Not done: images, a monospace font for Linux and Windows, row actions, reading by character or word for assistive technology, and keyboard text selection.
   - macOS assistive technology gets no table rows or column headers, and no list item role.
   - Link and note alert colours are the brand accent, and other colours follow the design tokens, where the page uses its own.
+- images, an optional later feature that needs the owner's approval:
+  - The app loads no body images today, so the placeholder matches it.
+  - GitHub's `bodyHTML` holds signed image URLs, which by third-party reports work for a few minutes without a token. A later client fetches them over HTTPS from an allowlist of GitHub's image hosts, never sends an `Authorization` header, limits bytes and pixels, skips SVG and re-reads the body when a URL expires.
 
 ### P1a: Portable Feature UI and Design-System Ports
 - status: `done`

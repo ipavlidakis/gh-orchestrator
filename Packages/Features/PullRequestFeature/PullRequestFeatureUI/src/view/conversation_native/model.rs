@@ -155,17 +155,34 @@ impl Builder {
                 Inline::Break => add(out, "\n", face),
                 Inline::Styled { style, content } => {
                     let mut face = face;
+                    // GPUI has no baseline shift, and "x2" would read as a
+                    // name. A raised or lowered part gets a mark instead.
+                    let mark = match style {
+                        Style::Superscript => Some("^"),
+                        Style::Subscript => Some("_"),
+                        _ => None,
+                    }
+                    .filter(|_| !out.text.is_empty() && !out.text.ends_with(char::is_whitespace));
+                    let grouped = mark.is_some() && !one_word(content);
+                    if let Some(mark) = mark {
+                        add(out, mark, face);
+                    }
+                    if grouped {
+                        add(out, "(", face);
+                    }
                     match style {
                         Style::Strong => face.bold = true,
                         Style::Emphasis => face.italic = true,
                         Style::Strike => face.strike = true,
                         Style::Underline => face.underline = true,
                         Style::Code | Style::Keyboard => face.code = true,
-                        // GPUI has no baseline shift for a part of a line.
                         Style::Subscript | Style::Superscript => {}
                         Style::Syntax(token) => face.token = Some(*token),
                     }
                     self.inline(content, face, out);
+                    if grouped {
+                        add(out, ")", face);
+                    }
                 }
                 Inline::Link { url, content } => {
                     let start = out.text.len();
@@ -375,6 +392,16 @@ impl Builder {
         self.join = join;
         Node::Table { rows: out }
     }
+}
+
+/// Whether content is letters and digits only, so a mark before it is clear.
+fn one_word(content: &[Inline]) -> bool {
+    content.iter().all(|item| match item {
+        Inline::Text(value) => value.chars().all(char::is_alphanumeric),
+        Inline::Styled { content, .. } | Inline::Link { content, .. } => one_word(content),
+        Inline::Anchor(_) => true,
+        _ => false,
+    })
 }
 
 fn add(out: &mut Text, value: &str, face: Face) {

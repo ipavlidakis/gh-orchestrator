@@ -488,3 +488,9 @@ fn a_fragment_link_scrolls_to_its_block(cx: &mut TestAppContext) {
         assert!((top - edge).abs() < gpui::px(20.), "{top:?} {edge:?}");
     });
 }
+
+#[test]
+fn raised_and_lowered_parts_do_not_read_as_names() {
+    let parsed = body("<p>x<sup>2</sup> and H<sub>2</sub>O, 2<sup>n+1</sup> <sup>note</sup></p>");
+    assert_eq!(parsed.texts[0].text, "x^2 and H_2O, 2^(n+1) note");
+}
