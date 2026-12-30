@@ -72,10 +72,19 @@ fn the_header_selects_copies_and_takes_tab_in_reading_order(cx: &mut TestAppCont
 
 #[gpui::test]
 fn a_comment_cannot_copy_or_change_the_section(cx: &mut TestAppContext) {
-    let (view, opened, cx) = open("<p>x</p>", cx);
+    let (view, opened, cx) = open(
+        "<p><a href=\"copy:x\">one</a> <a href=\"section:files\">two</a></p>",
+        cx,
+    );
+    view.update_in(cx, |view, window, cx| window.focus(&view.focus, cx));
+    // Also an address that got past the parser stays a link that does nothing.
+    for _ in 0..3 {
+        cx.dispatch_action(Tab);
+        cx.dispatch_action(Press);
+    }
     view.update(cx, |view, cx| {
-        view.follow(0, "copy:secret", cx);
-        view.follow(0, "section:checks", cx);
+        view.follow(0, "copy:x", cx);
+        view.follow(0, "section:files", cx);
     });
     cx.run_until_parked();
     assert_eq!(clipboard(cx), None);
