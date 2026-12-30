@@ -235,8 +235,7 @@
   - The replies equal those of the signed Swift host. Repository order equals a list of 520 names that Foundation sorted.
   - On macOS arm64: the workspace tests and Clippy on 1.100.0, formatting and the architecture check passed. No runner has built it.
 - slice 3 gaps:
-  - Without NFC, composed and decomposed names stay apart: the host lists both workflows where Swift lists one.
-  - The missing NFC also affects job-name equality, not only workflow names.
+  - Names compare as NFC with `icu_normalizer`, as in Swift. The workflow and job filters of `configure` are not converted: the host has no notifications yet.
   - A number of 20 or more digits in a repository name sorts by value here, but not in Foundation.
   - Display names sort by lowercase and code point, so an accented letter sorts after `z`, unlike Foundation.
   - Insights are not ported, because the Rust UI does not ask for them. So there is no day start or time zone, and no new dependency.
@@ -269,7 +268,6 @@
 - viewer lookups: the reads `reviewers`, `labels`, `milestones`, `projects` and `teams` for the pickers, and `comment` and `fileViewed` for the check after an uncertain write. A repository that a user owns answers an empty page of teams and of owner projects. `fileViewed` needs the diff of that file first.
   - Verification: `tests/viewer_lookups.rs`. On macOS arm64: workspace tests, Clippy, formatting and the architecture check passed. No runner has built it.
   - Gate for the slice that adds the buttons: after an uncertain write, the UI runs `confirmComment` or reloads before it offers a new send. `alreadySubmitted` does not protect after a configuration change or a reconnect.
-  - Note for notifications: `scheduler_name` turns a failed canonical name into an empty name, so non-ASCII names need the owner's answer about `icu_normalizer` first.
   - A refused delete answers `invalidResponse`, as on macOS.
 - viewer reads verification: host tests with a scripted transport in GitHub mode. The UI types decode each reply. Not found, no access, secondary rate limit, offline, a rejected token and a new head between `files` and `patchPage` each have a test.
 - viewer reads differences from the Swift host, read from its models and codecs. No golden reply confirms them:

@@ -77,6 +77,10 @@ impl HostPlatform for Foundation {
     fn same_job_name(&self, left: &str, right: &str) -> bool {
         order::key(left) == order::key(right)
     }
+
+    fn canonical_name(&self, value: &str) -> String {
+        order::canonical(value)
+    }
 }
 
 /// An ASCII host name that every parser reads as written: not an address and not punycode.
@@ -397,6 +401,16 @@ mod tests {
                 assert_eq!(case[1], json!([seconds, nanos / 1_000_000]), "{input:?}");
             }
         }
+    }
+
+    /// An accent can be part of its letter or follow it. Foundation takes both for one name.
+    #[test]
+    fn both_forms_of_an_accented_name_are_one_name() {
+        assert_eq!(Foundation.canonical_name("Cafe\u{301} CI"), "Caf\u{e9} CI");
+        assert_eq!(Foundation.canonical_name("Caf\u{e9} CI"), "Caf\u{e9} CI");
+        assert!(Foundation.same_job_name("CAFE\u{301}", "caf\u{e9}"));
+        assert_eq!(Foundation.name_key("CAFE\u{301}"), "caf\u{e9}");
+        assert!(!Foundation.same_job_name("cafe", "caf\u{e9}"));
     }
 
     #[test]

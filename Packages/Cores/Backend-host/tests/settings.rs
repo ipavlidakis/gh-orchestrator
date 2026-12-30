@@ -194,7 +194,7 @@ fn settings_replies_equal_the_swift_host() {
         read(json!({"repository": {"_0": repository("orbit", "bad name")}})),
     );
 
-    // The Swift host drops the decomposed "Café". This host has no NFC yet, so it lists both.
+    // The decomposed "Café" is the same name as the composed one, so one is listed.
     settings.server.answer(at(
         WORKFLOWS.into(),
         200,
@@ -205,13 +205,10 @@ fn settings_replies_equal_the_swift_host() {
              "html_url": "actions/workflow a.yml", "badge_url": null},
         ]}),
     ));
-    let mut listed = settings.request(workflows("fixture", "project"));
-    let found = listed.value["read"]["_0"]["settings"]["_0"]["workflows"]["_0"]
-        .as_array_mut()
-        .unwrap();
-    let decomposed = found.iter().position(|row| row["name"] == "Cafe\u{301}");
-    found.remove(decomposed.unwrap());
-    golden.check("workflows", listed);
+    golden.check(
+        "workflows",
+        settings.request(workflows("fixture", "project")),
+    );
 
     case!(
         "workflows_missing",
