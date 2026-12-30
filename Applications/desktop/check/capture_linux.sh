@@ -146,6 +146,43 @@ sleep 10
 kill -0 "$app_pid" 2>/dev/null || { echo 'The app ended without a session bus.' >&2; exit 1; }
 grep -q '^no single instance over the session bus' "$out/app-$backend-no-bus-$scheme.log" ||
     { echo 'The app found a session bus.' >&2; exit 1; }
+
+# The launch checks do not depend on light or dark.
+if [[ $scheme == light ]]; then
+    kill "$app_pid"
+    wait "$app_pid" 2>/dev/null || true
+    heard() { grep -qx 'a second launch asked for the dashboard' "$1"; }
+
+    # Two launches at once, so that one arrives while the other still starts: one app
+    # stays and hears of the other, which ends with status 0.
+    pids=()
+    for n in 1 2; do
+        GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/at-once-$n-$backend.log" 2>&1 &
+        pids+=($!)
+    done
+    app_pid="${pids[*]}"
+    sleep 15
+    alive=() ended=()
+    for i in 0 1; do
+        if kill -0 "${pids[i]}" 2>/dev/null; then alive+=("$i"); else ended+=("$i"); fi
+    done
+    [[ ${#alive[@]} == 1 ]] || { echo "${#alive[@]} apps stayed after two launches at once." >&2; exit 1; }
+    wait "${pids[ended[0]]}" || { echo 'The other launch did not end with status 0.' >&2; exit 1; }
+    heard "$out/at-once-$((alive[0] + 1))-$backend.log" ||
+        { echo 'The app did not hear of the launch during its start.' >&2; exit 1; }
+
+    # A killed app leaves no claim behind.
+    kill -9 "${pids[alive[0]]}"
+    wait "${pids[alive[0]]}" 2>/dev/null || true
+    GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/after-kill-$backend.log" 2>&1 &
+    app_pid=$!
+    sleep 10
+    kill -0 "$app_pid" 2>/dev/null || { echo 'The app did not start after a killed one.' >&2; exit 1; }
+    GHO_FIXTURE_GH="$here/gh" timeout 20 "$binary" > "$out/after-kill-second-$backend.log" 2>&1 ||
+        { echo 'The second launch did not end with status 0.' >&2; exit 1; }
+    sleep 2
+    heard "$out/after-kill-$backend.log" || { echo 'The new app did not hear of the second launch.' >&2; exit 1; }
+fi
 kill "$app_pid"
 wait "$app_pid" 2>/dev/null || true
 
