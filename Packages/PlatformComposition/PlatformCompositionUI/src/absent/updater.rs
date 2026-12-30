@@ -1,6 +1,6 @@
 //! The updater is macOS-only for now. Settings shows no update controls.
 
-use crate::dispatch;
+use crate::{dispatch, platform};
 use gh_design_system::Palette;
 use gpui::{App, Global};
 use platform_composition_core::{frontend::Event, updater::Updater};
@@ -14,7 +14,7 @@ impl Global for Updates {}
 
 pub fn start(automatic: bool, _synthetic: bool, cx: &mut App) {
     cx.set_global(Updates {
-        state: Updater::new(env!("CARGO_PKG_VERSION").to_owned(), automatic),
+        state: Updater::new(platform::shell().version().to_owned(), automatic),
         build: String::new(),
     });
 }

@@ -19,8 +19,8 @@ pub fn shell() -> &'static dyn ShellHost {
     SHELL.with(|slot| *slot.get().expect("shell installed"))
 }
 
-pub fn watch(window: &Window, dashboard: bool) {
-    shell().watch(window, dashboard);
+pub fn watch(window: &Window, dashboard: bool, cx: &mut App) {
+    shell().watch(window, dashboard, cx);
 }
 
 pub fn visible(window: &Window) -> bool {
@@ -31,7 +31,7 @@ pub fn dashboard(window: &Window, show: bool, height: f32, restore_focus: bool) 
     shell().show_dashboard(window, show, height, restore_focus)
 }
 
-pub fn resize_dashboard(window: &Window, height: f32) {
+pub fn resize_dashboard(window: &mut Window, height: f32) {
     shell().resize_dashboard(window, height);
 }
 

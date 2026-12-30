@@ -1,0 +1,39 @@
+//! What the Linux and Windows apps share. Each binary supplies its platform.
+
+#![forbid(unsafe_code)]
+
+mod backend;
+mod config;
+mod shell;
+
+use gh_platform::{Platform, Storage};
+use gpui::App;
+use platform_composition_ui::{Adapters, end_on_panic, start_with};
+use std::{path::PathBuf, sync::Arc};
+
+/// What differs between the systems.
+pub struct System {
+    pub platform: Box<dyn Platform>,
+    pub storage: Arc<dyn Storage>,
+    /// The directory that holds the settings of all apps.
+    pub config_home: PathBuf,
+}
+
+/// Starts the app. Run GPUI with `QuitMode::LastWindowClosed`.
+pub fn start(cx: &mut App, system: System) {
+    end_on_panic();
+    let backend = backend::HostPump::start(config::load(), cx);
+    let path = system.config_home.join("GHOrchestrator/settings.json");
+    start_with(
+        cx,
+        Adapters {
+            backend: Box::new(backend),
+            platform: system.platform,
+            storage: system.storage,
+        },
+        &shell::NormalWindowShell,
+        path,
+        false,
+    );
+    cx.activate(true);
+}

@@ -71,7 +71,8 @@ jobs:
             -p settings_feature_core -p settings_feature_ui \
             -p notifications_feature_core -p notifications_feature_ui \
             -p updater_feature_core -p updater_feature_ui \
-            -p platform_composition_core -p platform_composition_ui
+            -p platform_composition_core -p platform_composition_ui \
+            -p gh_desktop_app
       # A platform crate compiles to nothing on the other systems.
       - name: Test the Linux platform services
         if: ${{ !cancelled() && runner.os == 'Linux' }}
