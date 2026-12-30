@@ -326,7 +326,7 @@ impl gpui::Render for Settings {
         let window_buttons = platform::shell().native_features();
         let layout = settings_feature_ui::layout(pane, details, p, sidebar, window_buttons);
         let page = root(layout, &self.focus, cx).into_any_element();
-        platform::frame(page, "GHOrchestrator Settings", false, window)
+        platform::frame(page, false, window)
     }
 }
 

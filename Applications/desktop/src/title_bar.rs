@@ -2,7 +2,7 @@
 //! With a title bar from the system, the content stays as it is.
 
 use gh_design_system::{BackTab, Tab};
-use gh_design_system::{Palette, column, control, label, row};
+use gh_design_system::{Palette, column, control, label, menu_is_open, row};
 use gpui::{
     AnyElement, AnyWindowHandle, App, CursorStyle, Decorations, Div, MouseButton, ResizeEdge,
     SharedString, Tiling, Window, deferred, div, prelude::*, px,
@@ -15,15 +15,38 @@ const HEIGHT: f32 = 36.;
 const EDGE: f32 = 6.;
 const CORNER: f32 = 14.;
 
+/// The root of every window: Ctrl+W on each system, and a title bar where the
+/// system draws none. `quits` says that closing this window ends the app.
 pub fn frame(
     content: AnyElement,
     title: SharedString,
     quits: bool,
     window: &mut Window,
 ) -> AnyElement {
-    let Decorations::Client { tiling } = window.window_decorations() else {
-        return content;
+    let handle = window.window_handle();
+    let page = match window.window_decorations() {
+        Decorations::Client { tiling } => with_bar(content, title, quits, tiling, window),
+        Decorations::Server => content,
     };
+    div()
+        .size_full()
+        .on_action(move |_: &CloseWindow, window, cx| {
+            // An open menu has the keys.
+            if !menu_is_open(window, cx) {
+                close(handle, quits, cx);
+            }
+        })
+        .child(page)
+        .into_any_element()
+}
+
+fn with_bar(
+    content: AnyElement,
+    title: SharedString,
+    quits: bool,
+    tiling: Tiling,
+    window: &mut Window,
+) -> AnyElement {
     let p = Palette::for_window(window.appearance(), true);
     let controls = window.window_controls();
     let maximizes = controls.maximize && window.is_resizable();
@@ -66,6 +89,11 @@ pub fn frame(
                 window.start_window_move();
             }
         })
+        .on_mouse_down(MouseButton::Right, move |event, window, _| {
+            if controls.window_menu {
+                window.show_window_menu(event.position);
+            }
+        })
         .child(label(title, 12.5, p.foreground).truncate())
         // Painted after the resize areas, so that all of each button is a button.
         .child(deferred(buttons.occlude()));
@@ -80,7 +108,6 @@ pub fn frame(
         // The content binds these for itself. These are for the focus in the title bar.
         .on_action(|_: &Tab, window, cx| window.focus_next(cx))
         .on_action(|_: &BackTab, window, cx| window.focus_prev(cx))
-        .on_action(move |_: &CloseWindow, _, cx| close(handle, quits, cx))
         .child(bar)
         .child(div().flex_1().min_h_0().child(content));
     for edge in resize_edges(window.is_resizable(), tiling) {

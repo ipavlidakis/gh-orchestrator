@@ -4,8 +4,8 @@
 use crate::title_bar;
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{
-    AnyElement, App, SharedString, TitlebarOptions, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowKind, WindowOptions, px,
+    AnyElement, App, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
+    WindowOptions, px,
 };
 use platform_composition_ui::{ShellHost, WindowEvent};
 
@@ -99,14 +99,9 @@ impl ShellHost for NormalWindowShell {
         true
     }
 
-    fn frame(
-        &self,
-        content: AnyElement,
-        title: SharedString,
-        quits: bool,
-        window: &mut Window,
-    ) -> AnyElement {
-        title_bar::frame(content, title, quits, window)
+    fn frame(&self, content: AnyElement, dashboard: bool, window: &mut Window) -> AnyElement {
+        // Closing the dashboard ends the app, as `watch` does for the system button.
+        title_bar::frame(content, title(dashboard).into(), dashboard, window)
     }
 
     fn show_settings(&self, window: &Window) {
