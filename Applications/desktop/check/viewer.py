@@ -9,9 +9,9 @@ DONE = set()  # what the mutations of this server changed
 POSTED, REPLIED = [], []  # the comments that the app sent
 PAGE = {"hasNextPage": False, "endCursor": None}
 URL = "https://github.com/fixture/project/pull/1"
-LONG = ("This comment is deliberately long, so that the capture shows whether a paragraph wraps inside "
-        "its column or runs past the edge of the window: the cache keeps one entry for each branch, "
-        "drops it when the branch moves, and never reads it after the repository is removed.")
+LONG = ("The lookup reads well now, and the tests cover the cases that matter to me. My one worry is a branch "
+        "that moves while a request is still running: the cache would keep the old entry until the next read. "
+        "Could we drop it as soon as the move arrives, and say that in the notes?")
 
 SOURCE = '''import Foundation
 
@@ -137,7 +137,7 @@ def summary(title="Cache the branch lookups"):
     html = f"<p>Cache the branch lookups.</p><ul><li>One entry for each branch</li><li>No read after removal</li></ul><p>{LONG}</p>"
     return {"title": title, "body": body, "bodyHTML": html, "state": "CLOSED" if "closed" in DONE else "OPEN",
             "isDraft": False, "isArchived": False, "locked": False, "viewerCanClose": True, "viewerCanReopen": True,
-            "createdAt": AT, "author": actor("fixture-author"),
+            "createdAt": AT, "author": actor("octo-mira"),
             "viewerCanUpdate": True,
             "headRefName": "branch-cache" if title != LONG_TITLE else LONG_BRANCH, "baseRefName": "main", "additions": sum(counts(change, lines)[0] for _, change, lines in FILES),
             "deletions": sum(counts(change, lines)[1] for _, change, lines in FILES),
@@ -147,18 +147,18 @@ def summary(title="Cache the branch lookups"):
 
 
 def activity(mode=None):
-    review = comment(2, "reviewer", "Looks right. One question below.", __typename="PullRequestReview", state="COMMENTED")
+    review = comment(2, "octo-jonas", "Looks right. One question below.", __typename="PullRequestReview", state="COMMENTED")
     commit = {"__typename": "PullRequestCommit", "commit": {
         "oid": HEAD, "messageHeadline": "Cache the branch lookups", "committedDate": AT, "url": URL,
-        "author": {"name": "Fixture Author", "avatarUrl": None, "user": None}}}
+        "author": {"name": "Mira", "avatarUrl": None, "user": None}}}
     if mode == "threads":
         # Blocks of each kind, to see the space between them.
         review["bodyHTML"] = ("<h2>Review notes</h2><table><tbody><tr><td>Cache</td><td>one entry</td></tr></tbody></table>"
                               "<p>Looks right. One question below.</p>"
                               "<details open><summary>Checked</summary><p>Moved and removed branches.</p></details>")
     pushed = {"__typename": "HeadRefForcePushedEvent", "id": "pushed", "createdAt": AT,
-              "actor": actor("fixture-author"), "beforeCommit": {"oid": "1" * 40}, "afterCommit": {"oid": HEAD}}
-    return {"nodes": [commit, pushed, comment(1, "reviewer", LONG, __typename="IssueComment"), review, *POSTED],
+              "actor": actor("octo-mira"), "beforeCommit": {"oid": "1" * 40}, "afterCommit": {"oid": HEAD}}
+    return {"nodes": [commit, pushed, comment(1, "octo-jonas", LONG, __typename="IssueComment"), review, *POSTED],
             "pageInfo": PAGE}
 
 
@@ -173,17 +173,17 @@ def threads(mode=None):
             "</tbody></table>")
     # A thread stands below the review.
     under = {"pullRequestReview": {"id": "comment-2"}}
-    first = comment(3, "reviewer", question, bodyHTML=html, **under)
+    first = comment(3, "octo-jonas", question, bodyHTML=html, **under)
     # A reaction of the person and one of others only, then the button for more.
     groups = [{"content": content, "viewerHasReacted": mine, "reactors": {"totalCount": count}}
               for content, mine, count in [("THUMBS_UP", True, 2), ("EYES", False, 1)]]
-    reply = comment(4, "fixture-author", "Yes, `store` replaces it.",
+    reply = comment(4, "octo-mira", "Yes, `store` replaces it.",
                     bodyHTML="<p>Yes, <code>store</code> replaces it.</p>",
                     viewerCanReact=True, reactionGroups=groups,
                     viewerDidAuthor=True, viewerCanDelete=True)
     done = {"id": "done", "path": FILES[0][0], "line": 9, "diffSide": "RIGHT", "isResolved": True,
             "viewerCanResolve": False, "viewerCanUnresolve": True, "isOutdated": False,
-            "comments": {"nodes": [comment(7, "reviewer", "This lookup can be a constant.", **under)],
+            "comments": {"nodes": [comment(7, "octo-jonas", "This lookup can be a constant.", **under)],
                          "pageInfo": PAGE}}
     return {"pageInfo": PAGE, "nodes": [{
         "id": "thread", "path": FILES[0][0], "line": 2, "diffSide": "RIGHT", "isResolved": "resolved" in DONE,
