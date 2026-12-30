@@ -80,7 +80,7 @@
   - Verification: `cargo check` and Clippy for both targets, workspace tests (255 passed, 1 ignored), workspace Clippy, the architecture check and the render-fixture build pass. Render fixture, light, before and after: the dashboard and Settings (General, GitHub, Notifications, Diagnostics) frames are byte-identical.
   - Follow-on: without a native sidebar, Settings on Linux and Windows cannot change panes. The `render-fixture` feature builds on macOS only.
 - P1b slice S4 (shared rules), ready for review:
-  - `gh_platform::WebUrl` is the only input of `Platform::open_url`: `http` or `https`, a host, no user information. macOS keeps its own check. `mailto` is refused, as before.
+  - `gh_platform::WebUrl` is the only input of `Platform::open_url`: `http` or `https`, a host, no user information. macOS gets the text unchanged and keeps its own check. Linux and Windows get only RFC 3986 characters and a plain ASCII or IPv6 host, so that an address cannot add browser switches. `mailto` is refused, as before.
   - `keys::bind` is the one place for the keys of the app, with Command on macOS and Control elsewhere and the menu keys last. The fields that GPUI draws get their keys only outside macOS.
   - The app chooses the Linux monospace face at start.
 - follow-on for the app work (P4):

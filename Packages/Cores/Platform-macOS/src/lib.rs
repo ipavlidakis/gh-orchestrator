@@ -152,7 +152,7 @@ impl Platform for MacPlatform {
     }
 
     fn open_url(&self, url: &WebUrl) {
-        if let Ok(url) = CString::new(url.as_str()) {
+        if let Ok(url) = CString::new(url.argument()) {
             unsafe { gh_macos_open_url(url.as_ptr()) };
         }
     }

@@ -6,23 +6,76 @@
 pub struct WebUrl(String);
 
 impl WebUrl {
-    /// The text stays as it is. After the host, any character passes, as on
-    /// macOS. An adapter must hand it on as one argument, never through a shell.
     pub fn parse(text: &str) -> Option<Self> {
-        let (scheme, rest) = text.split_once("://")?;
-        let web = ["https", "http"]
-            .iter()
-            .any(|allowed| scheme.eq_ignore_ascii_case(allowed));
-        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-        (web && is_authority(&rest[..end])).then(|| Self(text.to_owned()))
+        argument(cfg!(target_os = "macos"), text).map(Self)
     }
 
-    pub fn as_str(&self) -> &str {
+    /// What the adapter hands to the system, as one argument and never through a
+    /// shell. macOS gets the text as it is. Linux and Windows get only the
+    /// characters of RFC 3986, because a browser command line quotes the address
+    /// and a `"` in it would add switches.
+    pub fn argument(&self) -> &str {
         &self.0
     }
 }
 
-/// A host with an optional port. User information has an `@`, which no host has.
+fn argument(macos: bool, text: &str) -> Option<String> {
+    let (scheme, rest) = text.split_once("://")?;
+    let web = ["https", "http"]
+        .iter()
+        .any(|allowed| scheme.eq_ignore_ascii_case(allowed));
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    if !web {
+        None
+    } else if macos {
+        is_authority(authority).then(|| text.to_owned())
+    } else {
+        is_plain_authority(authority).then(|| format!("{scheme}://{authority}{}", encode(tail)))
+    }
+}
+
+/// An ASCII name, or an IPv6 address in brackets, with an optional port.
+fn is_plain_authority(authority: &str) -> bool {
+    let (host, port, allowed): (_, _, fn(u8) -> bool) = match authority.strip_prefix('[') {
+        Some(literal) => match literal.split_once(']') {
+            Some((host, after)) if after.is_empty() || after.starts_with(':') => {
+                (host, after.get(1..).unwrap_or_default(), |c| {
+                    c.is_ascii_hexdigit() || b":.".contains(&c)
+                })
+            }
+            _ => return false,
+        },
+        None => {
+            let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
+            (host, port, |c| {
+                c.is_ascii_alphanumeric() || b"-._".contains(&c)
+            })
+        }
+    };
+    !host.is_empty() && host.bytes().all(allowed) && port.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// Percent-encodes each byte that an address cannot hold. An escape stays.
+fn encode(tail: &str) -> String {
+    let bytes = tail.as_bytes();
+    let mut encoded = String::with_capacity(bytes.len());
+    for (index, &byte) in bytes.iter().enumerate() {
+        let escape = byte == b'%'
+            && bytes
+                .get(index + 1..index + 3)
+                .is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit));
+        if escape || byte.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+/// The hosts that macOS takes. Its adapter has its own check too. User
+/// information has an `@`, which no host has.
 fn is_authority(authority: &str) -> bool {
     let (host, port) = match authority.strip_prefix('[') {
         Some(literal) => match literal.split_once(']') {
@@ -74,7 +127,7 @@ mod tests {
             "https://github.com?mail=a@b",
             "https://github.com/a b\\c\n\u{1}",
         ] {
-            assert_eq!(WebUrl::parse(text).unwrap().as_str(), text);
+            assert_eq!(argument(true, text).as_deref(), Some(text));
         }
         for text in [
             "",
@@ -113,7 +166,75 @@ mod tests {
             "https://github.com＠evil.example",
             "https://github.com／evil.example",
         ] {
-            assert_eq!(WebUrl::parse(text), None, "{text:?}");
+            assert_eq!(argument(true, text), None, "{text:?}");
+            assert_eq!(argument(false, text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn other_systems_get_only_the_characters_of_an_address() {
+        for (text, safe) in [
+            (
+                "HTTPS://GitHub.com:8/a-b_c.d~e?f=1&g=%2F#[h]",
+                "HTTPS://GitHub.com:8/a-b_c.d~e?f=1&g=%2F#[h]",
+            ),
+            ("https://[::ffff:1.2.3.4]:8", "https://[::ffff:1.2.3.4]:8"),
+            (
+                "http://xn--bcher-kva.example:",
+                "http://xn--bcher-kva.example:",
+            ),
+            ("https://e.test/\" --flag", "https://e.test/%22%20--flag"),
+            ("https://e.test?\"", "https://e.test?%22"),
+            ("https://e.test#\"", "https://e.test#%22"),
+            ("https://e.test/%", "https://e.test/%25"),
+            ("https://e.test/%2", "https://e.test/%252"),
+            ("https://e.test/%zz%%41", "https://e.test/%25zz%25%41"),
+        ] {
+            assert_eq!(argument(false, text).as_deref(), Some(safe), "{text:?}");
+        }
+        for (character, escape) in [
+            ('"', "%22"),
+            (' ', "%20"),
+            ('\0', "%00"),
+            ('\t', "%09"),
+            ('\n', "%0A"),
+            ('\r', "%0D"),
+            ('\u{1f}', "%1F"),
+            ('\u{7f}', "%7F"),
+            ('\\', "%5C"),
+            ('<', "%3C"),
+            ('>', "%3E"),
+            ('^', "%5E"),
+            ('`', "%60"),
+            ('{', "%7B"),
+            ('|', "%7C"),
+            ('}', "%7D"),
+            ('é', "%C3%A9"),
+            ('\u{3002}', "%E3%80%82"),
+            ('\u{200b}', "%E2%80%8B"),
+        ] {
+            let tail = format!("https://e.test/a{character}b");
+            let safe = format!("https://e.test/a{escape}b");
+            assert_eq!(argument(false, &tail), Some(safe), "{character:?}");
+            for host in [
+                format!("https://e{character}.test/"),
+                format!("https://[::1{character}]/"),
+                format!("https://e.test:8{character}/"),
+            ] {
+                assert_eq!(argument(false, &host), None, "{host:?}");
+            }
+        }
+        for host in [
+            "e%41.test",
+            "e!.test",
+            "e$.test",
+            "e'.test",
+            "e~.test",
+            "bücher.example",
+            "[::1%25en0]",
+            "[v1.a]",
+        ] {
+            assert_eq!(argument(false, &format!("https://{host}/")), None, "{host}");
         }
     }
 }
