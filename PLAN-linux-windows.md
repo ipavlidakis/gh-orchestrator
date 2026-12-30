@@ -168,6 +168,22 @@
   - The bar takes its height from the content of the window.
   - The check drives the dashboard only. Settings cannot open there before S8.
 
+### S9, S10: Tray
+- status: `in_progress`
+- owner: `ipavlidakis` (worker: tray)
+- depends_on: `P4b`
+- goal: a tray icon opens the dashboard on Linux and Windows.
+- decisions:
+  - A normal window on every Wayland desktop, no layer-shell. On X11 the window manager chooses the place.
+  - Autostart on Linux passes `--background`: the app waits for a tray host and opens no window. A second launch always opens the dashboard. Without the flag and without a host, the window opens at once.
+  - If the host goes away while the window is hidden, nothing opens.
+  - The bus name is `com.ipavlidakis.GHOrchestrator`.
+- slice 1 scope: the shell holds the tray state ([`tray.rs`](Applications/desktop/src/tray.rs)). With a tray, close puts the dashboard away and Escape works. A click on a dead window handle opens a new window. No tray code, so the apps behave as before.
+- slice 1 notes:
+  - The shell tests need the composition without its Swift half, so they build on Linux and Windows only.
+  - Windows cannot hide the window yet: slice 5 adds it.
+  - The apps still run GPUI with `QuitMode::LastWindowClosed`. The slice that adds a tray sets `Explicit`.
+
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
 - owner: `ipavlidakis` (worker, slice 1: session commands; slices 2a and 2b: dashboard read path)

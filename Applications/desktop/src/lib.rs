@@ -7,7 +7,9 @@ mod config;
 #[cfg(all(feature = "loopback-fixture", windows))]
 mod opener;
 mod shell;
+mod signal;
 mod title_bar;
+mod tray;
 
 use gh_platform::{Platform, Storage};
 use gpui::{App, KeyBinding};
@@ -36,7 +38,7 @@ pub fn start(cx: &mut App, system: System) {
             platform: system.platform,
             storage: system.storage,
         },
-        &shell::NormalWindowShell,
+        Box::leak(Box::<shell::DesktopShell>::default()),
         path,
         false,
     );

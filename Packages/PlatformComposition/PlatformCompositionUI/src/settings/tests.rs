@@ -121,6 +121,7 @@ fn open(
             settings_storage: Arc::new(Discard),
             settings_read_error: None,
             dashboard: None,
+            opening_dashboard: false,
             settings: None,
             opening_settings: false,
             notification_permission: Default::default(),
