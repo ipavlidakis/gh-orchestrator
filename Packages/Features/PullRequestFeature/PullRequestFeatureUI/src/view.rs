@@ -1,4 +1,5 @@
 mod activity;
+mod answers;
 mod checks;
 mod chrome;
 mod close;
@@ -295,12 +296,14 @@ impl gpui::Render for Viewer {
             Section::Conversation => {
                 self.request_avatars();
                 self.tint_picker(p);
+                let conversation = self.conversation_body(p, cx);
+                self.sync_answers(cx);
                 let document = gh_design_system::column()
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
                     .gap_0()
-                    .child(self.conversation_body(p, cx))
+                    .child(conversation)
                     .children(self.conversation_controls(p));
                 let mut split = div().flex().flex_1().min_h_0().child(document);
                 if self.show_sidebar {

@@ -84,6 +84,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
     let picker_state = Rc::downgrade(composition);
     let sheet_state = Rc::downgrade(composition);
     let resolve_state = Rc::downgrade(composition);
+    let react_state = Rc::downgrade(composition);
     let resume_state = Rc::downgrade(composition);
     let close_state = Rc::downgrade(composition);
     cx.set_global(Commands {
@@ -112,6 +113,11 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
         resolve_thread: Rc::new(move |id, thread, cx| {
             if let Some(composition) = resolve_state.upgrade() {
                 review_flow::resolve_thread(&composition, id, thread, cx);
+            }
+        }),
+        react: Rc::new(move |id, comment, content, cx| {
+            if let Some(composition) = react_state.upgrade() {
+                review_flow::react(&composition, id, comment, content, cx);
             }
         }),
         set_viewed: viewed::command(composition),

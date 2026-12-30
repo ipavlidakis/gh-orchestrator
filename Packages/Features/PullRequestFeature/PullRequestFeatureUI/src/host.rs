@@ -24,10 +24,12 @@ pub struct Writes {
     pub viewed: bool,
     /// Resolve and Unresolve of a thread.
     pub resolve: bool,
+    /// A reaction on a comment.
+    pub react: bool,
     /// A new comment on the pull request, and a reply to a review thread.
     pub discuss: bool,
     /// Every other change that writes text or answers: edits of comments, comments on
-    /// lines, reviews, the title, the description and reactions.
+    /// lines, reviews, the title and the description.
     pub comment: bool,
     /// Reviewers, assignees, labels, projects and the milestone.
     pub metadata: bool,
@@ -41,6 +43,7 @@ impl Writes {
     pub const ALL: Self = Self {
         viewed: true,
         resolve: true,
+        react: true,
         discuss: true,
         comment: true,
         metadata: true,
@@ -53,9 +56,10 @@ impl Writes {
         match operation {
             "setFileViewed" => self.viewed,
             "setResolved" => self.resolve,
+            "setReaction" => self.react,
             "addComment" | "reply" => self.discuss,
             "updateComment" | "deleteComment" | "addLineComment" | "addFileComment"
-            | "submitReview" | "updateText" | "setDescriptionTask" | "setReaction" => self.comment,
+            | "submitReview" | "updateText" | "setDescriptionTask" => self.comment,
             "requestReviewers" | "updateReviewers" | "setAssignees" | "setLabels"
             | "setMilestone" | "addProjectItem" | "removeProjectItem" | "setProjectStatus" => {
                 self.metadata
@@ -114,6 +118,7 @@ pub const fn drawn_host() -> NativeHost {
         writes: Writes {
             viewed: true,
             resolve: true,
+            react: true,
             discuss: true,
             comment: false,
             metadata: false,
