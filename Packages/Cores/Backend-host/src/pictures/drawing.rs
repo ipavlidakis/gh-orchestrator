@@ -16,9 +16,59 @@ fn fonts() -> Arc<usvg::fontdb::Database> {
     let load = || {
         let mut fonts = usvg::fontdb::Database::new();
         fonts.load_system_fonts();
+        set_families(&mut fonts);
         Arc::new(fonts)
     };
     FONTS.get_or_init(load).clone()
+}
+
+/// `sans-serif`, `serif` and `monospace` stand for faces of Windows, also on a
+/// system that does not have them, and then no text is drawn. Each takes the
+/// first installed face of its list, else the first face that fits.
+pub(super) fn set_families(fonts: &mut usvg::fontdb::Database) {
+    let pick = |names: &[&str], monospaced: bool| {
+        let families = || fonts.faces().flat_map(|face| &face.families);
+        let listed = names
+            .iter()
+            .find(|&&name| families().any(|(family, _)| family == name));
+        let fitting = fonts.faces().find(|face| face.monospaced == monospaced);
+        let face = fitting.or_else(|| fonts.faces().next());
+        let other = face.and_then(|face| face.families.first());
+        listed
+            .map(|&name| name.to_owned())
+            .or_else(|| other.map(|(family, _)| family.clone()))
+    };
+    let sans = pick(
+        &["Arial", "DejaVu Sans", "Liberation Sans", "Noto Sans"],
+        false,
+    );
+    let serif = pick(
+        &[
+            "Times New Roman",
+            "DejaVu Serif",
+            "Liberation Serif",
+            "Noto Serif",
+        ],
+        false,
+    );
+    let mono = pick(
+        &[
+            "Courier New",
+            "DejaVu Sans Mono",
+            "Liberation Mono",
+            "Noto Sans Mono",
+        ],
+        true,
+    );
+    if let Some(sans) = sans {
+        fonts.set_sans_serif_family(sans);
+    }
+    if let Some(serif) = serif {
+        fonts.set_serif_family(serif);
+    }
+    if let Some(mono) = mono {
+        fonts.set_monospace_family(mono);
+    }
 }
 
 pub(super) fn png(bytes: &[u8]) -> Option<Picture> {

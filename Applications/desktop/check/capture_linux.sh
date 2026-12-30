@@ -327,6 +327,10 @@ for failure in offline missing scope long merge pictures; do
             sleep 3
         fi
         shot "$failure"
+        if [[ $failure == pictures ]]; then
+            python3 "$here/badges.py" "$out/viewer-pictures-$backend-$scheme.png" ||
+                failures+=("the text of the badges")
+        fi
         if [[ $failure == long ]]; then
             xdotool windowsize --sync "$viewer" 860 600 || failures+=("narrow long")
             sleep 2
