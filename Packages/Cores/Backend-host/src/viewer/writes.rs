@@ -10,7 +10,24 @@ const EDIT: u32 = 1;
 const DELETE: u32 = 7;
 const ADD_COMMENT: u32 = 10;
 const REPLY: u32 = 11;
+const LINE_COMMENT: u32 = 12;
+const REVIEW: u32 = 13;
 const CONFIRM_COMMENT: u32 = 14;
+const CONFIRM_LINE: u32 = 15;
+const CONFIRM_REVIEW: u32 = 16;
+const FILE_COMMENT: u32 = 17;
+const CONFIRM_FILE_COMMENT: u32 = 18;
+/// `PRReviewEvent`, in the bridge's order.
+const EVENTS: [&str; 3] = ["COMMENT", "APPROVE", "REQUEST_CHANGES"];
+/// `PRReviewRejection`, in the bridge's order.
+const REJECTIONS: [&str; 6] = [
+    "invalidContent",
+    "staleRevision",
+    "closed",
+    "archived",
+    "locked",
+    "ownPullRequest",
+];
 
 /// `GH_BRIDGE_MAX_BODY`.
 const INPUT_LIMIT: usize = 256 * 1024;
@@ -29,8 +46,16 @@ const REACTIONS: [&str; 8] = [
     "EYES",
 ];
 
-/// The bridge command of one write, the end of its input, and whether it answers with no value.
-pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, bool), &'static str> {
+/// What the success of a write carries.
+#[derive(Clone, Copy)]
+pub(crate) enum Reply {
+    Acknowledged,
+    Comment,
+    Review,
+}
+
+/// The bridge command of one write, the end of its input, and its reply.
+pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, Reply), &'static str> {
     let case = operation.as_object().filter(|cases| cases.len() == 1);
     let (name, fields) = case.and_then(|cases| cases.iter().next()).ok_or(INVALID)?;
     let mut input = Output::default();
@@ -68,30 +93,81 @@ pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, bool), &'sta
             input.0.extend(Uuid::new_v4().as_bytes());
             DELETE
         }
+        "addLineComment" => {
+            input.selection(&fields["selection"])?;
+            input.text(&fields["body"])?;
+            input.revision(&fields["expected"])?;
+            LINE_COMMENT
+        }
+        "addFileComment" => {
+            input.text(&fields["path"])?;
+            input.text(&fields["body"])?;
+            input.revision(&fields["expected"])?;
+            FILE_COMMENT
+        }
+        "submitReview" => {
+            let review = &fields["_0"];
+            input.0.extend(Uuid::new_v4().as_bytes());
+            input.revision(&review["revision"])?;
+            let event = EVENTS.iter().position(|event| review["event"] == *event);
+            input.0.push(event.ok_or(INVALID)? as u8);
+            input.text(&review["body"])?;
+            let annotations = review["annotations"].as_array().ok_or(INVALID)?;
+            input.count(annotations.len())?;
+            for annotation in annotations {
+                input.selection(&annotation["selection"])?;
+                input.text(&annotation["body"])?;
+            }
+            REVIEW
+        }
         // ponytail: the other writes join with their slices.
         _ => return Err("unavailable"),
     };
-    Ok((code, input.bounded()?, code == DELETE))
+    let reply = match code {
+        DELETE => Reply::Acknowledged,
+        REVIEW => Reply::Review,
+        _ => Reply::Comment,
+    };
+    Ok((code, input.bounded()?, reply))
 }
 
-/// The read that looks for a comment whose write ended as uncertain.
-pub(crate) fn confirmation(fields: &Value) -> Result<(u32, Vec<u8>), &'static str> {
+/// The read that looks for what a write that ended as uncertain created.
+pub(crate) fn confirmation(name: &str, fields: &Value) -> Result<(u32, Vec<u8>), &'static str> {
     let mut input = Output(Uuid::new_v4().as_bytes().to_vec());
-    let thread = &fields["threadID"];
-    input.0.push(u8::from(!thread.is_null()));
-    if !thread.is_null() {
-        input.text(thread)?;
-    }
+    let code = match name {
+        "confirmReview" => {
+            let attempt = fields["attempt"].as_str();
+            let attempt = attempt.and_then(|id| Uuid::parse_str(id).ok());
+            input.0.extend(attempt.ok_or(INVALID)?.as_bytes());
+            return Ok((CONFIRM_REVIEW, input.bounded()?));
+        }
+        "confirmComment" => {
+            let thread = &fields["threadID"];
+            input.0.push(u8::from(!thread.is_null()));
+            if !thread.is_null() {
+                input.text(thread)?;
+            }
+            CONFIRM_COMMENT
+        }
+        "confirmLineComment" => {
+            input.selection(&fields["selection"])?;
+            CONFIRM_LINE
+        }
+        "confirmFileComment" => {
+            input.text(&fields["path"])?;
+            CONFIRM_FILE_COMMENT
+        }
+        _ => return Err(INVALID),
+    };
     let confirmation = &fields["confirmation"];
     input.text(&confirmation["body"])?;
     input.date(&confirmation["started"])?;
     let known = confirmation["knownIDs"].as_array().ok_or(INVALID)?;
-    let count = u32::try_from(known.len()).map_err(|_| "capacityExceeded")?;
-    input.0.extend(count.to_be_bytes());
+    input.count(known.len())?;
     for id in known {
         input.text(id)?;
     }
-    Ok((CONFIRM_COMMENT, input.bounded()?))
+    Ok((code, input.bounded()?))
 }
 
 #[derive(Default)]
@@ -103,6 +179,35 @@ impl Output {
         let length = u32::try_from(text.len()).map_err(|_| "capacityExceeded")?;
         self.0.extend(length.to_be_bytes());
         self.0.extend(text.as_bytes());
+        Ok(())
+    }
+
+    fn count(&mut self, count: usize) -> Result<(), &'static str> {
+        let count = u32::try_from(count).map_err(|_| "capacityExceeded")?;
+        self.0.extend(count.to_be_bytes());
+        Ok(())
+    }
+
+    fn selection(&mut self, selection: &Value) -> Result<(), &'static str> {
+        self.text(&selection["path"])?;
+        for name in ["start", "end"] {
+            self.0
+                .extend(selection[name].as_i64().ok_or(INVALID)?.to_be_bytes());
+        }
+        for name in ["startSide", "endSide"] {
+            self.0.push(match selection[name].as_str() {
+                Some("LEFT") => 0,
+                Some("RIGHT") => 1,
+                _ => return Err(INVALID),
+            });
+        }
+        Ok(())
+    }
+
+    fn revision(&mut self, revision: &Value) -> Result<(), &'static str> {
+        for name in ["id", "baseRefOid", "headRefOid"] {
+            self.text(&revision[name])?;
+        }
         Ok(())
     }
 
@@ -130,29 +235,35 @@ impl Output {
 }
 
 /// The success of one write.
-pub(crate) fn written(acknowledged: bool, bytes: &[u8]) -> Result<Value, &'static str> {
-    let reply = match acknowledged {
-        true if bytes.is_empty() => json!({"acknowledged": {}}),
-        true => return Err(INVALID),
-        false => json!({"comment": {"_0": comment(bytes)?}}),
+pub(crate) fn written(reply: Reply, bytes: &[u8]) -> Result<Value, &'static str> {
+    let reply = match reply {
+        Reply::Acknowledged if bytes.is_empty() => json!({"acknowledged": {}}),
+        Reply::Acknowledged => return Err(INVALID),
+        Reply::Comment => json!({"comment": {"_0": comment(bytes)?}}),
+        Reply::Review => json!({"review": {"_0": activity(bytes)?}}),
     };
     Ok(json!({"written": {"_0": {"viewer": {"_0": reply}}}}))
 }
 
-/// The comment that a confirmation found. No bytes are no match.
-pub(crate) fn confirmed(bytes: &[u8]) -> Result<Value, &'static str> {
+/// What a confirmation found. No bytes are no match.
+pub(crate) fn confirmed(review: bool, bytes: &[u8]) -> Result<Value, &'static str> {
+    let (name, decode): (_, fn(&[u8]) -> _) = match review {
+        true => ("confirmedReview", activity),
+        false => ("confirmedComment", comment),
+    };
     let found = match bytes.is_empty() {
         true => json!({}),
-        false => json!({"_0": comment(bytes)?}),
+        false => json!({"_0": decode(bytes)?}),
     };
-    Ok(super::read_reply_value("confirmedComment", found))
+    Ok(super::read_reply_value(name, found))
 }
 
 /// The codes that only a write ends with. `None` leaves the code to the reads.
-pub(crate) fn failure(code: u32, command: Uuid) -> Option<Value> {
+pub(crate) fn failure(code: u32, value: u64, command: Uuid) -> Option<Value> {
     let backend = |reason: Value| json!({"backend": {"_0": reason}});
-    let rejected =
-        |reason: &str| backend(json!({"viewer": {"_0": {"actionRejected": {"_0": {reason: {}}}}}}));
+    let viewer =
+        |name: &str, reason: &str| backend(json!({"viewer": {"_0": {name: {"_0": {reason: {}}}}}}));
+    let rejected = |reason: &str| viewer("actionRejected", reason);
     Some(match code {
         // The bridge reads a 401 as signed out. For a sent write it is what GitHub answered,
         // and the session ends besides.
@@ -163,6 +274,10 @@ pub(crate) fn failure(code: u32, command: Uuid) -> Option<Value> {
         44 => rejected("unavailableComment"),
         45 => rejected("staleComment"),
         46 => rejected("emptyComment"),
+        49 => {
+            let reason = usize::try_from(value).ok()?;
+            viewer("reviewRejected", REJECTIONS.get(reason)?)
+        }
         _ => return None,
     })
 }
@@ -243,6 +358,20 @@ impl<'a> Input<'a> {
         Ok(author.into())
     }
 
+    /// The end that a comment and a review share. No bytes may follow it.
+    fn permissions(mut self, mut row: Map<String, Value>) -> Result<Value, &'static str> {
+        for name in ["viewerDidAuthor", "viewerCanDelete", "viewerCanUpdate"] {
+            self.optional_flag(&mut row, name)?;
+        }
+        self.optional(&mut row, "lastEditedAt", Input::date)?;
+        self.optional_flag(&mut row, "viewerCanReact")?;
+        self.optional(&mut row, "reactionGroups", Input::reactions)?;
+        match self.0.is_empty() {
+            true => Ok(row.into()),
+            false => Err(INVALID),
+        }
+    }
+
     fn reactions(&mut self) -> Result<Value, &'static str> {
         let [count] = self.take()?;
         let groups = (0..count).map(|_| {
@@ -272,14 +401,56 @@ fn comment(bytes: &[u8]) -> Result<Value, &'static str> {
     for name in ["pullRequestReview", "pullRequest"] {
         input.optional(&mut row, name, |input| Ok(json!({"id": input.text()?})))?;
     }
-    for name in ["viewerDidAuthor", "viewerCanDelete", "viewerCanUpdate"] {
-        input.optional_flag(&mut row, name)?;
+    input.permissions(row)
+}
+
+/// A review, as `PRActivity` encodes it.
+fn activity(bytes: &[u8]) -> Result<Value, &'static str> {
+    let mut input = Input(bytes);
+    let mut row = Map::new();
+    for name in ["id", "__typename", "body"] {
+        row.insert(name.into(), input.text()?.into());
     }
-    input.optional(&mut row, "lastEditedAt", Input::date)?;
-    input.optional_flag(&mut row, "viewerCanReact")?;
-    input.optional(&mut row, "reactionGroups", Input::reactions)?;
-    match input.0.is_empty() {
-        true => Ok(row.into()),
-        false => Err(INVALID),
+    for name in ["bodyHTML", "url"] {
+        input.optional_text(&mut row, name)?;
+    }
+    row.insert("createdAt".into(), input.date()?);
+    input.optional(&mut row, "author", Input::author)?;
+    input.optional_text(&mut row, "state")?;
+    input.optional(&mut row, "comments", |input| {
+        Ok(json!({"totalCount": i64::from_be_bytes(input.take()?)}))
+    })?;
+    input.permissions(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_review_keeps_the_order_of_the_bridge_input() {
+        let selection = json!({"path": "p", "start": 3, "end": 2,
+            "startSide": "LEFT", "endSide": "RIGHT"});
+        let review = json!({"revision": {"id": "i", "baseRefOid": "b", "headRefOid": "h"},
+            "event": "REQUEST_CHANGES", "body": "s",
+            "annotations": [{"selection": selection, "body": "a"}]});
+        let (code, bytes, _) = operation(&json!({"submitReview": {"_0": review}})).unwrap();
+        let text = |text: &str| [&[0, 0, 0, 1], text.as_bytes()].concat();
+        let expected = [
+            text("i"),
+            text("b"),
+            text("h"),
+            vec![2],
+            text("s"),
+            vec![0, 0, 0, 1],
+            text("p"),
+            3i64.to_be_bytes().to_vec(),
+            2i64.to_be_bytes().to_vec(),
+            vec![0, 1],
+            text("a"),
+        ]
+        .concat();
+        // The mutation ID of 16 bytes comes first.
+        assert_eq!((code, &bytes[16..]), (REVIEW, &expected[..]));
     }
 }

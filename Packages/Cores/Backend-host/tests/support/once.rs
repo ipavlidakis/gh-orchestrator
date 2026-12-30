@@ -26,11 +26,12 @@ struct Loopback {
     ended: Sender<()>,
 }
 
-/// A rerun, or a GraphQL mutation. Every other request only reads.
+/// A rerun, a file comment, or a GraphQL mutation. Every other request only reads.
 fn changes(request: &Request) -> bool {
     let mutation = b"{\"query\":\"mutation";
     let body = request.body.as_deref();
-    body.is_some_and(|body| request.url.contains("/rerun") || body.starts_with(mutation))
+    let rest = |url: &str| url.contains("/rerun") || url.ends_with("/pulls/1/comments");
+    body.is_some_and(|body| rest(&request.url) || body.starts_with(mutation))
 }
 
 impl Transport for Loopback {
@@ -62,7 +63,9 @@ impl Transport for Loopback {
 fn echo(request: &Request, answer: &mut Vec<u8>) {
     let sent: Value =
         serde_json::from_slice(request.body.as_deref().unwrap_or_default()).unwrap_or_default();
-    if let Some(token) = sent["variables"]["token"].as_str() {
+    let variables = &sent["variables"];
+    let token = variables["token"].as_str();
+    if let Some(token) = token.or_else(|| variables["input"]["clientMutationId"].as_str()) {
         let text = String::from_utf8_lossy(answer).replace("MUTATION_ID", token);
         *answer = text.into_bytes();
     }

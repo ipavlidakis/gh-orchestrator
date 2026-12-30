@@ -31,7 +31,7 @@ impl Engine {
         let Some(command) = id else {
             return self.fail(ticket, "invalidMessage");
         };
-        let (code, rest, acknowledged) = match writes::operation(&write["operation"]) {
+        let (code, rest, reply) = match writes::operation(&write["operation"]) {
             Ok(operation) => operation,
             Err(reason) => return self.fail(ticket, reason),
         };
@@ -41,10 +41,7 @@ impl Engine {
         };
         let mut body = command.as_bytes().to_vec();
         body.extend(rest);
-        let expected = Expected::ViewerWrite {
-            command,
-            acknowledged,
-        };
+        let expected = Expected::ViewerWrite { command, reply };
         self.load_bound(ticket, scope, (WRITE, code), binding, &body, expected);
     }
 
@@ -82,13 +79,13 @@ impl Engine {
 pub(super) fn outcome(
     event: &HostEvent,
     command: Uuid,
-    acknowledged: bool,
+    reply: writes::Reply,
 ) -> Result<Value, Value> {
     if event.code != SUCCESS {
-        let write = writes::failure(event.code, command);
+        let write = writes::failure(event.code, event.value, command);
         return Err(write.unwrap_or_else(|| failure(event.code, event.value)));
     }
     // A success that the host cannot read was still sent, so it is not a plain failure.
-    writes::written(acknowledged, &event.bytes)
+    writes::written(reply, &event.bytes)
         .map_err(|_| json!({"backend": {"_0": {"uncertain": {"command": command}}}}))
 }
