@@ -26,12 +26,12 @@ A GPUI control emits a typed intention. An owning feature or the composition red
 
 ## Dependency and source rules
 
-[architecture_check.py](script/architecture_check.py) checks the root Cargo workspace in CI. It verifies its own rule cases and repository paths linked from Rust source.
+[architecture_check.py](script/architecture_check.py) checks the root Cargo workspace in CI. It verifies its own rule cases, repository paths linked from Rust source, and that the [portable workflow](.github/workflows/portable.yml) tests each portable crate. A platform crate is a `-macOS`, `-linux` or `-windows` crate, or an application crate under `Applications/macOS`, `Applications/linux` or `Applications/windows`.
 
 1. No workspace dependency points into a higher layer.
 2. Cores, FeatureCore and PlatformCompositionCore have no direct or transitive GPUI dependency.
-3. Put native FFI and unsafe Rust in a `-macOS` crate or the macOS Application crate. Start the remaining crate roots with `#![forbid(unsafe_code)]`.
-4. Only macOS crates and the explicit PlatformCompositionUI adapter host can depend on macOS crates.
+3. Put native FFI and unsafe Rust in a platform crate. Start the remaining crate roots with `#![forbid(unsafe_code)]`.
+4. Only platform crates of the same operating system and the explicit PlatformCompositionUI adapter host can depend on a platform crate.
 5. A feature may depend on crates in the same feature and on another feature’s Core.
 6. A FeatureUI crate may also use the shared `ChecksFeatureUI` and `AccountFeatureUI` allowlist. Check the rule before adding another FeatureUI dependency.
 7. Reviewers enforce the thin Application boundary. Keep feature reducers and views in the lower layers.

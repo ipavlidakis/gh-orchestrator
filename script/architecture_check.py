@@ -3,7 +3,8 @@
 
 The rules and their numbers are in PLAN-gpui-redesign.md, section "Dependency rules".
 Each run first proves that each rule can fail, then checks the real workspace.
-It also checks that each repository file that the app links to exists.
+It also checks that each repository file that the app links to exists,
+and that the portable workflow tests each portable workspace crate.
 Rule 7 (the Application crate has no view and no reducer) is a review rule. This script does not check it.
 """
 import json
@@ -28,6 +29,11 @@ SHARED_FEATURE_UI = {
 # Rule 8: files that can be longer than MAX_LINES, each with a reason.
 LONG_FILES = {}
 MAX_LINES = 500
+PLATFORMS = ("macOS", "linux", "windows")
+PORTABLE_WORKFLOW = ".github/workflows/portable.yml"
+MACOS_GATE = '#![cfg(target_os = "macos")]'
+# Workspace crates outside the platform folders that are still macOS-only.
+MACOS_ONLY = {"platform_composition_ui"}
 COMPOSITION_UI = "Packages/PlatformComposition/PlatformCompositionUI"
 FORBID = "#![forbid(unsafe_code)]"
 REPOSITORY_LINK = re.compile(r"https://github\.com/ipavlidakis/gh-orchestrator/(?:blob|tree|raw)/main/([^\s\"'#?)]+)")
@@ -41,8 +47,12 @@ def layer_of(directory):
     return None
 
 
-def is_macos(directory):
-    return directory.endswith("-macOS") or directory.startswith("Applications/macOS/")
+def platform_of(directory):
+    """The operating system of a platform crate, or None for a portable crate."""
+    for platform in PLATFORMS:
+        if directory.endswith("-" + platform) or directory.startswith(f"Applications/{platform}/"):
+            return platform
+    return None
 
 
 def reaches_gpui(graph, name):
@@ -63,12 +73,20 @@ def check(graph, members, files):
     errors = []
     for name, (directory, roots) in sorted(members.items()):
         sources = files(directory) or {}
-        if not is_macos(directory):
+        platform = platform_of(directory)
+        if platform is None:
             errors += [f"{name}: rule 3: {root} does not contain {FORBID}" for root in roots if FORBID not in sources.get(root, "")]
             for path, source in sorted(sources.items()):
                 code = re.sub(r"(?m)^\s*//[^\n]*", "", source)
                 if NATIVE_CODE.search(code):
                     errors.append(f"{name}: rule 3: {path} declares native or unsafe code")
+        # A gated crate compiles to nothing on Linux and Windows, so the workflow list proves nothing for it.
+        if platform is None and name not in MACOS_ONLY:
+            errors += [
+                f"{name}: {root} is gated to macOS, but the crate is not in a platform folder or MACOS_ONLY"
+                for root in roots
+                if re.search(rf"(?m)^{re.escape(MACOS_GATE)}", sources.get(root, ""))
+            ]
         layer = layer_of(directory)
         if layer is None:
             errors.append(f"{name}: {directory} is outside the layer folders")
@@ -81,8 +99,9 @@ def check(graph, members, files):
                 continue  # The target reports its own violation.
             if layer_of(target) > layer:
                 errors.append(f"{name}: rule 1: depends on {dependency} in the higher layer {LAYERS[layer_of(target)][0]}")
-            if is_macos(target) and not is_macos(directory) and directory != COMPOSITION_UI:
-                errors.append(f"{name}: rule 4: depends on the macOS crate {dependency}")
+            needed = platform_of(target)
+            if needed and needed != platform and directory != COMPOSITION_UI:
+                errors.append(f"{name}: rule 4: depends on the {needed} crate {dependency}")
             if LAYERS[layer][0] == "Features" and layer_of(target) == layer and directory.split("/")[2] != target.split("/")[2]:
                 if target_folder.endswith("FeatureCore"):
                     continue
@@ -108,6 +127,16 @@ def broken_links(sources, exists):
         for path, text in sorted(sources.items())
         for target in REPOSITORY_LINK.findall(text)
         if not exists(target)
+    ]
+
+
+def untested(members, workflow):
+    """Returns the portable workspace crates that the workflow does not test."""
+    listed = set(re.findall(r"(?<!\S)-p\s+([\w-]+)", re.sub(r"(?m)^\s*#.*", "", workflow)))
+    return [
+        f"{name}: {PORTABLE_WORKFLOW} does not test this portable crate"
+        for name, (directory, _) in sorted(members.items())
+        if platform_of(directory) is None and name not in MACOS_ONLY and name not in listed
     ]
 
 
@@ -160,10 +189,47 @@ def selftest():
     expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/lib.rs": ""}))
     expect("rule 3", lambda g, m, s: s[core_root].update({f"{core_root}/src/callback.rs": 'extern "C" fn callback() {}'}))
     expect("rule 4", lambda g, m, s: g["dashboard_ui"].add("dashboard_macos"))
+    gated = f"{FORBID}\n{MACOS_GATE}\n"
+    expect("is gated to macOS", lambda g, m, s: s[core_root].update({f"{core_root}/src/lib.rs": gated}))
+    graph, members, sources = tree()
+    sources["Packages/Cores/Platform-macOS"]["Packages/Cores/Platform-macOS/src/lib.rs"] = gated
+    members["platform_composition_ui"] = members.pop("composition")
+    graph["platform_composition_ui"] = graph.pop("composition")
+    sources[COMPOSITION_UI][f"{COMPOSITION_UI}/src/lib.rs"] = gated
+    assert not any("is gated" in error for error in check(graph, members, sources.get))
     expect(
         "composition_core: rule 4: depends on the macOS crate dashboard_macos",
         lambda g, m, s: g["composition_core"].add("dashboard_macos"),
     )
+    for platform, folder in (("linux", "Platform-linux"), ("windows", "Platform-windows")):
+        crate = f"Packages/Cores/{folder}"
+
+        def add(g, m, s, root=FORBID, crate=crate):
+            m["native"] = (crate, [f"{crate}/src/lib.rs"])
+            g["native"] = {"models"}
+            s[crate] = {f"{crate}/src/lib.rs": root + '\nextern "C" fn callback() {}\n'}
+
+        graph, members, sources = tree()
+        add(graph, members, sources, root="")
+        assert check(graph, members, sources.get) == [], check(graph, members, sources.get)
+
+        def portable_use(g, m, s, add=add):
+            add(g, m, s)
+            g["dashboard_core"].add("native")
+
+        def other_system_use(g, m, s, add=add):
+            add(g, m, s)
+            g["platform_macos"].add("native")
+
+        expect(f"dashboard_core: rule 4: depends on the {platform} crate", portable_use)
+        expect(f"platform_macos: rule 4: depends on the {platform} crate", other_system_use)
+    for system in ("linux", "windows"):
+        assert platform_of(f"Applications/{system}/GHOrchestrator") == system
+    listed = {"models": ("Packages/Cores/Models", []), "native": ("Packages/Cores/Platform-linux", [])}
+    assert untested(listed, "cargo test -p models") == []
+    assert untested(listed, "cargo test -p models_extra\n# -p models\n") == [
+        f"models: {PORTABLE_WORKFLOW} does not test this portable crate"
+    ]
     expect("rule 5", lambda g, m, s: g["dashboard_macos"].add("checks_ui"))
     expect("rule 6", lambda g, m, s: g["checks_ui"].add("dashboard_ui"))
     expect("rule 8", lambda g, m, s: s[core_root].update({f"{core_root}/src/long.rs": "\n" * (MAX_LINES + 1)}))
@@ -203,6 +269,7 @@ def main():
     shipped = {path: root / path for path in tracked if path}
     links = {path: file.read_text(errors="replace") for path, file in shipped.items() if file.is_file()}
     errors += broken_links(links, lambda target: (root / target).is_file() or (root / target).is_dir())
+    errors += untested(members, (root / PORTABLE_WORKFLOW).read_text())
     for error in errors:
         print(error, file=sys.stderr)
     print(f"{len(members)} crates, {len(errors)} violations")

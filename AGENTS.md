@@ -11,7 +11,7 @@
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) defines the active five-layer workspace and the signed runtime boundary.
 - The Application in `Applications/macOS/GHOrchestrator` is a thin Swift entry and Rust static library adapter. `PlatformCompositionCore` owns the root reducer and effects. `PlatformCompositionUI` owns the GPUI shell, windows and keybindings.
-- Put feature state and policy in `FeatureCore`, GPUI views in `FeatureUI`, and native integrations in the owning `-macOS` adapter. Use the existing ports for menus, fields, credentials and platform services.
+- Put feature state and policy in `FeatureCore`, GPUI views in `FeatureUI`, and native integrations in the owning `-macOS`, `-linux` or `-windows` adapter. Use the existing ports for menus, fields, credentials and platform services.
 - The bundled, signed Rust runtime uses the typed XPC v2 boundary. `XPC/RustBackendBridge` owns runtime dispatch, scheduling and replay. `Packages/RustGitHubCore` owns typed GitHub requests and response mapping. Inject credentials, transport, endpoints and time when testing.
 - GitHub CLI is the only credential source. Keep access tokens inside the private session in memory. Keep the public updater policy and its anonymous request context independent of the authenticated runtime.
 - Swift and Objective-C adapters provide signing checks, XPC, private session provisioning, bounded HTTP, codecs and host services such as AppKit, WebKit, notifications and installation. Read `Project.swift` for current source membership.

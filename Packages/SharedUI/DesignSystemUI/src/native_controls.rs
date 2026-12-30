@@ -1,4 +1,4 @@
-use gpui::{App, Bounds, FocusHandle, NativeView, Pixels, Rgba, Window};
+use gpui::{AnyElement, App, Bounds, FocusHandle, NativeView, Pixels, Rgba, Window};
 
 use gh_presentation::menu::Menu;
 
@@ -29,7 +29,7 @@ pub struct TextFieldModel {
 
 pub trait TextFieldPort {
     /// Mount once per window and retain the handle while rendering the field.
-    /// The edit callback runs after the AppKit event, on the UI thread.
+    /// The edit callback runs after the platform event, on the UI thread.
     fn mount_text_field(
         &self,
         model: &TextFieldModel,
@@ -41,7 +41,16 @@ pub trait TextFieldPort {
 
 pub trait TextFieldHandle {
     /// Paint in a sized GPUI region. Content covering it must be transparent.
-    fn view(&self) -> NativeView;
+    /// Returns a new element for one frame: call this on each render, and do
+    /// not paint the field twice in one frame.
+    fn view(&self) -> AnyElement;
+
+    /// The OS view behind the field, for a caller that must reserve keys from
+    /// it. Only a field that hosts an OS view returns one. A field that GPUI
+    /// draws gets those keys through normal key dispatch.
+    fn native_view(&self) -> Option<NativeView> {
+        None
+    }
 
     fn focus_handle(&self) -> FocusHandle;
 

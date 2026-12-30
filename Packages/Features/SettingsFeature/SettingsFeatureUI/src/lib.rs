@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![cfg(target_os = "macos")]
 
 use gh_backend::dashboard::Diagnostic;
 use gh_design_system::*;

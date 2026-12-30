@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![cfg(target_os = "macos")]
 
 mod focus;
 pub use focus::{Controls, NotificationFocus};
