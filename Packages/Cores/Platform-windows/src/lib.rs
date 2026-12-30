@@ -1,4 +1,5 @@
-//! The platform ports on Windows. `native` and `instance` have all of the unsafe code.
+//! The platform ports on Windows. `native`, `instance` and `tray`
+//! have all of the unsafe code.
 
 #![cfg(windows)]
 
@@ -6,10 +7,12 @@ mod autostart;
 mod instance;
 mod native;
 mod storage;
+mod tray;
 
 pub use instance::claim_instance;
 pub use native::show_start_failure;
 pub use storage::{FileStorage, config_home};
+pub use tray::{TrayEvent, hide_dashboard, remove_icon, show_dashboard, show_icon};
 
 use gh_platform::{Appearance, Platform, WebUrl};
 use std::{cmp::Ordering, env, io};

@@ -6,6 +6,8 @@ use std::{io, path::PathBuf};
 const VALUE: &str = "GHOrchestrator";
 /// Windows ignores a longer `Run` command.
 const COMMAND_LIMIT: usize = 260;
+/// At login the app shows its icon only.
+const BACKGROUND: &str = " --background";
 
 pub struct Autostart {
     run: String,
@@ -35,7 +37,10 @@ impl Autostart {
 
     /// True only when the value starts this program and Task Manager has not turned it off.
     pub fn enabled(&self) -> io::Result<bool> {
-        if native::string(&self.run, VALUE)? != Some(self.command()?) {
+        // An older version wrote the path alone.
+        let command = self.command()?;
+        let value = native::string(&self.run, VALUE)?;
+        if value.is_none_or(|value| value != command && format!("{value}{BACKGROUND}") != command) {
             return Ok(false);
         }
         // An odd first byte means off.
@@ -43,13 +48,13 @@ impl Autostart {
         Ok(state.is_none_or(|byte| byte & 1 == 0))
     }
 
-    /// The quoted program path. A Windows path cannot contain a quote.
+    /// The quoted program path and the argument. A Windows path cannot contain a quote.
     fn command(&self) -> io::Result<String> {
         let command = self
             .program
             .to_str()
             .filter(|path| !path.contains(['"', '\0']))
-            .map(|path| format!("\"{path}\""))
+            .map(|path| format!("\"{path}\"{BACKGROUND}"))
             .filter(|command| command.encode_utf16().count() <= COMMAND_LIMIT);
         command.ok_or_else(|| io::ErrorKind::InvalidInput.into())
     }
@@ -84,8 +89,16 @@ mod tests {
         assert!(this.enabled().unwrap());
         assert_eq!(
             native::string(&this.run, VALUE).unwrap().as_deref(),
-            Some(r#""C:\Program Files\GH Orchestrator\gho.exe""#)
+            Some(r#""C:\Program Files\GH Orchestrator\gho.exe" --background"#)
         );
+        // The entry of an older version still counts.
+        native::set_string(
+            &this.run,
+            VALUE,
+            r#""C:\Program Files\GH Orchestrator\gho.exe""#,
+        )
+        .unwrap();
+        assert!(this.enabled().unwrap());
         assert!(!autostart(r"C:\elsewhere\gho.exe").enabled().unwrap());
 
         native::set_binary(&this.approved, VALUE, &[3, 0, 0, 0]).unwrap();

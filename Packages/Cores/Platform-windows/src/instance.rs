@@ -1,6 +1,7 @@
 //! One app for each session: a named mutex, and a message to the hidden window of
-//! the first instance. The window later also owns the tray icon.
+//! the first instance. The window also owns the tray icon.
 
+use crate::tray;
 use std::{cell::OnceCell, thread, time::Duration};
 use windows::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM,
@@ -20,6 +21,7 @@ const SHOW: u32 = WM_APP + 2;
 
 thread_local! {
     static ON_SHOW: OnceCell<Box<dyn Fn()>> = const { OnceCell::new() };
+    static WINDOW: OnceCell<HWND> = const { OnceCell::new() };
 }
 
 /// Returns `false` after it told the running app to show its dashboard: this process
@@ -61,6 +63,11 @@ fn show_first_instance() {
     }
 }
 
+/// The hidden window of this thread, after it claimed the instance.
+pub(crate) fn window() -> Option<HWND> {
+    WINDOW.with(|window| window.get().copied())
+}
+
 /// A top-level window that is never shown. A message-only window would miss the
 /// broadcasts that the tray icon needs.
 fn create_window() -> windows::core::Result<()> {
@@ -75,7 +82,7 @@ fn create_window() -> windows::core::Result<()> {
             ..Default::default()
         };
         RegisterClassW(&class);
-        CreateWindowExW(
+        let window = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
             None,
@@ -89,6 +96,9 @@ fn create_window() -> windows::core::Result<()> {
             Some(instance.into()),
             None,
         )?;
+        WINDOW.with(|slot| {
+            let _ = slot.set(window);
+        });
     }
     Ok(())
 }
@@ -106,6 +116,9 @@ unsafe extern "system" fn window_procedure(
                 on_show();
             }
         });
+        return LRESULT(0);
+    }
+    if tray::handle(message, wparam, lparam) {
         return LRESULT(0);
     }
     // SAFETY: the arguments are the ones that Windows passed in.

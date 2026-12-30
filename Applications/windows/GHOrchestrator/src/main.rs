@@ -3,11 +3,29 @@
 #![forbid(unsafe_code)]
 // No console window.
 #![windows_subsystem = "windows"]
+
+/// The adapter that shows the dashboard next to the icon.
+#[cfg(target_os = "windows")]
+struct Dashboard;
+
+#[cfg(target_os = "windows")]
+impl gh_desktop_app::TrayWindow for Dashboard {
+    fn show(&self, window: &gpui::Window, size: gpui::Size<gpui::Pixels>) {
+        let (width, height) = (f32::from(size.width), f32::from(size.height));
+        gh_platform_windows::show_dashboard(window, width as u16, height as u16);
+    }
+
+    fn hide(&self, window: &gpui::Window) {
+        gh_platform_windows::hide_dashboard(window);
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn main() {
-    use gh_desktop_app::{Signal, System, start};
+    use gh_desktop_app::{Signal, System, TrayEvent, TrayEvents, TrayStart, start};
     use gh_platform_windows::{
-        FileStorage, WindowsPlatform, claim_instance, config_home, show_start_failure,
+        FileStorage, WindowsPlatform, claim_instance, config_home, remove_icon, show_icon,
+        show_start_failure,
     };
     use gpui::QuitMode;
     use std::sync::{
@@ -32,8 +50,17 @@ fn main() {
     }));
 
     let config_home = config_home().expect("a directory for settings");
+    let background = std::env::args().any(|argument| argument == "--background");
+    let events = Arc::<TrayEvents>::default();
+    let pushed = events.clone();
+    let present = show_icon(move |event| {
+        pushed.push(match event {
+            gh_platform_windows::TrayEvent::Present(present) => TrayEvent::Present(present),
+            gh_platform_windows::TrayEvent::Click => TrayEvent::Click,
+        });
+    });
     gpui_platform::application()
-        .with_quit_mode(QuitMode::LastWindowClosed)
+        .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             start(
                 cx,
@@ -42,11 +69,17 @@ fn main() {
                     storage: Arc::new(FileStorage),
                     config_home,
                     launches,
-                    tray: None,
+                    tray: Some(TrayStart {
+                        events,
+                        background,
+                        present,
+                        window: Some(Box::new(Dashboard)),
+                    }),
                 },
             );
             STARTING.store(false, Ordering::SeqCst);
         });
+    remove_icon();
 }
 
 #[cfg(not(target_os = "windows"))]

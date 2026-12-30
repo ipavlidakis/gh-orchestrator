@@ -11,6 +11,7 @@ mod signal;
 mod title_bar;
 mod tray;
 
+pub use shell::TrayWindow;
 pub use signal::Signal;
 pub use tray::{TrayEvent, TrayEvents};
 
@@ -37,6 +38,10 @@ pub struct TrayStart {
     pub events: Arc<TrayEvents>,
     /// The app opens no window at start, also not without a tray.
     pub background: bool,
+    /// Whether the icon is there before the app starts.
+    pub present: bool,
+    /// Set where the app can hide its dashboard and place it at the icon.
+    pub window: Option<Box<dyn TrayWindow>>,
 }
 
 /// Starts the app. With a tray adapter run GPUI with `QuitMode::Explicit`, else with
@@ -50,14 +55,19 @@ pub fn start(cx: &mut App, system: System) {
     let path = system.config_home.join("GHOrchestrator/settings.json");
     #[cfg(all(feature = "loopback-fixture", windows))]
     let system = opener::record(system);
-    let shell = Box::leak(Box::new(shell::DesktopShell {
-        // The first report of the adapter decides.
-        waits_for_tray: system.tray.is_some(),
-        releases: Some(Arc::new(releases)),
-        ..Default::default()
-    }));
+    let mut shell = shell::DesktopShell::default();
+    // The first report of the adapter decides.
+    shell.waits_for_tray = system.tray.is_some();
+    shell.releases = Some(Arc::new(releases));
+    let start = system.tray.map(|mut start| {
+        shell.tray.set_present(start.present);
+        shell.background = start.background;
+        shell.window = start.window.take();
+        start
+    });
+    let shell = Box::leak(Box::new(shell));
     let tray = shell.tray.clone();
-    if let Some(start) = system.tray {
+    if let Some(start) = start {
         let tray = tray.clone();
         cx.spawn(async move |_| {
             loop {
