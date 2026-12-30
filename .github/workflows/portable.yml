@@ -1,0 +1,132 @@
+name: Portable crates
+
+on:
+  pull_request:
+    paths:
+      - 'Packages/Cores/**'
+      - 'Packages/Features/**'
+      - 'Packages/SharedUI/**'
+      - 'Packages/PlatformComposition/**'
+      - 'Packages/RustGitHubCore/**'
+      - 'Packages/GitHubCore/Tests/GitHubCoreTests/Fixtures/**'
+      - 'XPC/RustBackendBridge/**'
+      - 'Proofs/PortableWindow/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/portable.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portable-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  crates:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The tests compare fixture bytes, so keep their line endings.
+      - name: Keep repository line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libfontconfig-dev libwayland-dev libx11-xcb-dev \
+            libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config
+      - name: Install pinned Rust toolchains
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+          rustup toolchain install 1.91.1 --profile minimal
+      # The other root crates are macOS-only and compile to nothing here.
+      - name: Test the portable frontend crates
+        run: |
+          cargo +1.100.0 test --locked \
+            -p gh_models -p gh_settings -p gh_presentation -p gh_backend -p gh_platform \
+            -p gh_design_system \
+            -p pull_request_feature_core -p pull_request_feature_ui \
+            -p checks_feature_core -p checks_feature_ui \
+            -p account_feature_core -p account_feature_ui \
+            -p dashboard_feature_core -p dashboard_feature_ui \
+            -p settings_feature_core -p notifications_feature_core -p updater_feature_core \
+            -p platform_composition_core
+      - name: Test the GitHub core
+        if: ${{ !cancelled() }}
+        run: cargo +1.91.1 test --locked --manifest-path Packages/RustGitHubCore/Cargo.toml
+      - name: Test the backend bridge
+        if: ${{ !cancelled() }}
+        run: cargo +1.91.1 test --locked --manifest-path XPC/RustBackendBridge/Cargo.toml
+
+  window:
+    name: window (${{ matrix.backend }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            backend: x11
+          - runner: ubuntu-latest
+            backend: wayland
+          - runner: windows-latest
+            backend: windows
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Linux build libraries and a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libfontconfig-dev libwayland-dev libx11-xcb-dev \
+            libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config \
+            fonts-dejavu-core libvulkan1 mesa-vulkan-drivers \
+            grim imagemagick sway xauth xdotool xvfb
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+      - name: Test the capture check
+        # Windows runners have `python` and may not have `python3`.
+        shell: bash
+        run: python Proofs/PortableWindow/check_window.py --self-test
+      - name: Build the window proof
+        working-directory: Proofs/PortableWindow
+        run: cargo build --locked
+      - name: Open, capture and check the window
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          Proofs/PortableWindow/capture_linux.sh "$BACKEND" \
+            Proofs/PortableWindow/target/debug/gho-portable-window-proof "$RUNNER_TEMP/portable-window"
+      - name: Open, capture and check the window
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          ./Proofs/PortableWindow/capture_windows.ps1 `
+            -Binary Proofs/PortableWindow/target/debug/gho-portable-window-proof.exe `
+            -Out "$env:RUNNER_TEMP/portable-window"
+      - name: Upload the capture and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: portable-window-${{ matrix.backend }}
+          path: ${{ runner.temp }}/portable-window
+          if-no-files-found: warn

@@ -82,3 +82,6 @@ build/
 
 # Cargo output of the root frontend workspace
 /target/
+
+# Cargo output of the portable window proof
+/Proofs/PortableWindow/target/

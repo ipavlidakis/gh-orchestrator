@@ -52,6 +52,7 @@ exclude = [
     "XPC/RustDashboardFixture",
     "Proofs/GPUIMacOS",
     "Proofs/RuneMacOS",
+    "Proofs/PortableWindow",
     "marketing/intro",
 ]
 
