@@ -28,9 +28,10 @@ export XDG_RUNTIME_DIR XDG_CONFIG_HOME
 app_pid=''
 server_pid=''
 compositor_pid=''
+keyboard_pid=''
 cleanup() {
     local status=$?
-    for pid in $app_pid $server_pid $compositor_pid; do
+    for pid in $app_pid $server_pid $keyboard_pid $compositor_pid; do
         kill "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
     done
@@ -57,6 +58,10 @@ if [[ $backend == wayland ]]; then
     [[ -n "${WAYLAND_DISPLAY:-}" ]] || { echo 'Sway did not create a Wayland socket.' >&2; exit 1; }
     SWAYSOCK=$(echo "$XDG_RUNTIME_DIR"/sway-ipc.*.sock)
     export SWAYSOCK
+    # The headless seat has no keyboard of its own. Without one that stays, each
+    # key arrives with a new keyboard, before the app listens to it.
+    wtype -s 3600000 &
+    keyboard_pid=$!
 fi
 
 python3 "$here/server.py" "$out/port-settings-$backend" > "$out/server-$backend-settings.log" 2>&1 &
@@ -109,6 +114,8 @@ while nodes:
         print(*(node["rect"][key] for key in ("x", "y", "width", "height")))
         break
     nodes += node.get("nodes", []) + node.get("floating_nodes", [])
+else:
+    sys.exit(f"There is no window named {sys.argv[1]}.")
 ' "$1"
 }
 
@@ -135,6 +142,7 @@ open_settings() {
     sleep 3
     if [[ $backend == wayland && -z $(window_bounds 'GHOrchestrator Settings') ]]; then
         grim "$out/no-settings-$backend.png"
+        swaymsg -t get_tree > "$out/no-settings-tree-$backend.json"
         echo 'Settings did not open.' >&2
         exit 1
     fi
