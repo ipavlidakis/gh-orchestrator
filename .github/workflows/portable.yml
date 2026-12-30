@@ -174,7 +174,7 @@ jobs:
             build-essential libfontconfig-dev libwayland-dev libx11-xcb-dev \
             libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config \
             fonts-dejavu-core libvulkan1 mesa-vulkan-drivers \
-            grim imagemagick sway xauth xdotool xvfb
+            grim imagemagick sway xauth xdotool xvfb dbus python3-gi gir1.2-glib-2.0
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal
       # The fixture build reaches only a loopback server.
@@ -188,7 +188,9 @@ jobs:
         timeout-minutes: 5
         run: |
           for backend in x11 wayland; do
-            Applications/desktop/check/capture_linux.sh "$backend" target/debug/GHOrchestrator "$RUNNER_TEMP/app"
+            for scheme in light dark; do
+              Applications/desktop/check/capture_linux.sh "$backend" target/debug/GHOrchestrator "$RUNNER_TEMP/app" "$scheme"
+            done
           done
       - name: Run, capture and check the app
         if: runner.os == 'Windows'
