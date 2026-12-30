@@ -177,18 +177,22 @@ fn each_icon_draws_at_each_scale_in_its_tint() {
 }
 
 #[test]
-fn a_glyph_has_the_size_that_macos_draws() {
+fn an_octicon_fills_its_square_of_16() {
+    assert_eq!(
+        [9, 10, 12, 14, 16, 28].map(|points| Octicons.square(points)),
+        [16, 12, 16, 16, 16, 28]
+    );
     let widest = |name| {
-        let image = Octicons.symbol(name, 0, 16, 160).unwrap();
+        let image = Octicons.symbol(name, 0, 16, 16).unwrap();
         let pixels = image.as_bytes(0).unwrap().as_chunks::<4>().0;
         let columns = pixels
             .iter()
             .enumerate()
             .filter(|(_, pixel)| pixel[3] > 40)
-            .map(|(index, _)| index % 160);
+            .map(|(index, _)| index % 16);
         columns.clone().max().unwrap() - columns.min().unwrap() + 1
     };
-    // Of 160 pixels: a status circle is smaller than its Octicon, a chevron larger.
-    assert!((120..=128).contains(&widest("checkmark.circle")));
-    assert!((65..=75).contains(&widest("chevron.right")));
+    for name in ["gearshape", "sidebar.left", "line.3.horizontal.decrease"] {
+        assert!(widest(name) >= 12, "{name} {}", widest(name));
+    }
 }

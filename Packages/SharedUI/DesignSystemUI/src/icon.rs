@@ -11,6 +11,12 @@ pub trait IconSource: Sync {
     /// Draw on the UI thread, at the logical point size and backing pixel size.
     /// Return `None` if the platform cannot draw the symbol.
     fn symbol(&self, name: &str, tint: u32, points: u16, pixels: u16) -> Option<RenderImage>;
+
+    /// The size of the square that a source draws in, for a symbol that a view asks for at
+    /// `points`.
+    fn square(&self, points: u16) -> u16 {
+        points
+    }
 }
 
 static SOURCE: OnceLock<&'static dyn IconSource> = OnceLock::new();
@@ -31,6 +37,11 @@ pub(crate) fn icon_image(symbol: &'static str, tint: Rgba, scale: f32) -> Option
     sized_icon_image(symbol, tint, scale, ICON_POINTS)
 }
 
+/// The size that a symbol takes when a view asks for it at `points`.
+pub(crate) fn icon_square(points: u16) -> u16 {
+    SOURCE.get().map_or(points, |source| source.square(points))
+}
+
 pub(crate) fn sized_icon_image(
     symbol: &'static str,
     tint: Rgba,
@@ -39,6 +50,7 @@ pub(crate) fn sized_icon_image(
 ) -> Option<gpui::Img> {
     let source = SOURCE.get()?;
     let color = u32::from(tint) >> 8;
+    let point_size = source.square(point_size);
     let points = f32::from(point_size);
     let pixels = (points * scale).round() as u16;
     let key = (symbol, color, point_size, pixels);

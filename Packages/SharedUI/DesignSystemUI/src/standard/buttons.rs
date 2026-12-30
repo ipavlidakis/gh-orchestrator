@@ -469,7 +469,10 @@ pub(super) fn glyph(
     ScaledIcon(move |scale| {
         let node = div().flex_none().text_color(tint).text_size(px(size));
         match icon_image(symbol, tint, scale) {
-            Some(image) => node.flex().child(image.size(px(size))),
+            Some(image) => {
+                let square = f32::from(crate::icon::icon_square(size as u16));
+                node.flex().child(image.size(px(square)))
+            }
             None => node.line_height(px(size)).child(fallback),
         }
         .into_any_element()

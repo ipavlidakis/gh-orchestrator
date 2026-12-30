@@ -8,6 +8,7 @@ mod composer;
 mod conversation;
 pub mod conversation_native;
 mod delete;
+mod diff_settings;
 mod documents;
 mod drawn;
 mod excerpts;

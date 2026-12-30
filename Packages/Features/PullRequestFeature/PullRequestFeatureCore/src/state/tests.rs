@@ -318,6 +318,7 @@ mod ended;
 mod merge;
 mod reactions;
 mod refresh;
+mod start;
 
 #[test]
 fn signed_activity_rows_load_alongside_summary_threads_and_checks() {
@@ -484,21 +485,4 @@ fn a_refresh_of_shown_checks_is_told_apart_from_the_first_load() {
     state.refresh_checks();
     assert!(!state.drain().is_empty());
     assert!(state.loading(&Resource::Checks) && state.has_data(&Resource::Checks));
-}
-
-#[test]
-fn the_start_file_is_selected_for_its_diff_until_someone_chooses() {
-    let mut state = open("/files");
-    next_batch(&mut state);
-    next_batch(&mut state);
-    let paths: Vec<_> = (state.files.rows.iter())
-        .map(|file| file.path.clone())
-        .collect();
-    let selected = |state: &State| state.selected.as_ref().unwrap().path.clone();
-    assert_eq!(selected(&state), paths[0]);
-    state.start_at(&paths[1]);
-    assert_eq!((selected(&state), state.navigation), (paths[1].clone(), 0));
-    state.focus_file(paths[0].clone());
-    state.start_at(&paths[1]);
-    assert_eq!(selected(&state), paths[0], "a choice wins");
 }

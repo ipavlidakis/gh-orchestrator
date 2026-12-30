@@ -424,6 +424,20 @@
   - On macOS: workspace tests, Clippy, architecture check. Tests: no key merges without going to the button, one merge for two Returns, a moved head, a check after a lost answer.
   - Unproven until the Portable run: the merge captures on Linux and Windows against the fixture server.
 
+### P4l: Files Changed Polish of the Viewer and Icon Sizes
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4k`
+- goal: the four points that the owner raised after a preview.
+- scope:
+  - The wheel scrolls Files changed with the pointer over a file header.
+  - Files changed opens at the first open file. A link wins, and a person who acted keeps the place.
+  - Octicons draw in a square of 16.
+  - The sidebar toggle stays, unavailable, in the sections without a sidebar.
+- verification:
+  - On macOS: workspace tests, Clippy, architecture check. Tests for each rule of the start file, the wheel over a header, and the toggle.
+  - Unproven until the Portable run: the captures on Linux and Windows.
+
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)
 - owner: `ipavlidakis`
