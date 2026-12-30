@@ -146,13 +146,6 @@ impl Painter<'_, '_> {
             });
             element.reveal = Some((byte, show));
         }
-        element.images = text
-            .faces
-            .iter()
-            .filter(|(_, face)| face.placeholder)
-            .map(|(range, _)| range.clone())
-            .filter(|range| text.text[range.clone()].starts_with("[image"))
-            .collect();
         if !text.links.is_empty() {
             let (view, card) = (self.cx.weak_entity(), self.card);
             element.press = Some(Rc::new(move |link, cx| {
@@ -220,6 +213,7 @@ impl Painter<'_, '_> {
                     .child(self.text(*index, heading, false))
                     .into_any_element()
             }
+            Node::Flow(pieces, align) => self.flow(pieces, *align),
             Node::Code(index) => self
                 .scrolling(*index)
                 .child(div().flex_none().child(self.text(*index, None, true)))

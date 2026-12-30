@@ -7,6 +7,50 @@ pub trait PictureSource: Send + Sync {
     /// A small PNG of a profile picture. `None` leaves the initial in its place:
     /// an address of another host, no answer, or no picture in the answer.
     fn avatar(&self, address: &str) -> Option<Vec<u8>>;
+
+    /// A picture in a body. Ask only for an address that `shows` accepts.
+    fn image(&self, address: &str) -> Result<Picture, NoPicture>;
+}
+
+/// A decoded picture, ready for the screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub png: Vec<u8>,
+    /// The size to draw it at, if the column is wide enough. A drawing has more
+    /// pixels than this, for a dense screen.
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPicture {
+    /// The host refused the address. A signed address of a private picture
+    /// expires, so the body that holds it can be read again.
+    Refused,
+    /// No answer, another host, or nothing that decodes within the limits.
+    Failed,
+}
+
+/// The hosts that serve the pictures of GitHub's own `bodyHTML`. A picture of
+/// any other host is not asked for, so a comment cannot learn who reads it.
+/// GitHub rewrites the pictures of other hosts to `camo`, and attachments to
+/// `private-user-images`.
+const IMAGE_HOSTS: [&str; 6] = [
+    "https://camo.githubusercontent.com/",
+    "https://private-user-images.githubusercontent.com/",
+    "https://user-images.githubusercontent.com/",
+    "https://raw.githubusercontent.com/",
+    "https://gist.githubusercontent.com/",
+    "https://avatars.githubusercontent.com/",
+];
+
+/// The host part and the rest of an address that may be asked for.
+pub fn shows(address: &str) -> Option<(&'static str, &str)> {
+    // Each prefix ends with the slash after the host, so no address passes with
+    // another host, a port or a user name.
+    IMAGE_HOSTS
+        .iter()
+        .find_map(|host| Some((*host, address.strip_prefix(host)?)))
 }
 
 /// Which pictures to read, for which windows, and what was read before. It keeps
@@ -82,6 +126,26 @@ mod tests {
         assert_eq!(cache.finish("a", Some(b"png")), [3]);
         assert_eq!(cache.want(4, "a").as_deref(), Some(&b"png"[..]));
         assert_eq!(cache.start(), None);
+    }
+
+    #[test]
+    fn only_the_hosts_of_github_show_pictures() {
+        assert_eq!(
+            shows("https://camo.githubusercontent.com/a/b?x=1").map(|(_, rest)| rest),
+            Some("a/b?x=1")
+        );
+        assert!(shows("https://gist.githubusercontent.com/a/b/raw/c.png").is_some());
+        for address in [
+            "http://camo.githubusercontent.com/a",
+            "https://camo.githubusercontent.com.e.test/a",
+            "https://user@camo.githubusercontent.com/a",
+            "https://camo.githubusercontent.com:444/a",
+            "https://github.com/user-attachments/assets/a",
+            "https://e.test/a.png",
+            "data:image/png;base64,AAAA",
+        ] {
+            assert_eq!(shows(address), None, "{address}");
+        }
     }
 
     #[test]

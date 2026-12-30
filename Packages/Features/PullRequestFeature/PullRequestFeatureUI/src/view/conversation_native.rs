@@ -3,6 +3,7 @@
 
 mod blocks;
 mod flow;
+mod flow_images;
 mod head;
 mod model;
 mod pointer;
@@ -20,7 +21,7 @@ mod tests;
 pub use head::Head;
 pub use model::{Event, Source};
 
-use super::pictures::Pictures;
+use super::pictures::{Pictures, Shots};
 use crate::commands::ShowMenu;
 use gh_design_system::{BackTab, Copy, Palette, Press, SelectAll, Tab};
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
@@ -46,6 +47,9 @@ pub struct ConversationView {
     authors: Vec<update::Author>,
     /// The pictures that the viewer has loaded.
     pictures: Pictures,
+    shots: Rc<Shots>,
+    /// The arrival that the rows were last measured for.
+    measured: u64,
     keys: Vec<update::Key>,
     bodies: Vec<Body>,
     list: ListState,
@@ -83,6 +87,8 @@ impl ConversationView {
             reveal: None,
             flow: false,
             pictures: Default::default(),
+            shots: Default::default(),
+            measured: 0,
         };
         let rows = view.bodies.iter().map(rows::count).sum();
         view.list.splice(0..0, rows);
@@ -95,8 +101,9 @@ impl ConversationView {
         self
     }
 
-    pub(super) fn with_pictures(mut self, pictures: Pictures) -> Self {
+    pub(super) fn with_pictures(mut self, pictures: Pictures, shots: Rc<Shots>) -> Self {
         self.pictures = pictures;
+        self.shots = shots;
         self
     }
 
@@ -381,6 +388,12 @@ impl gpui::Render for ConversationView {
         );
         // Each frame registers the texts that it draws.
         self.registry.borrow_mut().clear();
+        // A picture can change the height of its row. The list keeps its place.
+        if self.measured != self.shots.arrived() {
+            self.measured = self.shots.arrived();
+            let count = self.list.item_count();
+            self.list.remeasure_items(0..count);
+        }
         let cards = if self.flow {
             flow::rows(self, p, dark, cx)
         } else {

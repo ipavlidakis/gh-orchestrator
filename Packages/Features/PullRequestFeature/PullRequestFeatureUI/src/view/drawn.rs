@@ -47,9 +47,10 @@ impl Viewer {
                 None => open_browser(url, cx),
             },
         );
-        let pictures = self.avatars.clone();
-        let view =
-            cx.new(|cx| ConversationView::new(&sources, open, menu, cx).with_pictures(pictures));
+        let (pictures, shots) = (self.avatars.clone(), self.shots.clone());
+        let view = cx.new(|cx| {
+            ConversationView::new(&sources, open, menu, cx).with_pictures(pictures, shots)
+        });
         self.conversation_view = Some((shown, view.clone()));
         view
     }
@@ -180,6 +181,7 @@ impl Viewer {
         let time = self.host.relative_time;
         let rows = &self.state.threads.rows;
         self.thread_bodies.pictures = self.avatars.clone();
+        self.thread_bodies.shots = self.shots.clone();
         self.thread_bodies
             .retain(|id| rows.iter().any(|thread| thread.id == id));
         for thread in rows {

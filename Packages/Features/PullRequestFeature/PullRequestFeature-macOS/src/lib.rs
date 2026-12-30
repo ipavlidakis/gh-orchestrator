@@ -40,6 +40,8 @@ pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
         thread_title: native::thread_title,
         announce: native::announce,
         load_avatar: native::load_avatar,
+        // The document of this system loads the pictures of its bodies.
+        load_image: |_, _| {},
         frame: |content, _, _| content,
         cards: |id, generation, value| native::cards(id, generation, &value.to_string()),
         card,

@@ -168,6 +168,9 @@ pub enum Inline {
         alt: String,
         url: Option<String>,
         emoji: bool,
+        /// The size that the element states, in points.
+        width: Option<u32>,
+        height: Option<u32>,
     },
     /// Video or audio.
     Media {

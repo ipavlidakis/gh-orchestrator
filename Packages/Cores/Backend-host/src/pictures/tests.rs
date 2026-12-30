@@ -103,3 +103,66 @@ fn another_address_is_not_asked() {
         assert_eq!(pictures.avatar(address), None);
     }
 }
+
+const BODY: &str = "https://camo.githubusercontent.com/a/b?x=1";
+
+#[test]
+fn a_body_picture_keeps_its_size_and_is_made_smaller_for_the_screen() {
+    let (pictures, server) = serve("200 OK", picture(2000, ImageFormat::Png));
+    let image = pictures.image(BODY).unwrap();
+    let lines = server.join().unwrap();
+    assert_eq!(lines[0], "get /images/a/b?x=1 http/1.1");
+    assert!(!lines.iter().any(|line| line.starts_with("authorization:")));
+    assert_eq!((image.width, image.height), (2000, 2000));
+    let kept = image::load_from_memory_with_format(&image.png, ImageFormat::Png).unwrap();
+    assert_eq!((kept.width(), kept.height()), (1600, 1600));
+}
+
+#[test]
+fn a_body_picture_that_is_refused_or_bad_says_which() {
+    let good = picture(8, ImageFormat::Png);
+    for (status, body, why) in [
+        ("403 Forbidden", good.clone(), NoPicture::Refused),
+        ("302 Found", good.clone(), NoPicture::Failed),
+        ("200 OK", good[..20].to_vec(), NoPicture::Failed),
+        (
+            "200 OK",
+            picture(IMAGE_SIDE_LIMIT + 1, ImageFormat::Png),
+            NoPicture::Failed,
+        ),
+    ] {
+        let (pictures, server) = serve(status, body);
+        assert_eq!(pictures.image(BODY), Err(why), "{status}");
+        server.join().unwrap();
+    }
+    let pictures = PublicPictures::new(Endpoint::GitHub);
+    assert_eq!(
+        pictures.image("https://e.test/a.png"),
+        Err(NoPicture::Failed)
+    );
+}
+
+#[test]
+fn a_drawing_reads_nothing_outside_itself() {
+    let folder = std::env::temp_dir().join(format!("gh-drawing-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("red.png");
+    let mut red = image::RgbImage::new(4, 4);
+    red.pixels_mut().for_each(|pixel| pixel.0 = [255, 0, 0]);
+    red.save(&file).unwrap();
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"6\">\
+         <image href=\"{}\" width=\"10\" height=\"6\"/></svg>",
+        file.display()
+    );
+    let (pictures, server) = serve("200 OK", svg.into_bytes());
+    let drawn = pictures.image(BODY).unwrap();
+    server.join().unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert_eq!((drawn.width, drawn.height), (10, 6));
+    let pixels = image::load_from_memory(&drawn.png).unwrap().to_rgba8();
+    assert!(
+        pixels.pixels().all(|pixel| pixel.0[3] == 0),
+        "nothing was drawn"
+    );
+}

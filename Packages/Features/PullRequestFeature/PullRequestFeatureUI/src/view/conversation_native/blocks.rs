@@ -2,7 +2,7 @@
 //! gets for them.
 
 use super::{
-    model::{Cell, Item, Node},
+    model::{Cell, Item, Node, Piece},
     render::{Painter, SIZE, aligned, key},
 };
 use gh_design_system::{column, disclosure, radius};
@@ -242,6 +242,9 @@ fn first_text(nodes: &[Node]) -> Option<usize> {
             .flatten()
             .find_map(|cell| first_text(&cell.content)),
         Node::Details { summary, .. } => Some(*summary),
+        Node::Flow(pieces, _) => pieces.first().map(|piece| match piece {
+            Piece::Text(index) | Piece::Image(index) => *index,
+        }),
         Node::Rule => None,
     })
 }

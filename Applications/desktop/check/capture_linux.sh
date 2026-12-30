@@ -303,9 +303,9 @@ if open_viewer ''; then
     shot narrow
 fi
 close_viewer
-# `long` and `merge` are no failures: a long title, also in the smallest window,
-# and the Merge status section.
-for failure in offline missing scope long merge; do
+# `long`, `merge` and `pictures` are no failures: a long title, also in the
+# smallest window, the Merge status section, and a description with pictures.
+for failure in offline missing scope long merge pictures; do
     serve "$failure"
     if open_viewer "-$failure"; then
         sleep 3

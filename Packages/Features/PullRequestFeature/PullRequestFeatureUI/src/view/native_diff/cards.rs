@@ -177,8 +177,13 @@ impl Cards {
 }
 
 impl NativeDiff {
-    pub(in super::super) fn set_pictures(&mut self, pictures: super::super::pictures::Pictures) {
+    pub(in super::super) fn set_pictures(
+        &mut self,
+        pictures: super::super::pictures::Pictures,
+        shots: std::rc::Rc<super::super::pictures::Shots>,
+    ) {
         self.cards.drawn.bodies.pictures = pictures;
+        self.cards.drawn.bodies.shots = shots;
     }
 
     pub(super) fn sync_cards(&mut self, state: &State, paths: &[String], cx: &mut Context<Self>) {

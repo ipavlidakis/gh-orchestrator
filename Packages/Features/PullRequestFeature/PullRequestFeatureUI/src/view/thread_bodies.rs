@@ -1,7 +1,7 @@
 //! The comments of a review thread, drawn with the Markdown view of the Conversation.
 
 use super::conversation_native::{ConversationView, Source};
-use super::pictures::Pictures;
+use super::pictures::{Pictures, Shots};
 use crate::commands::commands;
 use gpui::{App, AppContext, Entity};
 use std::{collections::BTreeMap, rc::Rc};
@@ -12,6 +12,7 @@ pub(super) struct ThreadBodies {
     views: BTreeMap<String, (Vec<Source>, Entity<ConversationView>)>,
     /// Of the viewer that shows the threads.
     pub pictures: Pictures,
+    pub shots: Rc<Shots>,
 }
 
 impl ThreadBodies {
@@ -26,11 +27,11 @@ impl ThreadBodies {
         }
         let menu = commands(cx).show_menu;
         let open = Rc::new(|url: &str, cx: &mut App| super::open_browser(url, cx));
-        let pictures = self.pictures.clone();
+        let (pictures, shots) = (self.pictures.clone(), self.shots.clone());
         let view = cx.new(|cx| {
             ConversationView::new(&sources, open, menu, cx)
                 .flowing()
-                .with_pictures(pictures)
+                .with_pictures(pictures, shots)
         });
         self.views.insert(thread.to_owned(), (sources, view));
     }

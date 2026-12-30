@@ -1940,6 +1940,7 @@ dependencies = [
  "gh_settings",
  "icu_normalizer",
  "image",
+ "resvg",
  "serde_json",
  "ureq",
  "uuid",

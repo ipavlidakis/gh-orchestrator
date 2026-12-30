@@ -78,6 +78,10 @@ pub struct Viewer {
     comments_scroll: ScrollHandle,
     /// The requested pictures of accounts.
     avatars: pictures::Pictures,
+    /// The pictures of the bodies.
+    shots: std::rc::Rc<pictures::Shots>,
+    /// A refused picture has made the viewer read once again.
+    reread: bool,
     style: &'static str,
     pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
 }
@@ -119,12 +123,16 @@ impl Viewer {
             thread_bodies: Default::default(),
             comments_scroll: ScrollHandle::new(),
             avatars: Default::default(),
+            shots: std::rc::Rc::new(pictures::Shots::new(id, host.load_image)),
+            reread: false,
             style: "unified",
             native_diff: None,
         }
     }
 
     pub fn install_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        // GPUI keeps a decoded picture until it is removed.
+        cx.on_release(|view, cx| view.shots.release(cx)).detach();
         cx.on_focus(&self.document_focus, window, |view, window, _| {
             if !view.returning {
                 (view.host.focus)(window, view.id, view.section_number(), view.backwards);
@@ -226,6 +234,8 @@ impl Viewer {
 
 impl gpui::Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.shots.free(window, cx);
+        self.shots.next_frame();
         let (_, solid) = (commands(cx).appearance)();
         let p = Palette::for_window(window.appearance(), solid);
         if self.state.section == Section::Files {

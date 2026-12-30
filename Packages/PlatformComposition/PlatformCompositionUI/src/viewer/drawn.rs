@@ -11,6 +11,7 @@ pub(super) fn host() -> NativeHost {
             crate::platform::frame(content, &AppWindow::Viewer(title), window)
         },
         load_avatar: super::pictures::load,
+        load_image: super::pictures::load_image,
         ..drawn_host()
     }
 }

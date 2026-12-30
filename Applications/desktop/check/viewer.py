@@ -55,23 +55,66 @@ def picture_of(login):
     return f"https://avatars.githubusercontent.com/{login}?v=4"
 
 
+def png(width, height, pixel):
+    rows = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(width)) for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 def picture(name):
     """A synthetic picture: a head and shoulders on a colour of the name."""
     hue = [(sum(name.encode()) * factor) % 160 + 60 for factor in (7, 13, 29)]
-    side = 64
 
     def pixel(x, y):
         head = (x - 32) ** 2 + (y - 24) ** 2 < 14 ** 2
         shoulders = (x - 32) ** 2 + (y - 68) ** 2 < 28 ** 2
         return bytes([240] * 3 if head or shoulders else hue)
 
-    rows = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(side)) for y in range(side))
+    return png(64, 64, pixel)
 
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
-    header = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+def body_picture(path):
+    """A synthetic picture of a body: a badge as SVG, else a screen of stripes
+    of the size that its name gives."""
+    name, _, kind = path.rpartition("/")[2].rpartition(".")
+    if kind == "svg":
+        return "image/svg+xml", (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="92" height="20">'
+            '<rect width="92" height="20" rx="3" fill="#555"/><rect x="44" width="48" height="20" rx="3" fill="#3a3"/>'
+            f'<text x="8" y="14" font-family="sans-serif" font-size="11" fill="#fff">{name}</text>'
+            '<text x="52" y="14" font-family="sans-serif" font-size="11" fill="#fff">passing</text></svg>').encode()
+    width, height = (int(side) for side in name.split("x"))
+
+    def pixel(x, y):
+        return bytes([40, 90, 160] if y < height // 8 else [200, 205, 212] if (y // 24) % 2 else [246, 248, 250])
+
+    return "image/png", png(width, height, pixel)
+
+
+def badge(name):
+    return (f'<a href="https://github.com/fixture/project/actions"><img alt="{name} passing" '
+            f'src="https://camo.githubusercontent.com/fixture/{name}.svg"></a> ')
+
+
+def shot(name, alt, sides=""):
+    return f'<img alt="{alt}" {sides} src="https://private-user-images.githubusercontent.com/fixture/{name}.png">'
+
+
+# A row of badges with one picture of another host, which the app does not ask for,
+# a picture with a stated size, a table of pictures and one wider than the column.
+PICTURES = (
+    f'<p>{badge("build")}{badge("tests")}{badge("lint")}'
+    '<img alt="from another host" src="https://example.com/tracker.png"></p>'
+    '<p>' + shot("480x180", "Stated size", 'width="240" height="90"') + '</p>'
+    '<table><thead><tr><th>Before</th><th>After</th></tr></thead><tbody><tr>'
+    '<td>' + shot("300x200", "Before", 'width="180"') + '</td>'
+    '<td>' + shot("301x200", "After", 'width="180"') + '</td>'
+    '</tr></tbody></table>'
+    f'<p>{shot("1600x280", "Wider than the column")}</p>')
 
 
 def actor(login):
@@ -171,12 +214,14 @@ def mutation(name, variables):
     return {"data": {"action": {"pullRequest": revision()}}}
 
 
-def reply(query, long=False):
+def reply(query, mode=None):
     """The answer to one `PRViewer` query of the app."""
     pull = revision()
     # The summary counts timeline items too, so it comes first.
     if "viewerCanClose" in query:
-        pull.update(summary(LONG_TITLE) if long else summary())
+        pull.update(summary(LONG_TITLE) if mode == "long" else summary())
+        if mode == "pictures":
+            pull["bodyHTML"] = PICTURES
     elif "timelineItems" in query:
         pull["timelineItems"] = activity()
     elif "projectItems" in query:

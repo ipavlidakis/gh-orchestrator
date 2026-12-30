@@ -1,6 +1,10 @@
 //! The pictures of accounts. The viewer asks the host for them, and every part
 //! that draws one reads this map. The initial stands in until one arrives.
 
+mod shots;
+
+pub(super) use shots::{Shot, Shots};
+
 use gh_design_system::Palette;
 use gpui::{Div, Image, div, prelude::*, px};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc, sync::Arc};

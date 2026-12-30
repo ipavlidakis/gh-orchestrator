@@ -6,6 +6,11 @@ use pull_request_feature_core::html::{
 use std::collections::HashMap;
 use std::ops::Range;
 
+mod images;
+use images::linked;
+pub(super) use images::{Picture, Piece};
+mod table;
+
 /// One comment or description.
 #[derive(Clone, Default, PartialEq)]
 pub struct Source {
@@ -99,6 +104,8 @@ pub(super) struct Cell {
 #[derive(Debug)]
 pub(super) enum Node {
     Text(usize, Kind, Option<Align>),
+    /// A paragraph with pictures: its texts and pictures, side by side.
+    Flow(Vec<Piece>, Option<Align>),
     Code(usize),
     Snippet(usize, Vec<Option<u64>>),
     Quote(Vec<Node>),
@@ -128,6 +135,8 @@ pub(super) struct Body {
     pub summaries: HashMap<usize, usize>,
     /// The first text of each top-level block.
     pub starts: Vec<usize>,
+    /// The pictures, by the empty text that stands for each.
+    pub images: HashMap<usize, images::Picture>,
     /// The symbol of a line of the timeline.
     pub event: Option<&'static str>,
     pub head: Option<Box<super::head::Parts>>,
@@ -244,29 +253,20 @@ impl Builder {
                 Inline::Link { url, content } => {
                     let start = out.text.len();
                     self.inline(content, face, out);
+                    out.links.retain(|(range, _)| range.start < start);
                     if out.text.len() > start {
                         out.links.push((start..out.text.len(), url.clone()));
                     }
                 }
-                Inline::Image { alt, emoji, .. } => {
-                    let face = Face {
-                        placeholder: !emoji,
-                        ..face
-                    };
-                    match (*emoji, alt.is_empty()) {
-                        (true, _) => add(out, alt, face),
-                        (false, true) => add(out, "[image]", face),
-                        (false, false) => add(out, &format!("[image: {alt}]"), face),
-                    }
+                Inline::Image {
+                    alt, emoji: true, ..
+                } => add(out, alt, face),
+                // A picture that stands in no paragraph, or of another host.
+                Inline::Image { alt, url, .. } => {
+                    let name = if alt.is_empty() { "image" } else { alt };
+                    linked(out, name, url.as_ref(), face);
                 }
-                Inline::Media { .. } => add(
-                    out,
-                    "[video or audio]",
-                    Face {
-                        placeholder: true,
-                        ..face
-                    },
-                ),
+                Inline::Media { url } => linked(out, "[video or audio]", url.as_ref(), face),
                 Inline::Checkbox { checked } => add(out, if *checked { "☑" } else { "☐" }, face),
                 Inline::Anchor(id) => {
                     self.body.anchors.push((id.clone(), self.body.texts.len()));
@@ -289,9 +289,7 @@ impl Builder {
             ..plain
         };
         Some(match block {
-            Block::Paragraph { align, content } => {
-                Node::Text(self.line(content, plain), Kind::Paragraph, *align)
-            }
+            Block::Paragraph { align, content } => self.paragraph(content, *align),
             Block::Heading {
                 level,
                 align,
@@ -403,51 +401,6 @@ impl Builder {
         }
         self.join = join;
         Node::List(out)
-    }
-
-    fn table(&mut self, rows: &[Vec<html::Cell>]) -> Node {
-        let join = std::mem::replace(&mut self.join, " ");
-        let mut out = Vec::with_capacity(rows.len());
-        for (row_index, row) in rows.iter().enumerate() {
-            let mut cells = Vec::with_capacity(row.len());
-            for (column, cell) in row.iter().enumerate() {
-                self.next = Some(match (row_index, column) {
-                    (0, 0) => join,
-                    (_, 0) => "\n",
-                    _ => "\t",
-                });
-                let from = self.body.texts.len();
-                let mut content = self.blocks(&cell.content);
-                if from == self.body.texts.len() {
-                    // An empty cell keeps its column in a copy.
-                    let index = self.push(Text::default());
-                    content.push(Node::Text(index, Kind::Paragraph, None));
-                }
-                if cell.header {
-                    for text in &mut self.body.texts[from..] {
-                        let all = 0..text.text.len();
-                        text.faces.iter_mut().for_each(|(_, face)| face.bold = true);
-                        if text.faces.is_empty() && !all.is_empty() {
-                            text.faces.push((
-                                all,
-                                Face {
-                                    bold: true,
-                                    ..Face::default()
-                                },
-                            ));
-                        }
-                    }
-                }
-                cells.push(Cell {
-                    header: cell.header,
-                    align: cell.align,
-                    content,
-                });
-            }
-            out.push(cells);
-        }
-        self.join = join;
-        Node::Table { rows: out }
     }
 }
 
