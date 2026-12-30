@@ -193,7 +193,17 @@ impl Engine {
         };
         let physical = session.scope;
         // Only the bridge knows whether a retry was already sent, so it answers for a write.
-        let write = session.dashboard.viewing[&token].writes();
+        let reading = &session.dashboard.viewing[&token];
+        let write = reading.writes();
+        // A write that the bridge does not answer may have been sent, so it is uncertain.
+        let unanswered = match reading.reply {
+            Expected::Write {
+                command,
+                confirm: false,
+                ..
+            } => json!({"backend": {"_0": {"uncertain": {"command": command}}}}),
+            _ => backend_failure("cancelled"),
+        };
         if !write {
             session.dashboard.viewing.remove(&token);
         }
@@ -203,7 +213,7 @@ impl Engine {
             .as_mut()
             .map(|session| &mut session.dashboard.viewing);
         if !write || left.is_some_and(|viewing| viewing.remove(&token).is_some()) {
-            self.fail(ticket, "cancelled");
+            self.reply(ticket, Err(unanswered));
         }
     }
 

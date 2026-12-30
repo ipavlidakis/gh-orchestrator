@@ -14,7 +14,7 @@ use gh_settings::Category;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 use support::scripted::{address, pull_request};
 use support::*;
@@ -24,8 +24,9 @@ use uuid::Uuid;
 const NEVER: Duration = Duration::from_secs(600);
 const HEAD: &str = "0123456789012345678901234567890123456789";
 
-/// GitHub mode, with each request sent to the loopback server.
-struct Loopback(UreqTransport, u16);
+/// GitHub mode, with each request sent to the loopback server. It reports each retry POST that
+/// ended.
+struct Loopback(UreqTransport, u16, Sender<()>);
 
 impl Transport for Loopback {
     fn send(&self, request: &Request, cancel: &AtomicBool) -> Result<Response, TransportError> {
@@ -37,7 +38,11 @@ impl Transport for Loopback {
             limit: request.limit,
             truncate: request.truncate,
         };
-        self.0.send(&rewired, cancel)
+        let result = self.0.send(&rewired, cancel);
+        if rewired.body.is_some() && rewired.url.contains("/rerun") {
+            let _ = self.2.send(());
+        }
+        result
     }
 }
 
@@ -47,11 +52,13 @@ struct Run {
     authority: Uuid,
     /// The heads of the POSTs that reached the server, GraphQL reads excluded.
     posts: Vec<String>,
+    answered: Receiver<()>,
 }
 
 impl Run {
     fn new(gh: &FakeGh, timeout: Duration) -> Self {
         let server = Server::new();
+        let (ended, answered) = mpsc::channel();
         let caller = Caller::from_config(Config {
             endpoint: Endpoint::GitHub,
             clock: Arc::new(SystemClock::default()),
@@ -59,13 +66,18 @@ impl Run {
                 executables: vec![gh.path()],
                 timeout: WAIT,
             }),
-            transport: Arc::new(Loopback(UreqTransport::new(timeout, timeout), server.port)),
+            transport: Arc::new(Loopback(
+                UreqTransport::new(timeout, timeout),
+                server.port,
+                ended,
+            )),
         });
         let mut run = Self {
             caller,
             server,
             authority: Uuid::nil(),
             posts: Vec::new(),
+            answered,
         };
         run.answer(json!({"login": "first"}));
         let (_, slot) = run.caller.submit("status");
@@ -274,11 +286,14 @@ fn a_sent_retry_stays_uncertain_when_its_session_or_scope_ends() {
         end(&mut run, scope, how);
         // A second answer would panic in the completion.
         assert_eq!(run.caller.wait(&slot).value, uncertain(command), "{how:?}");
-        drop(release);
+        // GitHub answers late. A second answer would panic in the completion.
+        release.send(b"{}".to_vec()).unwrap();
+        run.answered.recv_timeout(WAIT).expect("the late answer");
+        // The worker hands its result to the engine after the transport returns.
+        std::thread::sleep(Duration::from_millis(200));
+        let (_, status) = run.caller.submit("status");
+        run.caller.wait(&status);
         assert_eq!(run.total(), 1, "{how:?}");
-        for delivery in run.caller.host.deliveries() {
-            delivery.run();
-        }
     }
 }
 
