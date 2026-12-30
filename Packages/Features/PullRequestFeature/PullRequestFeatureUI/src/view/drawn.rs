@@ -134,6 +134,9 @@ fn percent_encode(name: &str) -> String {
         .collect()
 }
 
+#[cfg(test)]
+#[path = "drawn/answer_tests.rs"]
+mod answer_tests;
 mod page;
 #[cfg(test)]
 mod tests;
