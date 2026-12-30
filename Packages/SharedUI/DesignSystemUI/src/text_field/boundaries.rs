@@ -1,7 +1,8 @@
 //! Where the caret can stand, and where words begin and end. Byte offsets.
 //!
-//! PLACEHOLDER: steps by `char` and splits words at white space, until the
-//! owner approves a segmentation dependency. Only this module changes then.
+// ponytail: steps by `char` and splits words at white space, so the caret can
+// stand inside an emoji or a composed letter. Correct boundaries need a
+// segmentation dependency. Only this module changes then.
 
 use std::ops::Range;
 

@@ -128,7 +128,7 @@
   - `family::monospace` in the design system. A Linux shell calls `family::choose` at startup.
   - `GpuiControls` and `bind_text_field_keys` in the design system.
   - The window proof holds the field and takes real input on X11 and Windows.
-- blocker: grapheme and word boundaries wait for the owner to approve a dependency. `text_field/boundaries.rs` is a placeholder that steps by `char` and splits words at white space. The draft PR exists to run the runners. It must not merge before that decision.
+- gate: before an app uses the field, it needs correct grapheme and word boundaries. `text_field/boundaries.rs` steps by `char` and splits words at white space, so the caret can stand inside an emoji or a composed letter. A segmentation dependency needs the owner's approval. No app uses the field yet.
 - follow-on:
   - Files changed uses the fixed SF Mono advance (`native_diff/columns.rs`). Measure the advance before that view ships on Linux or Windows.
   - The app must call `family::choose` at start. Only the window proof calls it.
