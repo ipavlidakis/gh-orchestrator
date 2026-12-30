@@ -225,6 +225,7 @@ sleep 10
 expect '0 no' 'a start in the background'
 alive 'a start in the background'
 start watcher-late /usr/bin/python3 "$here/tray_watcher.py"
+watcher=$last
 item_of "$log"
 click_later
 expect '1 yes' 'a click on a panel that came later'
@@ -266,4 +267,84 @@ if [[ $backend == x11 ]]; then
     click_later
     expect '1 yes' 'a click after the viewer closed'
 fi
+
+# watch <name> [--no-host]: a new panel. Sets $watcher and $watcher_log.
+watch() {
+    local name=$1
+    shift
+    start "$name" /usr/bin/python3 "$here/tray_watcher.py" "$@"
+    watcher=$last
+    watcher_log=$log
+}
+
+# 8. The panel restarts while the dashboard is away. Nothing opens, and the next
+# panel gets the icon.
+stop "$app"
+stop "$watcher"
+watch watcher-first
+start restart "$binary"
+app=$last
+item_of "$watcher_log"
+sleep 3
+click
+expect '1 yes' 'a click before the panel restarts'
+click_later
+expect 0 'a click to put the dashboard away'
+stop "$watcher"
+sleep 2
+expect 0 'the panel went away'
+alive 'the panel went away'
+watch watcher-again
+item_of "$watcher_log"
+click_later
+expect '1 yes' 'a click on the restarted panel'
+
+# On X11 also: a click on the empty desktop, and a window that was there first.
+if [[ $backend == x11 ]]; then
+    sleep 1
+    xdotool mousemove 1000 740 click 1
+    expect 0 'a click on the empty desktop'
+    start before xterm -title before -geometry 30x10+0+0
+    other=$last
+    before_window=$(timeout 30 xdotool search --sync --onlyvisible --name '^before$' | head -n 1)
+    click_later
+    expect '1 yes' 'a click with another window open'
+    sleep 2
+    expect '1 yes' 'the dashboard over a window that was there first'
+    xdotool mousemove --window "$before_window" 20 20 click 1
+    expect 0 'a click on the window that was there first'
+    stop "$other"
+fi
+
+# 9. A panel that appears after the window opened: a click then toggles that window.
+stop "$app"
+stop "$watcher"
+start late-window "$binary"
+app=$last
+expect 1 'a start before the panel'
+watch watcher-after
+item_of "$watcher_log"
+sleep 2
+click
+expect 0 'a click on a panel that came after the window'
+alive 'a click on a panel that came after the window'
+click_later
+expect '1 yes' 'a second click'
+sleep 1
+close_by_system
+expect 0 'the close button with a panel that came late'
+alive 'the close button with a panel that came late'
+
+# 10. A watcher without a panel counts as no tray.
+stop "$app"
+stop "$watcher"
+watch watcher-no-host --no-host
+start no-host "$binary"
+app=$last
+item_of "$watcher_log"
+expect 1 'a start with a watcher and no panel'
+sleep 2
+close_by_system
+for _ in {1..100}; do kill -0 "$app" 2>/dev/null || break; sleep 0.1; done
+! kill -0 "$app" 2>/dev/null || fail 'the app did not quit with a watcher and no panel'
 echo "PASS $backend"
