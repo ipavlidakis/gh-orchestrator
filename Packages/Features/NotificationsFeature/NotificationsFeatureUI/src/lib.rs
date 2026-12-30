@@ -3,6 +3,8 @@
 mod drawn;
 mod focus;
 mod repositories;
+#[cfg(test)]
+mod tests;
 pub use focus::{Controls, NotificationFocus};
 use gh_design_system::{
     ListSelection, Palette, checkbox, confirming_list, group, label, live_alert, live_status,
@@ -181,16 +183,16 @@ impl NotificationPane<'_> {
                 p,
                 edit(Edit::Workflow(key.clone())),
             )));
-            job_rows = job_rows.child(toggled(
-                controls.button(
-                    format!("jobs-{key}"),
-                    name,
-                    p,
-                    bind(action.clone(), Action::SelectWorkflow(key.clone())),
-                ),
-                self.0.job_workflow() == Some(key.as_str()),
-                Role::RadioButton,
-            ));
+            let selected = self.0.job_workflow() == Some(key.as_str());
+            let select = bind(action.clone(), Action::SelectWorkflow(key.clone()));
+            let choice = controls
+                .button(format!("jobs-{key}"), name, p, select)
+                .when(selected, |button| {
+                    button
+                        .bg(p.accent.opacity(0.13))
+                        .debug_selector(move || format!("selected-jobs-{key}"))
+                });
+            job_rows = job_rows.child(toggled(choice, selected, Role::RadioButton));
         }
         if let Some(name) = self.0.job_workflow() {
             let query = self
