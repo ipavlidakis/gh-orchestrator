@@ -1,6 +1,9 @@
 //! The window that the tray icon toggles, in the form that the desktop supports.
 
-use crate::bus::{self, Event};
+use crate::{
+    REOPEN_GUARD, TITLE,
+    bus::{self, Event},
+};
 use gpui::{
     AnyWindowHandle, App, Bounds, Context, FocusHandle, KeyDownEvent, Pixels, QuitMode, Render,
     Subscription, TitlebarOptions, Window, WindowBounds, WindowDecorations, WindowKind,
@@ -13,14 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const TITLE: &str = "GHOrchestrator tray proof";
 const APP_ID: &str = "gho-tray-proof";
 const WIDTH: f32 = 380.;
 const HEIGHT: f32 = 480.;
-/// A click on the icon first takes the focus, which closes the window. The click
-/// that follows must not open it again.
-const REOPEN_GUARD: Duration = Duration::from_millis(200);
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Form {
     /// Wayland with layer-shell.
@@ -88,6 +86,16 @@ fn form(cx: &App) -> Form {
     Form::Normal
 }
 
+/// Without a tray the window needs a title bar and a close button. A layer-shell
+/// surface has neither.
+fn form_now(state: &Shared, cx: &App) -> Form {
+    if state.borrow().host == Some(true) {
+        form(cx)
+    } else {
+        Form::Normal
+    }
+}
+
 /// Under the click in the upper half of the screen, over it in the lower half, and on screen.
 /// ponytail: treats the click's pixels as GPUI's logical pixels, which is wrong above scale 1.
 fn placed(click: Option<(i32, i32)>, screen: Bounds<Pixels>) -> Bounds<Pixels> {
@@ -141,10 +149,11 @@ fn options(form: Form, click: Option<(i32, i32)>, cx: &App) -> WindowOptions {
             title: Some(TITLE.into()),
             ..Default::default()
         }),
-        kind: if form == Form::Layer {
-            layer_kind()
-        } else {
-            WindowKind::Normal
+        kind: match form {
+            Form::Layer => layer_kind(),
+            // An override-redirect window: placed exactly, but no window manager gives it focus.
+            Form::Placed if std::env::var_os("GHO_TRAY_X11_POPUP").is_some() => WindowKind::PopUp,
+            _ => WindowKind::Normal,
         },
         window_decorations: Some(if form == Form::Placed {
             WindowDecorations::Client
@@ -213,7 +222,7 @@ fn handle(state: &Shared, event: Event, cx: &mut App) {
             let first = state.borrow_mut().host.replace(present).is_none();
             // Without a tray the window is the only way in.
             if !present && first && open.is_none() {
-                open_as(state, form(cx), None, cx);
+                open_as(state, form_now(state, cx), None, cx);
             }
         }
         Event::Show => match open {
@@ -221,7 +230,7 @@ fn handle(state: &Shared, event: Event, cx: &mut App) {
                 println!("shown");
                 let _ = window.update(cx, |_, window, _| window.activate_window());
             }
-            None => open_as(state, form(cx), None, cx),
+            None => open_as(state, form_now(state, cx), None, cx),
         },
         Event::Toggle(click) => match open {
             Some(window) => {
@@ -235,7 +244,7 @@ fn handle(state: &Shared, event: Event, cx: &mut App) {
                 if recent {
                     println!("toggle ignored after deactivation");
                 } else {
-                    open_as(state, form(cx), click, cx);
+                    open_as(state, form_now(state, cx), click, cx);
                 }
             }
         },

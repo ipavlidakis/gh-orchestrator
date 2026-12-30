@@ -1629,6 +1629,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+ "windows 0.62.2",
  "zbus 6.6.0",
 ]
 

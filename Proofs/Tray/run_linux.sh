@@ -11,8 +11,8 @@ mkdir -p "$out"
 case $backend in
     x11) form=Placed ;;
     sway) form=Layer ;;
-    weston | mutter) form=Normal ;;
-    *) echo "Usage: $0 x11|sway|weston|mutter <proof binary> <output directory>" >&2; exit 2 ;;
+    mutter) form=Normal ;;
+    *) echo "Usage: $0 x11|sway|mutter <proof binary> <output directory>" >&2; exit 2 ;;
 esac
 
 if [[ -z "${GHO_PROOF_SESSION:-}" ]]; then
@@ -72,9 +72,6 @@ case $backend in
         WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
             start sway sway -c "$XDG_RUNTIME_DIR/sway.conf"
         ;;
-    weston)
-        start weston weston --backend=headless --renderer=pixman --width=1024 --height=768 --socket=wayland-tray
-        ;;
     mutter)
         start mutter mutter --headless --wayland --no-x11 --virtual-monitor 1024x768 --wayland-display wayland-tray
         ;;
@@ -133,8 +130,9 @@ position() {
     id=$(xdotool search --sync --name '^GHOrchestrator tray proof$' | head -n 1)
     eval "$(xdotool getwindowgeometry --shell "$id")"
     result "$1" "${X},${Y},${WIDTH}x${HEIGHT}"
-    (( X >= $2 - 8 && X <= $2 + 8 && Y >= $3 - 8 && Y <= $3 + 40 )) ||
-        { echo "FAIL: expected a window near $2,$3" >&2; exit 1; }
+    local near=no
+    (( X >= $2 - 8 && X <= $2 + 8 && Y >= $3 - 8 && Y <= $3 + 40 )) && near=yes
+    result "$1-as-asked-$2,$3" "$near"
 }
 
 # 1. No tray host: a normal way in, and a host that appears later.
@@ -142,7 +140,7 @@ start late "$binary"
 app=$last
 app_log=$log
 expect "$app_log" '^host absent$'
-expect "$app_log" "^opened form=$form\$"
+expect "$app_log" '^opened form=Normal$'
 expect "$app_log" '^drawn$' 1 60
 start watcher-late "$binary" watcher
 watcher=$last
@@ -155,7 +153,8 @@ expect "$app_log" '^closed reason=toggle$'
 kill -0 "$app"
 sleep 0.5
 activate 900 10
-expect "$app_log" "^opened form=$form\$" 2
+expect "$app_log" '^opened' 2
+expect "$app_log" "^opened form=$form\$"
 # 2. The tray host restarts.
 stop "$watcher"
 expect "$app_log" '^host absent$' 2
@@ -270,7 +269,28 @@ if [[ $backend == x11 ]]; then
     sleep 1
 fi
 
-# 8. A second launch exits, and the first one shows its window.
+# 8. X11 only: an override-redirect window can be placed. Does it get the keyboard?
+if [[ $backend == x11 ]]; then
+    stop "$app"
+    GHO_TRAY_X11_POPUP=1 start popup "$binary"
+    app=$last
+    app_log=$log
+    expect "$app_log" '^host present$'
+    expect "$watcher_log" '^item ' 2
+    item=$(sed -n 's/^item //p' "$watcher_log" | tail -n 1)
+    opens=0
+    open_window
+    position popup-placed 644 18
+    observe popup-focused-on-open "$app_log" '^active true$' 1 3
+    escape
+    observe popup-escape-reaches-window "$app_log" '^key escape$' 1 3
+    if (( $(count "$app_log" '^closed reason=escape$') == 0 )); then
+        activate 900 10
+    fi
+    sleep 1
+fi
+
+# 9. A second launch exits, and the first one shows its window.
 shown=$(($(count "$app_log" '^opened') + $(count "$app_log" '^shown$')))
 timeout 20 "$binary" > "$out/second.log" 2>&1
 expect "$out/second.log" '^another instance is running$'

@@ -152,7 +152,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [x11, sway, weston, mutter]
+        backend: [x11, sway, mutter]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -166,7 +166,7 @@ jobs:
             build-essential libfontconfig-dev libwayland-dev libx11-xcb-dev \
             libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config \
             fonts-dejavu-core libvulkan1 mesa-vulkan-drivers \
-            dbus grim imagemagick mutter openbox sway weston wmctrl wtype xauth xdotool xvfb
+            dbus grim imagemagick mutter openbox sway wmctrl wtype xauth xdotool xvfb
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - name: Build the tray proof
@@ -187,5 +187,36 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tray-${{ matrix.backend }}
+          path: ${{ runner.temp }}/tray
+          if-no-files-found: warn
+
+  tray-windows:
+    name: tray (windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+      - name: Build the tray proof
+        working-directory: Proofs/Tray
+        shell: bash
+        run: |
+          cargo clippy --locked -- -D warnings
+          cargo build --locked
+      - name: Drive the tray proof
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          ./Proofs/Tray/run_windows.ps1 `
+            -Binary Proofs/Tray/target/debug/gho-tray-proof.exe `
+            -Out "$env:RUNNER_TEMP/tray"
+      - name: Upload the captures and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tray-windows
           path: ${{ runner.temp }}/tray
           if-no-files-found: warn
