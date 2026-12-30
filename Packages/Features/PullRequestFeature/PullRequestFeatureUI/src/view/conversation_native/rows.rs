@@ -3,17 +3,18 @@
 //! first and last rows of a card draw its header and its edges. A line at the
 //! side joins the rows of the timeline.
 
+mod controls;
+
+use self::controls::{button, chevron, named};
 use super::{
     super::pictures::face,
     ConversationView,
     model::{Body, RowKind, Shows, Verdict, row::Parts},
-    render::{Painter, key},
+    render::Painter,
     slots,
 };
 use gh_design_system::{icon, radius, row, typography};
-use gpui::{
-    AnyElement, Div, ElementId, FontWeight, Role, Stateful, Window, div, prelude::*, px, white,
-};
+use gpui::{AnyElement, Div, FontWeight, div, prelude::*, px, white};
 use std::ops::Range;
 
 /// The step of a row below another.
@@ -84,66 +85,6 @@ fn joined(painter: &Painter<'_, '_>, depth: usize) -> Div {
         .w_full()
         .pl(px(STEP * depth as f32))
         .child(line)
-}
-
-/// A button that stands for an empty text, which holds its place in the Tab
-/// order.
-fn button(
-    painter: &mut Painter<'_, '_>,
-    text: usize,
-    label: &'static str,
-    symbol: &'static str,
-) -> Stateful<Div> {
-    let (card, p) = (painter.card, painter.p);
-    let summary = painter.body.summaries.get(&text).copied();
-    let url = painter.body.texts[text].links.first().map(|l| l.1.clone());
-    let focused = painter
-        .view
-        .keyboard
-        .is_some_and(|(c, t, _)| (c, t) == (card, text));
-    let click =
-        painter
-            .cx
-            .listener(move |view: &mut ConversationView, _, _: &mut Window, cx| {
-                match (summary, &url) {
-                    (Some(details), _) => view.toggle(card, details, cx),
-                    (None, Some(url)) => view.follow(card, url, cx),
-                    (None, None) => {}
-                }
-            });
-    div()
-        .id(ElementId::NamedInteger(
-            "conversation-control".into(),
-            key(card, text),
-        ))
-        .role(Role::Button)
-        .aria_label(label)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(24.))
-        .rounded(px(radius::BUTTON))
-        .cursor_pointer()
-        .border_2()
-        .border_color(if focused {
-            p.accent
-        } else {
-            p.accent.opacity(0.)
-        })
-        .child(icon(symbol, p.secondary))
-        .on_click(click)
-}
-
-fn chevron(painter: &mut Painter<'_, '_>, parts: &Parts) -> Option<Stateful<Div>> {
-    let text = parts.chevron?;
-    let open = painter.body.shows == Shows::All;
-    let (label, symbol) = if open {
-        ("Collapse", "chevron.down")
-    } else {
-        ("Expand", "chevron.right")
-    };
-    Some(button(painter, text, label, symbol))
 }
 
 fn word(painter: &Painter<'_, '_>, index: Option<usize>) -> Option<Div> {
@@ -266,7 +207,7 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
                     .group_hover("card-header", |style| style.opacity(1.))
             });
         }
-        match kind {
+        let header = match kind {
             RowKind::Card => {
                 let picture = marked(painter, 24., parts.row.verdict);
                 Some(
@@ -296,7 +237,8 @@ fn card(painter: &mut Painter<'_, '_>, parts: &Parts, block: usize) -> AnyElemen
                     .children(word(painter, parts.count)),
             ),
             _ => None,
-        }
+        };
+        header.map(|header| named(painter, header, parts))
     });
     let author = (first && open && threaded).then(|| {
         let external = parts
