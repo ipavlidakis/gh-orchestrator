@@ -1,4 +1,4 @@
-//! The comment and review writes. Each row of `WRITES` meets the same tests: one user action sends at most
+//! The comment, review and page state writes. Each row of `WRITES` meets the same tests: one user action sends at most
 //! one mutation, and a sent one ends as success, as uncertain, or with what GitHub answered.
 
 #![cfg(unix)]
@@ -16,22 +16,6 @@ use support::scripted::{address, pull_request};
 use support::*;
 use table::*;
 use uuid::Uuid;
-
-fn command(operation: Value, id: Uuid) -> Value {
-    let viewer = json!({"address": wire::address(&address()), "operation": operation});
-    json!({"write": {"_0": {"viewer": {"_0": viewer}}, "command": id}})
-}
-
-/// A scope with the loaded pull request, and the preflight answers of one write.
-fn ready(run: &mut Run, write: &Write) -> (ScopeId, usize) {
-    let scope = run.viewer();
-    (write.loaded)(run, scope);
-    let preflight = (write.preflight)();
-    let reads = preflight.len();
-    preflight.into_iter().for_each(|answer| run.answer(answer));
-    run.quiet();
-    (scope, reads)
-}
 
 /// Starts a write and holds its mutation. Dropping the sender closes the connection.
 fn held(
@@ -70,6 +54,54 @@ fn answered(gh: &FakeGh, write: &Write, status: u16, body: Vec<u8>) -> Value {
 fn github(status: u16) -> Value {
     let status = json!({"httpStatus": {"_0": status}});
     json!({"backend": {"_0": {"viewer": {"_0": {"gitHub": {"_0": status}}}}}})
+}
+
+fn viewed(stage: &str) -> Value {
+    let failure = json!({"stage": stage, "reason": "accessDenied", "code": "forbidden"});
+    json!({"backend": {"_0": {"viewer": {"_0": {"fileViewedGraphQL": failure}}}}})
+}
+
+/// The preflight of a Viewed change fails with the same reason, and sends nothing.
+#[test]
+fn a_refused_viewed_preflight_keeps_the_reason() {
+    let gh = FakeGh::new();
+    let mut run = Run::new(&gh, WAIT);
+    let scope = run.viewer();
+    diff(&mut run, scope);
+    run.answer(json!({"errors": [{"type": "FORBIDDEN", "message": "m"}]}));
+    let operation = (row("setFileViewed").operation)();
+    let reply = run.send(scope, command(operation, Uuid::new_v4()));
+    assert_eq!(reply.value, viewed("preflight"));
+    assert_eq!(run.total(), 0);
+}
+
+/// The reply values, as the UI reads them.
+#[test]
+fn a_page_state_write_answers_what_github_stored() {
+    let gh = FakeGh::new();
+    for (name, pointer, expected) in [
+        ("updateText", "/text/_0/title", json!(DRAFT)),
+        (
+            "setDescriptionTask",
+            "/description/_0/body",
+            json!(format!("- [x] {DRAFT}")),
+        ),
+        (
+            "setResolved",
+            "/resolution/_0/viewerCanUnresolve",
+            json!(true),
+        ),
+        (
+            "setReaction",
+            "/reaction/_0/reactionGroups/0/reactors/totalCount",
+            json!(7),
+        ),
+    ] {
+        let write = row(name);
+        let value = answered(&gh, write, 200, (write.accepted)().to_string().into_bytes());
+        let reply = &value["written"]["_0"]["viewer"]["_0"];
+        assert_eq!(reply.pointer(pointer), Some(&expected), "{name}: {value}");
+    }
 }
 
 #[test]
@@ -124,7 +156,16 @@ fn only_an_answer_that_github_gave_about_the_write_is_a_rejection() {
             assert_eq!(answer(200, (write.accepted)()), "uncertain", "{name}");
             continue;
         }
-        assert_eq!(answer(200, json!({"errors": errors})), rejected, "{name}");
+        let only_errors = match name {
+            // A Viewed change keeps GitHub's reason.
+            "setFileViewed" => viewed("mutation"),
+            _ => rejected.clone(),
+        };
+        assert_eq!(
+            answer(200, json!({"errors": errors})),
+            only_errors,
+            "{name}"
+        );
         let mut both = (write.accepted)();
         both["errors"] = errors.clone();
         // An answer with data does not say that nothing happened.
