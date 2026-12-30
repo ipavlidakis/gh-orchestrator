@@ -360,7 +360,7 @@ pub fn pop_up_button(
                 .size(px(16.))
                 .rounded(px(4.))
                 .bg(primary_fill())
-                .child(glyph("chevron.up.chevron.down", "⌃", rgb(0xffffff), 9.)),
+                .child(glyph("chevron.up.chevron.down", "⌃", rgb(0xffffff), 10.)),
         );
     Availability::new(activate(popup, enabled, true, p.card, p, open), enabled)
 }

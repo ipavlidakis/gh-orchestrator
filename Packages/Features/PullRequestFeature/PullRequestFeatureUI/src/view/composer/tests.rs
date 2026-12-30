@@ -17,6 +17,7 @@ const SUBMIT: &str = if cfg!(target_os = "macos") {
     "ctrl-enter"
 };
 
+mod files;
 mod lines;
 mod merge;
 mod review;
