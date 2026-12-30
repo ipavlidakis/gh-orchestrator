@@ -401,9 +401,12 @@ try {
     Wait-Menu $false 'Escape'
     if ([Check.User32]::IsWindowVisible($window)) { throw 'The menu showed the dashboard.' }
     Use-Menu
-    $other = Start-Process notepad -PassThru
-    Wait-Menu $false 'Another window took the focus'
-    $other.Kill()
+    # A real click on the empty desktop. No other program can take the focus
+    # from an open menu by itself.
+    [Check.User32]::SetCursorPos(600, 20) | Out-Null
+    [Check.User32]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [Check.User32]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Wait-Menu $false 'A click outside'
     Start-Sleep -Seconds 1
     Use-Menu '{DOWN}{ENTER}'
     Wait-Visible $window $true 'Open in the menu'
