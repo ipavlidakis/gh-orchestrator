@@ -2,6 +2,7 @@
 //! shows next to it. Both live on the thread that claimed the instance, whose
 //! hidden window gets the messages.
 
+use gh_platform::TrayCommand;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     cell::{Cell, OnceCell},
@@ -18,13 +19,14 @@ use windows::Win32::UI::Shell::{
     Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CalculatePopupWindowPosition, CreateIcon, HICON, IsIconic, KillTimer, PostMessageW,
-    RegisterWindowMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TPM_BOTTOMALIGN, TPM_CENTERALIGN,
-    TPM_VERTICAL, TPM_WORKAREA, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_TIMER,
-    WM_USER,
+    AppendMenuW, CalculatePopupWindowPosition, CreateIcon, CreatePopupMenu, DestroyMenu, HICON,
+    IsIconic, KillTimer, MF_STRING, PostMessageW, RegisterWindowMessageW, SW_HIDE, SW_RESTORE,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetTimer, SetWindowPos,
+    ShowWindow, TPM_BOTTOMALIGN, TPM_CENTERALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TPM_VERTICAL, TPM_WORKAREA, TrackPopupMenuEx, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDOWN, WM_NULL,
+    WM_TIMER, WM_USER,
 };
-use windows::core::w;
+use windows::core::{HSTRING, w};
 
 /// The callback message of the icon.
 const CALLBACK: u32 = WM_APP + 1;
@@ -49,9 +51,11 @@ const PIXELS: i32 = 32;
 pub enum TrayEvent {
     /// Whether the notification area now shows the icon.
     Present(bool),
-    /// A mouse button went down on the icon. The click follows when it goes up.
+    /// The left button went down on the icon. The click follows when it goes up.
     Press,
     Click,
+    /// A choice in the menu of the icon.
+    Menu(TrayCommand),
 }
 
 struct Tray {
@@ -180,11 +184,11 @@ pub(crate) fn handle(message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
 
 fn clicked(tray: &Tray, wparam: WPARAM, lparam: LPARAM) {
     let event = lparam.0 as u32 & 0xFFFF;
-    if [WM_LBUTTONDOWN, WM_RBUTTONDOWN].contains(&event) {
+    if event == WM_LBUTTONDOWN {
         (tray.report)(TrayEvent::Press);
         return;
     }
-    // Each kind of click does the same. The first version has no menu.
+    // A right click, Shift+F10 and the menu key send `WM_CONTEXTMENU`.
     if ![SELECT, KEY_SELECT, WM_CONTEXTMENU].contains(&event) {
         return;
     }
@@ -196,11 +200,44 @@ fn clicked(tray: &Tray, wparam: WPARAM, lparam: LPARAM) {
         }
     }
     // Two signed words: a monitor left of the first one has negative positions.
-    tray.anchor.set(Some(POINT {
+    let anchor = POINT {
         x: i32::from(wparam.0 as u16 as i16),
         y: i32::from((wparam.0 >> 16) as u16 as i16),
-    }));
-    (tray.report)(TrayEvent::Click);
+    };
+    let report = if event == WM_CONTEXTMENU {
+        let Some(command) = menu(tray.window, anchor) else {
+            return;
+        };
+        TrayEvent::Menu(command)
+    } else {
+        TrayEvent::Click
+    };
+    // Where the dashboard goes, if this opens it.
+    tray.anchor.set(Some(anchor));
+    (tray.report)(report);
+}
+
+/// Shows the menu at the point and returns the choice. It runs its own message
+/// loop until the menu closes.
+fn menu(window: HWND, at: POINT) -> Option<TrayCommand> {
+    // SAFETY: the menu is ours until we destroy it, the labels live across their
+    // calls, and the window belongs to this thread.
+    let chosen = unsafe {
+        let menu = CreatePopupMenu().ok()?;
+        for (id, command) in (1..).zip(TrayCommand::MENU) {
+            let _ = AppendMenuW(menu, MF_STRING, id, &HSTRING::from(command.label()));
+        }
+        // Without this and the message after, a click outside leaves the menu open.
+        let _ = SetForegroundWindow(window);
+        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
+        let chosen = TrackPopupMenuEx(menu, flags.0, at.x, at.y, window, None);
+        let _ = PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(menu);
+        chosen
+    };
+    // With `TPM_RETURNCMD` the result is the id, or 0 for none.
+    let index = usize::try_from(chosen.0).ok()?.checked_sub(1)?;
+    TrayCommand::MENU.get(index).copied()
 }
 
 /// Any process can post to our hidden window, so take only the dashboard.

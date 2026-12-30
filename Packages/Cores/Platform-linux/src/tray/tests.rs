@@ -3,13 +3,14 @@
 
 use super::*;
 use std::{
+    collections::HashMap,
     sync::{
         Mutex,
         mpsc::{Receiver, channel},
     },
     time::Duration,
 };
-use zbus::{connection::Builder, object_server::SignalEmitter};
+use zbus::{OwnedVariant, Structure, Variant, connection::Builder, object_server::SignalEmitter};
 
 /// The tests share the bus and the watcher name, so they run one at a time.
 static BUS: Mutex<()> = Mutex::new(());
@@ -166,4 +167,52 @@ fn each_pixmap_has_four_bytes_for_each_pixel() {
     for (width, height, pixels) in pixmaps() {
         assert_eq!(pixels.len(), (width * height * 4) as usize);
     }
+}
+
+#[test]
+fn the_menu_lists_three_entries_and_reports_the_chosen_one() {
+    let _bus = BUS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (app, name, events) = item();
+    assert_eq!(next(&events), TrayEvent::Present(false));
+    let (panel, _) = watcher(true, None);
+    assert_eq!(next(&events), TrayEvent::Present(true));
+    let call = |method: &str, body: &(i32, &str, Variant<'_>, u32)| {
+        block_on(panel.call_method(
+            Some(name.as_str()),
+            MENU_PATH,
+            Some("com.canonical.dbusmenu"),
+            method,
+            body,
+        ))
+    };
+
+    let reply = block_on(panel.call_method(
+        Some(name.as_str()),
+        MENU_PATH,
+        Some("com.canonical.dbusmenu"),
+        "GetLayout",
+        &(0, -1, Vec::<String>::new()),
+    ))
+    .unwrap();
+    type Entry = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
+    let (_, (_, _, children)): (u32, Entry) = reply.body().deserialize().unwrap();
+    let labels: Vec<String> = children
+        .into_iter()
+        .map(|child| {
+            let (_, mut own, _) = Entry::try_from(Structure::try_from(child).unwrap()).unwrap();
+            String::try_from(own.remove("label").unwrap()).unwrap()
+        })
+        .collect();
+    assert_eq!(labels, TrayCommand::MENU.map(TrayCommand::label));
+
+    for (id, command) in (1..).zip(TrayCommand::MENU) {
+        call("Event", &(id, "clicked", Variant::from(0), 0)).unwrap();
+        assert_eq!(next(&events), TrayEvent::Menu(command));
+    }
+    // Opening and closing choose nothing, and an unknown id is an error.
+    call("Event", &(1, "opened", Variant::from(0), 0)).unwrap();
+    assert!(call("Event", &(9, "clicked", Variant::from(0), 0)).is_err());
+    assert!(events.try_recv().is_err());
+    close(app, &events);
+    block_on(panel.release_name(WATCHER)).unwrap();
 }

@@ -2,6 +2,7 @@
 //! through [`TrayEvents`], and all rules that both systems share are here.
 
 use crate::signal::Signal;
+use gh_platform::TrayCommand;
 use platform_composition_ui::WindowEvent;
 use std::{
     cell::{Cell, OnceCell},
@@ -18,6 +19,8 @@ pub enum TrayEvent {
     Press,
     /// A click on the icon.
     Click,
+    /// A choice in the menu of the icon.
+    Menu(TrayCommand),
 }
 
 /// Carries the events of an adapter from its thread to the UI thread.
@@ -81,6 +84,12 @@ impl Tray {
             TrayEvent::Press => self.pressed.set(Some(now)),
             // The focus goes when the button goes down, however long the press is.
             TrayEvent::Click => self.click(self.pressed.take().unwrap_or(now)),
+            // No focus guard: a choice in the menu means what it says.
+            TrayEvent::Menu(command) => self.send(match command {
+                TrayCommand::Open => WindowEvent::ShowDashboard,
+                TrayCommand::Settings => WindowEvent::OpenSettings,
+                TrayCommand::Quit => WindowEvent::Quit,
+            }),
         }
     }
 
@@ -172,5 +181,26 @@ mod tests {
             tray.take(TrayEvent::Present(false), background, Instant::now());
             assert_eq!(*sent.borrow(), shows, "{first} {background}");
         }
+    }
+
+    #[test]
+    fn each_menu_entry_asks_for_its_action_also_right_after_a_focus_loss() {
+        let tray = Tray::default();
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let seen = sent.clone();
+        tray.connect(Box::new(move |event| seen.borrow_mut().push(event)));
+        let start = Instant::now();
+        tray.hid_for_focus(start);
+        for command in TrayCommand::MENU {
+            tray.take(TrayEvent::Menu(command), true, start);
+        }
+        assert!(matches!(
+            sent.borrow()[..],
+            [
+                WindowEvent::ShowDashboard,
+                WindowEvent::OpenSettings,
+                WindowEvent::Quit
+            ]
+        ));
     }
 }

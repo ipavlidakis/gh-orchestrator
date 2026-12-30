@@ -58,6 +58,7 @@ fn main() {
             gh_platform_windows::TrayEvent::Present(present) => TrayEvent::Present(present),
             gh_platform_windows::TrayEvent::Press => TrayEvent::Press,
             gh_platform_windows::TrayEvent::Click => TrayEvent::Click,
+            gh_platform_windows::TrayEvent::Menu(command) => TrayEvent::Menu(command),
         });
     });
     gpui_platform::application()
