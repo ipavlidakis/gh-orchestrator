@@ -58,13 +58,15 @@ def comment(number, author, body, **more):
 
 LONG_TITLE = "Cache the branch lookups and drop each entry when its branch moves, is renamed or is removed with its repository"
 
+LONG_BRANCH = "feature/cache/drop-each-entry-when-its-branch-moves-is-renamed-or-is-removed-with-its-repository"
+
 
 def summary(title="Cache the branch lookups"):
     body = "Cache the branch lookups.\n\n- One entry for each branch\n- No read after removal\n\n" + LONG
     html = f"<p>Cache the branch lookups.</p><ul><li>One entry for each branch</li><li>No read after removal</li></ul><p>{LONG}</p>"
     return {"title": title, "body": body, "bodyHTML": html, "state": "OPEN",
             "isDraft": False, "createdAt": AT, "author": actor("fixture-author"),
-            "headRefName": "branch-cache", "baseRefName": "main", "additions": sum(counts(change, lines)[0] for _, change, lines in FILES),
+            "headRefName": "branch-cache" if title != LONG_TITLE else LONG_BRANCH, "baseRefName": "main", "additions": sum(counts(change, lines)[0] for _, change, lines in FILES),
             "deletions": sum(counts(change, lines)[1] for _, change, lines in FILES),
             "changedFiles": len(FILES), "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED", "reviewDecision": "REVIEW_REQUIRED",
             "commits": {"totalCount": 1},

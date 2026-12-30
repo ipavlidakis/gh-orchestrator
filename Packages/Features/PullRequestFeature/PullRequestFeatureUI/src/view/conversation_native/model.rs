@@ -45,8 +45,7 @@ pub(super) struct Face {
     pub muted: bool,
     /// In the foreground colour, on a line that is secondary.
     pub strong: bool,
-    /// A link that looks as the text around it.
-    pub quiet: bool,
+    pub quiet: bool, // A link that looks as the text around it.
 }
 
 impl Face {

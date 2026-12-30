@@ -40,6 +40,12 @@ use gpui::{
     prelude::*, px,
 };
 
+/// The drawn Conversation, with the version and header that it shows.
+type ShownConversation = (
+    (u64, Option<conversation_native::Head>),
+    gpui::Entity<conversation_native::ConversationView>,
+);
+
 pub struct Viewer {
     pub id: u64,
     pub state: State,
@@ -53,10 +59,7 @@ pub struct Viewer {
     announced_refresh: bool,
     conversation_sent: Option<((u64, u64, bool), serde_json::Value)>,
     /// The Conversation that the viewer draws itself, and the version that it shows.
-    conversation_view: Option<(
-        (u64, Option<conversation_native::Head>),
-        gpui::Entity<conversation_native::ConversationView>,
-    )>,
+    conversation_view: Option<ShownConversation>,
     pub sidebar: Sidebar,
     sidebar_scroll: ScrollHandle,
     file_sidebar_width: f32,
