@@ -251,6 +251,10 @@ def mutation(name, variables):
         DONE.add("closed")
         status = {"state": "CLOSED", "isDraft": False, "isArchived": False, "locked": False}
         return {"data": {"action": {"pullRequest": {**revision(), **status}}}}
+    if name == "PRMerge":
+        DONE.add("merged")
+        return {"data": {"action": {"pullRequest": {"id": revision()["id"], "state": "MERGED",
+                                                    "autoMergeRequest": None}}}}
     DONE.add(variables["input"]["path"])
     return {"data": {"action": {"pullRequest": revision()}}}
 
@@ -270,6 +274,12 @@ def reply(query, mode=None):
     if "viewerCanClose" in query:
         pull.update(summary(LONG_TITLE) if mode == "long" else summary())
         pull["viewerDidAuthor"] = mode == "own"
+        if mode in ("mergeable", "mergelost"):
+            pull.update(state="MERGED" if "merged" in DONE else "OPEN", mergeStateStatus="CLEAN",
+                        isMergeQueueEnabled=False, viewerCanMergeAsAdmin=False, viewerCanEnableAutoMerge=False,
+                        repository={"viewerPermission": "WRITE", "squashMergeAllowed": True,
+                                    "mergeCommitAllowed": False, "rebaseMergeAllowed": False,
+                                    "autoMergeAllowed": False})
         if mode == "pictures":
             pull["bodyHTML"] = PICTURES
         if mode == "picker":

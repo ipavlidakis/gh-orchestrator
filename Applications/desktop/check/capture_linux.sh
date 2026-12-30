@@ -524,6 +524,27 @@ if open_viewer "-lines"; then
     press Escape
 fi
 close_viewer
+# A merge: the question, one press that says no, then one merge of the head that the
+# person saw. A lost answer is not sent again.
+for failure in mergeable mergelost; do
+    serve "$failure"
+    if open_viewer "-$failure"; then
+        sleep 3
+        # The Merge status section, then back to its merge button.
+        press Tab Tab Tab Return
+        sleep 3
+        press shift+Tab shift+Tab shift+Tab shift+Tab shift+Tab Return
+        shot "$failure-question"
+        press Return
+        press Return
+        press Tab Tab Return
+        sleep 4
+        shot "$failure-sent"
+    fi
+    close_viewer
+    [[ $(grep -c "^merge: $(printf 'a%.0s' {1..40})\$" "$out/server-$backend-$scheme.log") == $([[ $failure == mergeable ]] && echo 1 || echo 2) ]] ||
+        failures+=("$failure: not one merge of the head")
+done
 [[ $(grep -c "^review: APPROVE $(printf 'a%.0s' {1..40})\$" "$out/server-$backend-$scheme.log") == 2 ]] ||
     failures+=("reviews: not one approval of the head for each run")
 [[ $(grep -c '^review: ' "$out/server-$backend-$scheme.log") == 2 ]] || failures+=("reviews: more than the approvals")

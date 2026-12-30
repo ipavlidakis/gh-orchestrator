@@ -328,10 +328,12 @@ fn merge_cards(host: crate::host::NativeHost, cx: &mut TestAppContext) -> Vec<St
 }
 
 #[gpui::test]
-fn each_state_of_the_drawn_merge_card_offers_no_merge(cx: &mut TestAppContext) {
+fn each_state_of_the_drawn_merge_card_offers_its_changes(cx: &mut TestAppContext) {
     let trees = merge_cards(drawn_host(), cx);
-    for tree in &trees {
-        for write in MERGE_WRITES {
+    for write in MERGE_WRITES {
+        assert!(trees[0].contains(write), "{write}");
+        // Nothing to merge once it is merged or closed.
+        for tree in &trees[5..] {
             assert!(!tree.contains(write), "{write}: {tree}");
         }
     }
