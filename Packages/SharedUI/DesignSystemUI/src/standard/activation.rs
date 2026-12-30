@@ -125,14 +125,20 @@ struct Tooltip {
 }
 
 impl Render for Tooltip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // An open menu covers its button. The tooltip would lie over the menu.
+        if crate::menu_is_open(window, cx) {
+            return div().into_any_element();
+        }
         surface(self.palette)
+            .debug_selector(|| "gh-tooltip".into())
             .h(px(22.))
             .px_2()
             .rounded(px(5.))
             .shadow_sm()
             .text_size(px(11.))
             .child(self.title.clone())
+            .into_any_element()
     }
 }
 

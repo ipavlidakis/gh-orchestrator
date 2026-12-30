@@ -9,7 +9,14 @@ struct Page {
 
 impl Render for Page {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        root(div().size_full(), &self.focus, cx)
+        let button = div()
+            .id("button")
+            .absolute()
+            .left(px(200.))
+            .top(px(200.))
+            .size(px(20.));
+        let button = crate::tooltip(button, "Filters".into(), Palette::new(false, true));
+        root(div().size_full().child(button), &self.focus, cx)
     }
 }
 
@@ -230,4 +237,16 @@ fn a_shortcut_hint_uses_the_names_of_this_system() {
         control: false,
     };
     assert_eq!(shortcut_hint(&shortcut), "Ctrl+Shift+R");
+}
+
+#[gpui::test]
+fn an_open_menu_hides_the_tooltip(cx: &mut TestAppContext) {
+    let (_, cx) = page(cx);
+    cx.simulate_mouse_move(point(px(210.), px(210.)), None, Modifiers::none());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("gh-tooltip").is_some());
+
+    show(at(200., 200.), entries(), cx);
+    assert!(cx.debug_bounds("gh-tooltip").is_none());
 }

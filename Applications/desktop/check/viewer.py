@@ -163,7 +163,8 @@ def threads():
             '<tr><td class="blob-num"></td><td class="blob-code-inner blob-code-addition">entries[branch.head] = entry</td></tr>'
             "</tbody></table>")
     first = comment(3, "reviewer", question, bodyHTML=html)
-    reply = comment(4, "fixture-author", "Yes, `store` replaces it.")
+    reply = comment(4, "fixture-author", "Yes, `store` replaces it.",
+                    bodyHTML="<p>Yes, <code>store</code> replaces it.</p>")
     return {"pageInfo": PAGE, "nodes": [{
         "id": "thread", "path": FILES[0][0], "line": 2, "diffSide": "RIGHT", "isResolved": "resolved" in DONE,
         "viewerCanResolve": "resolved" not in DONE, "viewerCanUnresolve": "resolved" in DONE,
