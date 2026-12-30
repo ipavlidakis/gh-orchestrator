@@ -162,7 +162,7 @@ impl Viewer {
             }));
         let mut actions = toolbar_controls(gh_design_system::row().gap_1())
             .child(progress)
-            .when(!files && !self.host.read_only, |actions| {
+            .when(!files, |actions| {
                 actions.child(self.merge_button(p, compact))
             });
         if self.host.read_only {
