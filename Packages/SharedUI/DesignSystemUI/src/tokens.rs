@@ -79,9 +79,18 @@ pub mod family {
         CHOSEN_SANS.get().copied().unwrap_or(SYSTEM)
     }
 
+    /// Prints the Linux text face. The capture check reads this line, to see
+    /// that bold text is drawn.
+    pub fn report(cx: &App) {
+        if cfg!(target_os = "linux") {
+            let (regular, bold) = sans_widths(cx);
+            println!("sans: {}, regular {regular}, bold {bold}", sans());
+        }
+    }
+
     /// How wide a word is in the text face, at weight 400 and at weight 600.
     /// The two are the same when the system draws no bold.
-    pub fn sans_widths(cx: &App) -> (f32, f32) {
+    fn sans_widths(cx: &App) -> (f32, f32) {
         let text = cx.text_system();
         let width = |weight| {
             let mut face = font(sans());
