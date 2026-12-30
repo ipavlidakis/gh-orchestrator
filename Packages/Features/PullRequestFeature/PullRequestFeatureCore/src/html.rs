@@ -50,6 +50,54 @@ pub fn parse(html: &str) -> Result<Document, TooLarge> {
     })
 }
 
+/// The first line of text in `html`, without marks, for a row that shows one line.
+pub fn first_line(html: &str) -> Option<String> {
+    parse(html).ok()?.blocks.iter().find_map(block_line)
+}
+
+fn block_line(block: &Block) -> Option<String> {
+    match block {
+        Block::Paragraph { content, .. }
+        | Block::Heading { content, .. }
+        | Block::Code { content, .. } => inline_line(content),
+        Block::Quote(blocks) => blocks.iter().find_map(block_line),
+        Block::Alert { title, content, .. } => {
+            inline_line(title).or_else(|| content.iter().find_map(block_line))
+        }
+        Block::List { items, .. } => items.iter().flatten().find_map(block_line),
+        Block::Snippet(lines) => lines.iter().find_map(|line| inline_line(&line.content)),
+        Block::Table(rows) => rows
+            .iter()
+            .flatten()
+            .flat_map(|cell| &cell.content)
+            .find_map(block_line),
+        Block::Details {
+            summary, content, ..
+        } => inline_line(summary).or_else(|| content.iter().find_map(block_line)),
+        Block::Rule | Block::Anchor(_) => None,
+    }
+}
+
+fn inline_line(content: &[Inline]) -> Option<String> {
+    fn push(content: &[Inline], out: &mut String) {
+        for inline in content {
+            match inline {
+                Inline::Text(text) => out.push_str(text),
+                Inline::Styled { content, .. } | Inline::Link { content, .. } => push(content, out),
+                Inline::Image { alt, .. } => out.push_str(alt),
+                Inline::Break => out.push('\n'),
+                Inline::Media { .. } | Inline::Checkbox { .. } | Inline::Anchor(_) => {}
+            }
+        }
+    }
+    let mut text = String::new();
+    push(content, &mut text);
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_owned)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
     Left,

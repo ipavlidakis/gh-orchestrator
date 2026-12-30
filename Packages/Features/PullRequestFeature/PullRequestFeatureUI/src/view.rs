@@ -9,6 +9,7 @@ mod conversation;
 pub mod conversation_native;
 mod documents;
 mod drawn;
+mod excerpts;
 mod files;
 mod menus;
 mod merge;
@@ -85,6 +86,7 @@ pub struct Viewer {
     sheet: Option<composer::Sheet>,
     question: Option<close::Question>,
     comments_scroll: ScrollHandle,
+    excerpts: excerpts::Excerpts,
     /// The requested pictures of accounts.
     avatars: pictures::Pictures,
     /// The pictures of the bodies.
@@ -134,6 +136,7 @@ impl Viewer {
             sheet: None,
             question: None,
             comments_scroll: ScrollHandle::new(),
+            excerpts: Default::default(),
             avatars: Default::default(),
             shots: std::rc::Rc::new(pictures::Shots::new(id, host.load_image)),
             reread: false,

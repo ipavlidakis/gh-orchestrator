@@ -203,8 +203,13 @@ impl Viewer {
         let excerpt = row.first.map_or_else(
             || "The comments in this thread are not available.".to_owned(),
             |comment| {
-                let line = comment.body.lines().find(|line| !line.trim().is_empty());
-                line.map_or_else(String::new, |line| (self.host.thread_title)(line))
+                // GitHub's HTML has the text without the Markdown marks.
+                let html = comment.body_html.as_deref();
+                let html = html.and_then(|html| self.excerpts.line(&comment.id, html));
+                html.unwrap_or_else(|| {
+                    let line = comment.body.lines().find(|line| !line.trim().is_empty());
+                    line.map_or_else(String::new, |line| (self.host.thread_title)(line))
+                })
             },
         );
         let (status, tone) = if thread.is_resolved {
