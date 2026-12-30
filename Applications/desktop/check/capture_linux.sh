@@ -138,6 +138,9 @@ requests() { grep -c '^request:' "$out/server-$backend-$scheme.log" || true; }
 before=$(requests)
 run "$here/no-such-gh" missing-gh
 [[ $(requests) == "$before" ]] || { echo 'The app sent a request without gh.' >&2; exit 1; }
+# It owns the bus name until it ends.
+kill "$app_pid"
+wait "$app_pid" 2>/dev/null || true
 # Without a session bus the app still starts.
 DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/no-bus" GHO_FIXTURE_GH="$here/gh" \
     "$binary" > "$out/app-$backend-no-bus-$scheme.log" 2>&1 &
