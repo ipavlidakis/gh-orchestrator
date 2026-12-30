@@ -44,6 +44,10 @@ pub trait ShellHost {
     fn version(&self) -> &str {
         ""
     }
+    /// Whether the dashboard takes the size of its window.
+    fn fills_window(&self) -> bool {
+        false
+    }
     fn visible(&self, window: &Window) -> bool;
     /// Shows or hides the dashboard and returns whether it is visible.
     fn show_dashboard(&self, window: &Window, show: bool, height: f32, restore_focus: bool)

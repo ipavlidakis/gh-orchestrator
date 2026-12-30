@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fail when a capture of the proof window is blank or lacks its content.
 
-Usage: check_window.py capture.png [text-minimum] | check_window.py --self-test
-A window with one short message needs a lower minimum for its text.
+Usage: check_window.py capture.png [text-minimum|dark] | check_window.py --self-test
+A window with one short message needs a lower minimum for its text. A dark window
+has other colours, so only its darkness and that it is filled are checked.
 Reads 8-bit RGB or RGBA PNG files with the standard library only.
 """
 
@@ -64,12 +65,20 @@ def pixels(data):
             yield (line[x], line[x + 1], line[x + 2])
 
 
-def problems(data, text_minimum=None):
+def problems(data, text_minimum=None, dark=False):
     counts = Counter(pixels(data))
     found = []
     # Anti-aliased text and corners give many shades. A blank window gives one.
     if len(counts) < 32:
         found.append(f"only {len(counts)} distinct colours")
+    # A part of the window that the app does not draw stays black.
+    if counts[(0, 0, 0)] > 5000:
+        found.append(f"{counts[(0, 0, 0)]} black pixels: the window is not filled")
+    if dark:
+        common = counts.most_common(1)[0][0]
+        if max(common) > 80:
+            found.append(f"the window is not dark: {common}")
+        return found
     for name, (wanted, minimum) in EXPECTED.items():
         if name == "text" and text_minimum is not None:
             minimum = text_minimum
@@ -128,6 +137,10 @@ if __name__ == "__main__":
         self_test()
     else:
         with open(sys.argv[1], "rb") as file:
-            found = problems(file.read(), *map(int, sys.argv[2:3]))
+            option = sys.argv[2:3]
+            if option == ["dark"]:
+                found = problems(file.read(), dark=True)
+            else:
+                found = problems(file.read(), *map(int, option))
         print("\n".join(found) or "capture shows the proof window")
         sys.exit(bool(found))
