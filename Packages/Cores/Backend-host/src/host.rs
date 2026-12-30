@@ -2,7 +2,9 @@
 
 use crate::Config;
 use crate::engine::{self, Input, Output, Reply};
-use gh_backend::{Backend, Completion, Message, Scope, ScopeId, Success, Ticket, dashboard};
+use gh_backend::{
+    Backend, Completion, Message, Scope, ScopeId, Success, Ticket, category_tag, dashboard,
+};
 use gh_models::dashboard::Authority;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -143,7 +145,11 @@ impl HostBackend {
 }
 
 impl Backend for HostBackend {
-    fn open(&self, _: Scope) -> Option<ScopeId> {
+    fn open(&self, scope: Scope) -> Option<ScopeId> {
+        let category = match scope {
+            Scope::Dashboard(category) => Some(category_tag(category)),
+            _ => None,
+        };
         let mut state = self.state.borrow_mut();
         if state.closed || state.scopes.len() >= MAX_SCOPES {
             return None;
@@ -155,6 +161,7 @@ impl Backend for HostBackend {
         let _ = self.input.send(Input::Open {
             scope: id,
             epoch: state.epoch,
+            category,
         });
         Some(ScopeId(id))
     }

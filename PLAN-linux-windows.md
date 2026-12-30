@@ -79,7 +79,7 @@
 
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
-- owner: `ipavlidakis` (worker, slice 1: session commands)
+- owner: `ipavlidakis` (worker, slice 1: session commands; slice 2a: dashboard read path)
 - depends_on: `P0`
 - goal: replace the Swift layer between the UI and the Rust GitHub logic (HTTP, JSON messages, sessions, `gh` credentials) with one in-process Rust host. Linux and Windows use it first. macOS moves to it after parity.
 - design:
@@ -91,21 +91,27 @@
   - On macOS arm64: 17 host tests, the bridge's 49 tests on 1.91.1, Clippy, formatting and the architecture check passed. The staticlib exports the same `gh_` symbols.
   - [Golden replies](Packages/Cores/Backend-host/tests/fixtures/README.md) from the signed loopback app equal the host's replies.
   - [Runner results at `227a8b1`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52650272304): `ubuntu-latest` and `windows-latest` passed the portable workflow, with the host tests.
+- slice 2a scope: the session epoch on every scoped request, then `configure`, `synchronize`, `refresh`, cancel and the session end on a rejected token.
+- slice 2a verification:
+  - On macOS arm64: 29 host tests, the workspace tests and Clippy on 1.100.0, formatting and the architecture check passed. No runner has built it.
+  - Dashboard golden replies from the signed loopback app equal the host's replies.
+  - Verified in the Swift host: it ends the session when a `gh` read fails during a reconnect. The Rust host does the same.
+- next, slice 2b: `dashboardChecks`. It needs a Rust conversion trait in the bridge facade and the `DashboardDetails` codec.
+- slice 2a gaps:
+  - `configure` with an enabled notification rule returns `unavailable`. Notification polls need NFC normalization, a new dependency, so it is an owner decision.
+  - The UI also synchronizes a diagnostics scope. The host returns `unavailable`.
+  - No golden reply for the `unavailable` wire reply or for two `status` calls that race at launch. A host test covers the race.
+  - At the pending-request limit, the host returns no request, as the Swift ABI does. `capacityExceeded` is not a wire reply there.
 - follow-on notes:
   - The bridge asks its host for date, URL and collation conversions. The facade fails each one (`ponytail:` in `host.rs`). Dashboard or Settings needs a Rust conversion trait first. Collation can need a new dependency, so ask the owner.
   - TLS trusts the `webpki-roots` set, not the system store. A network with a private certificate authority needs `ureq`'s `platform-verifier`, a new dependency.
   - `ureq` 3.6 uses `aws-lc-rs` for `rustls`. On Windows it assembles with NASM, and silently uses prebuilt objects when NASM is missing. The runner has NASM 2.16.01, so the workflow reports which one it found.
   - `gh` install locations on Linux and Windows are not yet checked on a real desktop.
-  - A rejected token in a later read must make `status` read `gh` again. The first read command adds this.
   - The C entry points and the facade each hold the body bound, the attempt counter and `wake_ms`. Share them later.
   - A request that is blocked in `ureq` keeps its thread and token until the transport timeout (12 s), also after cancel and shutdown.
 - required later:
-  - Before the first scoped command: each submit carries the scope id and a session epoch, and the engine rejects a mismatch.
   - Before release (P5a) and macOS adoption: the system trust store and proxy support. The trust store needs a new dependency, so it is an owner decision.
   - Before release: a production build cannot use `Endpoint::Loopback` with `GitHubCli` credentials.
-- golden gaps:
-  - No golden reply for `cancelled`, `staleGeneration`, `capacityExceeded`, `unavailable`, `invalidMessage`, a `status` on a scope other than the root, a `status` with a stale authority, or two `status` calls that race at launch.
-  - Not verified against the Swift host: that it ends the session when a `gh` read fails during a reconnect.
 - Swift to rewrite for later slices (lines at `a18479e`, to split the assignments):
 
 | Slice | Swift codecs in `XPC/Service` | Lines | Also |

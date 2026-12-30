@@ -114,9 +114,19 @@ impl Engine {
             Err(TransportError::Overflow) => (1, Vec::new(), Vec::new()),
             Err(_) => (0, Vec::new(), Vec::new()),
         };
+        // The bridge drops a rejected account's work, so its waiting requests end first.
+        let rejected = code == 401 && self.check.is_none();
+        if rejected && let Some(session) = &mut self.session {
+            for ticket in session.dashboard.drain() {
+                self.fail(ticket, "signedOut");
+            }
+        }
         if self.apply(scope, HTTP, code, attempt, &headers, &body) != 0 {
             // The bridge refused this response, for example an informational status.
             self.apply(scope, HTTP, 0, attempt, &[], &[]);
+        }
+        if rejected {
+            self.end_session();
         }
     }
 }

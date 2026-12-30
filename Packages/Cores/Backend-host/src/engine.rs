@@ -5,7 +5,7 @@ use crate::transport::{Response, TransportError};
 use crate::{Config, Endpoint};
 use gh_rust_backend_bridge::host::{HostBridge, HostCommand, HostEvent, HostScope};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -13,6 +13,9 @@ use std::time::Duration;
 use uuid::Uuid;
 
 mod attempts;
+mod dashboard;
+
+use dashboard::{Dashboard, Feed, Query};
 
 /// `GH_BRIDGE_MAX_PENDING`. It also bounds the worker threads, abandoned ones included.
 const MAX_WORKERS: usize = 16;
@@ -20,10 +23,12 @@ const MAX_WORKERS: usize = 16;
 // `BackendBridge.h`.
 const INSTALL: u32 = 1;
 const RETIRE: u32 = 4;
+const CANCEL: u32 = 6;
 const SUBMIT: u32 = 5;
 const HTTP: u32 = 7;
 const WAKE: u32 = 8;
 const CLOSE: u32 = 9;
+const SCHEDULER: u32 = 19;
 const START: u32 = 1;
 const ABORT: u32 = 2;
 const TERMINAL: u32 = 3;
@@ -55,6 +60,8 @@ pub(crate) enum Input {
     Open {
         scope: u64,
         epoch: u64,
+        /// The category of a dashboard scope.
+        category: Option<&'static str>,
     },
     Close(u64),
     Submit {
@@ -104,6 +111,7 @@ struct Session {
     login: String,
     authority: Uuid,
     scope: HostScope,
+    dashboard: Dashboard,
 }
 
 /// A token whose account GitHub has not confirmed yet.
@@ -122,7 +130,9 @@ struct Engine {
     /// How many session changes the caller has been told about.
     epoch: u64,
     /// Scopes opened in the current session.
-    scopes: BTreeSet<u64>,
+    feeds: BTreeMap<u64, Feed>,
+    /// The scheduler command in flight.
+    query: Query,
     session: Option<Session>,
     check: Option<Check>,
     /// Session changes that still wait for `gh`, with their cancel flags.
@@ -162,7 +172,8 @@ pub(crate) fn start(
             bridge: HostBridge::new(runtime),
             runtime,
             epoch: 0,
-            scopes: BTreeSet::new(),
+            feeds: BTreeMap::new(),
+            query: None,
             session: None,
             check: None,
             reading: BTreeMap::new(),
@@ -181,7 +192,7 @@ pub(crate) fn start(
 impl Engine {
     fn run(mut self, input: Receiver<Input>) {
         loop {
-            let wake_ms = self.bridge.wake_ms();
+            let wake_ms = self.next_wake();
             let received = if wake_ms == 0 {
                 input.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
@@ -191,13 +202,17 @@ impl Engine {
                 input.recv_timeout(Duration::from_millis(wait))
             };
             match received {
-                Ok(Input::Open { scope, epoch }) => {
+                Ok(Input::Open {
+                    scope,
+                    epoch,
+                    category,
+                }) => {
                     if epoch == self.epoch {
-                        self.scopes.insert(scope);
+                        self.feeds.insert(scope, Feed::new(category));
                     }
                 }
                 Ok(Input::Close(scope)) => {
-                    self.scopes.remove(&scope);
+                    self.feeds.remove(&scope);
                 }
                 Ok(Input::Submit {
                     ticket,
@@ -210,7 +225,7 @@ impl Engine {
                     if scope != 0 && epoch != self.epoch {
                         self.reply(ticket, Err(backend_failure("staleGeneration")));
                     } else {
-                        self.submit(ticket, scope == 0, authority, &command);
+                        self.submit(ticket, scope, authority, &command);
                     }
                 }
                 Ok(Input::Cancel(ticket)) => self.cancel(ticket),
@@ -221,12 +236,14 @@ impl Engine {
                     result,
                 }) => self.http(account, attempt, result),
                 Err(RecvTimeoutError::Timeout) => {
-                    if let Some(scope) = self.scope() {
+                    let due = self.bridge.wake_ms() != 0;
+                    if let Some(scope) = self.scope().filter(|_| due) {
                         self.apply(scope, WAKE, 0, 0, &[], &[]);
                     }
                 }
                 Ok(Input::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             }
+            self.flush();
         }
         // Every worker drops its token at its next check. A request that is blocked in `ureq`
         // keeps it until the transport timeout.
@@ -252,7 +269,12 @@ impl Engine {
         }
     }
 
-    fn submit(&mut self, ticket: u64, root: bool, authority: Option<Uuid>, command: &Value) {
+    fn fail(&self, ticket: u64, reason: &str) {
+        self.reply(ticket, Err(backend_failure(reason)));
+    }
+
+    fn submit(&mut self, ticket: u64, scope: u64, authority: Option<Uuid>, command: &Value) {
+        let root = scope == 0;
         let empty = |name| {
             command.get(name).is_some_and(|value| value == &json!({}))
                 && command.as_object().is_some_and(|object| object.len() == 1)
@@ -265,9 +287,7 @@ impl Engine {
         } else if self.check.is_some() {
             self.reply(ticket, Err(backend_failure("unavailable")));
         } else if !empty("status") {
-            // ponytail: this slice has the session commands only. Dashboard, viewer and
-            // settings commands join with their codecs.
-            self.reply(ticket, Err(backend_failure("unavailable")));
+            self.dashboard_command(ticket, scope, authority, command);
         } else if root && self.session.is_none() {
             self.read_token(ticket, Kind::Status(authority));
         } else {
@@ -317,12 +337,15 @@ impl Engine {
             self.reply(check.ticket, Err(backend_failure("staleGeneration")));
         }
         self.epoch += 1;
-        self.scopes.clear();
+        self.feeds.clear();
         if self.output.send(Output::SessionChanging).is_err() {
             return;
         }
         // The old account ends before GitHub sees the new token.
-        if let Some(session) = self.session.take() {
+        if let Some(mut session) = self.session.take() {
+            for other in session.dashboard.drain() {
+                self.fail(other, "staleGeneration");
+            }
             self.retire(session.scope);
         }
         let token = match token {
@@ -375,6 +398,8 @@ impl Engine {
             .is_some_and(|check| check.ticket == ticket)
         {
             self.fail_check(backend_failure("cancelled"));
+        } else {
+            self.cancel_dashboard(ticket);
         }
     }
 
@@ -415,8 +440,18 @@ impl Engine {
         }
     }
 
-    /// The end of the account check.
+    /// The end of the account check, a scheduler query or a refresh.
     fn terminal(&mut self, event: &HostEvent) {
+        if let Some((token, answer)) = &mut self.query
+            && *token == event.token
+        {
+            *answer = Some(match event.code {
+                0 => Ok(event.bytes.clone()),
+                code => Err(code),
+            });
+            return;
+        }
+        self.refreshed(event.token, event.code);
         if self
             .check
             .as_ref()
@@ -443,6 +478,7 @@ impl Engine {
             login: login.clone(),
             authority: Uuid::new_v4(),
             scope: check.scope,
+            dashboard: Dashboard::new(),
         });
         let reply = match check.kind {
             Kind::Connect => Ok((None, json!({"authorized": {"account": login}}))),

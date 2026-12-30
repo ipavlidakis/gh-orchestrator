@@ -1710,6 +1710,7 @@ dependencies = [
  "gh_backend",
  "gh_models",
  "gh_rust_backend_bridge",
+ "gh_settings",
  "serde_json",
  "ureq",
  "uuid",
