@@ -76,7 +76,7 @@ impl Platform for WindowsPlatform {
     }
 
     fn compare_names(&self, left: &str, right: &str) -> Ordering {
-        native::compare_names(left, right)
+        gh_platform::compare_repository_names(left, right)
     }
 }
 
