@@ -170,5 +170,5 @@
   - An off-screen render on macOS showed both menus inside the window.
   - macOS render fixture, with the menu replaced by a 3 s event-tracking loop that redraws GPUI: six choose and dismiss rounds through `ShowMenu` and `MenuPort` without a borrow panic.
   - Not run: the window proof and its injected input on Linux and Windows, a screen reader.
-- before merge:
+- before the next macOS release:
   - A person opens one real macOS menu, chooses an item and dismisses it once. The check above did not use real mouse or keyboard tracking.
