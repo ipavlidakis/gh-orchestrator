@@ -2,8 +2,8 @@
 //! links for assistive technology.
 
 use gpui::{
-    App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, Role,
-    StyledText, TextLayout, TextRun, Window, accesskit,
+    App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId, LayoutId, Pixels,
+    Role, StyledText, TextLayout, TextRun, Window, accesskit, fill, px,
 };
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
@@ -27,6 +27,9 @@ pub(super) struct Selectable {
     pub plain: String,
     pub links: Vec<Range<usize>>,
     pub heading: Option<u8>,
+    /// Inline code, which has a rounded box of this colour behind it.
+    pub chips: Vec<Range<usize>>,
+    pub chip: Hsla,
     /// Set on the summary of a `details`.
     pub expanded: Option<bool>,
     pub registry: Registry,
@@ -60,6 +63,8 @@ impl Selectable {
             plain: plain.to_owned(),
             links: Vec::new(),
             heading: None,
+            chips: Vec::new(),
+            chip: Hsla::default(),
             expanded: None,
             registry,
             press: None,
@@ -195,9 +200,50 @@ impl Element for Selectable {
                 });
             }
         }
+        let layout = self.inner.layout().clone();
+        for range in &self.chips {
+            for part in lines(&layout, bounds, &self.plain, range) {
+                window.paint_quad(fill(part, self.chip).corner_radii(px(4.)));
+            }
+        }
         self.inner
             .paint(None, inspector, bounds, &mut (), &mut (), window, cx);
     }
+}
+
+/// The boxes of a range, one for each line that it is on. Each is 2 points
+/// wider than its text on both sides.
+fn lines(
+    layout: &TextLayout,
+    bounds: Bounds<Pixels>,
+    plain: &str,
+    range: &Range<usize>,
+) -> Vec<Bounds<Pixels>> {
+    let height = layout.line_height();
+    let mut out: Vec<(Pixels, Pixels, Pixels)> = Vec::new();
+    for (at, letter) in plain[range.clone()].char_indices() {
+        let at = range.start + at;
+        let (Some(from), Some(to)) = (
+            layout.position_for_index(at),
+            layout.position_for_index(at + letter.len_utf8()),
+        ) else {
+            continue;
+        };
+        // The first letter of a wrapped line starts at its left edge.
+        let left = if to.y > from.y { bounds.left() } else { from.x };
+        match out.last_mut() {
+            Some(line) if line.0 == to.y => line.2 = to.x,
+            _ => out.push((to.y, left, to.x)),
+        }
+    }
+    out.into_iter()
+        .map(|(top, left, right)| {
+            Bounds::from_corners(
+                gpui::point(left - px(2.), top + px(1.)),
+                gpui::point(right + px(2.), top + height - px(1.)),
+            )
+        })
+        .collect()
 }
 
 /// The box around a range. One that wraps spans the width of its text.

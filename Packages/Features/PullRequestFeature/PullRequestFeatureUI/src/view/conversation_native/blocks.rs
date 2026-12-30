@@ -5,13 +5,13 @@ use super::{
     model::{Cell, Item, Node, Piece},
     render::{Painter, SIZE, aligned, key},
 };
-use gh_design_system::{column, disclosure, radius};
+use gh_design_system::{column, disclosure};
 use gpui::{
     AnyElement, Div, ElementId, FontWeight, MouseButton, Stateful, accesskit, div, prelude::*, px,
 };
 
-/// Text that is wider than this wraps inside its table cell.
-const CELL_WIDTH: f32 = 360.;
+/// A table scrolls sideways when its columns would be narrower than this.
+const COLUMN_WIDTH: f32 = 90.;
 const LINE: f32 = 21.;
 
 impl Painter<'_, '_> {
@@ -47,16 +47,16 @@ impl Painter<'_, '_> {
 
     fn item(&mut self, item: &Item, position: usize, count: usize) -> AnyElement {
         let index = first_text(&item.content).unwrap_or(position);
+        // Text starts 26 points into the list, as the padding of the page.
+        let ordered = item.marker != "•" && item.task.is_none();
         let marker = div()
             .flex_none()
-            .w(px(if item.marker == "•" || item.task.is_some() {
-                16.
-            } else {
-                22.
-            }))
+            .w(px(if ordered { 20. } else { 18. }))
             .h(px(LINE))
             .flex()
-            .items_center();
+            .items_center()
+            .justify_end()
+            .when(!ordered && item.task.is_none(), |view| view.pr(px(3.)));
         let marker = match item.task {
             // Read only: task toggles are not a part of this proof.
             Some(checked) => {
@@ -66,12 +66,12 @@ impl Painter<'_, '_> {
                     .size(px(13.))
                     .rounded(px(3.))
                     .border_1()
-                    .border_color(if checked { p.accent } else { p.secondary })
+                    .border_color(if checked { p.link } else { p.secondary })
                     .flex()
                     .items_center()
                     .justify_center()
                     .when(checked, |view| {
-                        view.bg(p.accent)
+                        view.bg(p.link)
                             .text_color(p.card)
                             .text_size(px(10.))
                             .font_weight(FontWeight::BOLD)
@@ -87,14 +87,15 @@ impl Painter<'_, '_> {
                     .flex()
                     .items_center()
                     .h(px(LINE))
-                    .w(px(16.))
+                    .w(px(18.))
                     .flex_none()
+                    .justify_end()
                     .child(box_)
                     .into_any_element()
             }
             None if item.marker == "•" => {
                 let color = self.color;
-                let dot = div().size(px(6.));
+                let dot = div().size(px(5.));
                 let dot = match self.depth {
                     1 => dot.rounded_full().bg(color),
                     2 => dot.rounded_full().border_1().border_color(color),
@@ -115,14 +116,20 @@ impl Painter<'_, '_> {
             .aria_size_of_set(count)
             .flex()
             .items_start()
-            .gap_2()
+            .map(|view| {
+                if ordered {
+                    view.gap_1p5()
+                } else {
+                    view.gap_2()
+                }
+            })
             .child(marker)
             .child(content)
             .into_any_element()
     }
 
-    /// Columns take the width of their content. A table that is wider than
-    /// the card scrolls sideways.
+    /// Columns take the width of their content and wrap to fit the card. A
+    /// table with too many columns for that scrolls sideways.
     pub(super) fn table(&mut self, rows: &[Vec<Cell>]) -> AnyElement {
         let p = self.p;
         let columns = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
@@ -150,12 +157,12 @@ impl Painter<'_, '_> {
                     self.role("conversation-cell", id << 8 | cells.len(), role)
                         .aria_row_index(row)
                         .aria_column_index(column)
-                        .max_w(px(CELL_WIDTH))
+                        .min_w_0()
                         .px_3()
-                        .py_1()
+                        .py_2()
                         .when(row > 0, |view| view.border_t_1().border_color(p.border))
                         .when(column > 0, |view| view.border_l_1().border_color(p.border))
-                        .when(row % 2 == 1, |view| view.bg(p.foreground.opacity(0.04)))
+                        .when(row > 0 && row % 2 == 0, |view| view.bg(p.code))
                         .when(header, |view| view.font_weight(FontWeight::SEMIBOLD))
                         .children(content),
                 );
@@ -165,12 +172,11 @@ impl Painter<'_, '_> {
             .role("conversation-table", id, accesskit::Role::Table)
             .aria_row_count(rows.len())
             .aria_column_count(columns)
-            .flex_none()
+            .min_w(px(COLUMN_WIDTH * columns as f32))
             .grid()
             .grid_cols_max_content(u16::try_from(columns).unwrap_or(u16::MAX))
             .border_1()
             .border_color(p.border)
-            .rounded(px(radius::CONTROL))
             .children(cells);
         div()
             .id(ElementId::NamedInteger(

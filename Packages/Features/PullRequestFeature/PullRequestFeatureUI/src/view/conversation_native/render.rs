@@ -5,7 +5,7 @@ use super::{
     model::{Body, Face, Kind, Node, Text},
     text::Selectable,
 };
-use gh_design_system::{Palette, column, family, radius, typography};
+use gh_design_system::{Palette, column, family, typography};
 use gpui::{
     AnyElement, Context, Div, FontStyle, FontWeight, Hsla, Rgba, StrikethroughStyle, TextRun,
     UnderlineStyle, div, font, prelude::*, px, rgb,
@@ -24,13 +24,11 @@ pub(super) struct Marks {
 }
 
 /// Splits a text where its look changes.
-/// `block` is a code block, which has one background behind all of it.
 pub(super) fn runs(
     text: &Text,
     marks: &Marks,
     p: Palette,
     dark: bool,
-    block: bool,
     plain: Rgba,
 ) -> Vec<TextRun> {
     let mut cuts = vec![0, text.text.len()];
@@ -64,7 +62,7 @@ pub(super) fn runs(
                 Some(Token::Keyword) => p.danger,
                 Some(Token::String) => pick(0x0969da, 0x58a6ff),
                 Some(Token::Constant) => pick(0x8250df, 0xd2a8ff),
-                None if link => p.accent,
+                None if link => p.link,
                 None if face.strong => p.foreground,
                 None if face.muted => p.secondary,
                 None if face.placeholder => p.secondary,
@@ -79,9 +77,7 @@ pub(super) fn runs(
                     Some(Change::Added) => Some(p.success.opacity(0.14).into()),
                     Some(Change::Removed) => Some(p.danger.opacity(0.14).into()),
                     Some(Change::Context) => None,
-                    None if (face.code && !block) || face.placeholder => {
-                        Some(p.foreground.opacity(0.07).into())
-                    }
+                    None if face.placeholder => Some(p.code.into()),
                     None => None,
                 }
             };
@@ -124,10 +120,11 @@ pub(super) struct Painter<'a, 'b> {
 }
 
 impl Painter<'_, '_> {
+    /// `block` is a code block, which has one background behind all of it.
     pub(super) fn text(&self, index: usize, heading: Option<u8>, block: bool) -> Selectable {
         let text = &self.body.texts[index];
         let marks = self.view.marks(self.card, index, &text.text);
-        let runs = runs(text, &marks, self.p, self.dark, block, self.color);
+        let runs = runs(text, &marks, self.p, self.dark, self.color);
         let mut element = Selectable::new(
             self.card,
             index,
@@ -136,6 +133,11 @@ impl Painter<'_, '_> {
             self.view.registry.clone(),
         );
         element.links = text.links.iter().map(|(range, _)| range.clone()).collect();
+        if !block {
+            let code = text.faces.iter().filter(|(_, face)| face.code);
+            element.chips = code.map(|(range, _)| range.clone()).collect();
+            element.chip = self.p.code.into();
+        }
         element.heading = heading;
         if let Some((card, at, byte)) = self.view.reveal
             && (card, at) == (self.card, index)
@@ -181,8 +183,8 @@ impl Painter<'_, '_> {
             .w_full()
             .overflow_x_scroll()
             .restrict_scroll_to_axis()
-            .rounded(px(radius::BUTTON))
-            .bg(self.p.foreground.opacity(0.1))
+            .rounded(px(8.))
+            .bg(self.p.code)
             .p_3()
             .text_size(px(typography::BODY))
             .line_height(px(19.))
@@ -193,8 +195,8 @@ impl Painter<'_, '_> {
         let p = self.p;
         match node {
             Node::Text(index, kind, align) => {
-                let (size, heading) = match kind {
-                    Kind::Paragraph => (SIZE, None),
+                let (size, line, heading) = match kind {
+                    Kind::Paragraph => (SIZE, 1.5, None),
                     Kind::Heading(level) => (
                         match level {
                             1 => 24.,
@@ -202,14 +204,25 @@ impl Painter<'_, '_> {
                             3 => 17.,
                             _ => SIZE,
                         },
+                        1.3,
                         Some(*level),
                     ),
                 };
+                // The margins of the page, less the gap of 16 between blocks:
+                // 24 above and 12 below a large heading, 19 around a small one.
+                let (above, below) = match heading {
+                    Some(1..=3) => (8., -4.),
+                    Some(_) => (3., 3.),
+                    None => (0., 0.),
+                };
+                let first = *index == 0;
+                let last = *index + 1 == self.body.texts.len();
                 aligned(*align)
                     .w_full()
-                    .when(heading.is_some(), |view| view.pt_2())
+                    .when(!first, |view| view.pt(px(above)))
+                    .when(!last, |view| view.mb(px(below)))
                     .text_size(px(size))
-                    .line_height(px((size * 1.5).round()))
+                    .line_height(px((size * line).round()))
                     .child(self.text(*index, heading, false))
                     .into_any_element()
             }
@@ -240,17 +253,17 @@ impl Painter<'_, '_> {
                 let outer = std::mem::replace(&mut self.color, p.secondary);
                 let quote = self
                     .stack(content)
-                    .pl_3()
-                    .border_l_2()
+                    .px_4()
+                    .border_l(px(3.))
                     .border_color(p.border);
                 self.color = outer;
                 quote.into_any_element()
             }
             Node::Alert(kind, content) => {
-                // The design tokens have no blue or purple, so a note and an
-                // important alert take the accent.
+                // The accent stands for the purple of an important alert.
                 let tint = match kind {
-                    AlertKind::Note | AlertKind::Important => p.accent,
+                    AlertKind::Note => p.link,
+                    AlertKind::Important => p.accent,
                     AlertKind::Tip => p.success,
                     AlertKind::Warning => p.warning,
                     AlertKind::Caution => p.danger,
@@ -268,9 +281,9 @@ impl Painter<'_, '_> {
                     .w_full()
                     .min_w_0()
                     .gap_2()
-                    .pl_3()
-                    .py_1()
-                    .border_l_2()
+                    .px_4()
+                    .py_2()
+                    .border_l(px(3.))
                     .border_color(tint)
                     .children(children)
                     .into_any_element()
@@ -283,7 +296,11 @@ impl Painter<'_, '_> {
                 summary,
                 content,
             } => self.details(*id, *open, *summary, content),
-            Node::Rule => div().h(px(1.)).w_full().bg(p.border).into_any_element(),
+            Node::Rule => div()
+                .w_full()
+                .py_1()
+                .child(div().h(px(1.)).w_full().bg(p.border))
+                .into_any_element(),
         }
     }
 }

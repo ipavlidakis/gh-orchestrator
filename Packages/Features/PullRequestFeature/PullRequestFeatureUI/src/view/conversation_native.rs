@@ -67,6 +67,8 @@ pub struct ConversationView {
     reveal: Option<(usize, usize, usize)>,
     /// The view is as high as its comments, inside another view that scrolls.
     flow: bool,
+    /// The status card is wide enough for a count beside its name.
+    wide_status: bool,
 }
 
 impl ConversationView {
@@ -86,6 +88,7 @@ impl ConversationView {
             toggled: HashSet::new(),
             reveal: None,
             flow: false,
+            wide_status: false,
             pictures: Default::default(),
             shots: Default::default(),
             measured: 0,

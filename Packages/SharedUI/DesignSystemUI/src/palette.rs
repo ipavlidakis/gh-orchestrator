@@ -9,6 +9,12 @@ pub struct Palette {
     pub border: Rgba,
     pub card: Rgba,
     pub accent: Rgba,
+    /// A link in a page, and the branch chips.
+    pub link: Rgba,
+    /// Behind code, as AppKit's quaternary label.
+    pub code: Rgba,
+    /// The header of a comment card and the tiles of a status card.
+    pub rail: Rgba,
     pub success: Rgba,
     pub danger: Rgba,
     pub warning: Rgba,
@@ -41,6 +47,9 @@ impl Palette {
                 border: rgb(0x53525a),
                 card: rgb(0x2d2d31),
                 accent: rgb(0xb5a6ff),
+                link: rgb(0x419cff),
+                code: rgb(0xffffff).opacity(0.10),
+                rail: rgb(0xffffff).opacity(0.043),
                 success: rgb(0x56d364),
                 danger: rgb(0xff7b72),
                 warning: rgb(0xf0a050),
@@ -58,6 +67,9 @@ impl Palette {
                 border: rgb(0xdcdbe1),
                 card: rgb(0xffffff),
                 accent: rgb(0x3b2f88),
+                link: rgb(0x0068da),
+                code: rgb(0x000000).opacity(0.10),
+                rail: rgb(0x000000).opacity(0.043),
                 success: rgb(0x1a7f37),
                 danger: rgb(0xb4202b),
                 warning: rgb(0x8a4a00),
