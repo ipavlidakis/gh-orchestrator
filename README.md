@@ -17,7 +17,8 @@ Your GitHub pull requests in the macOS menu bar, or in the system tray on Window
 
 ## Install
 
-Windows and Linux are a **preview**, for x86_64.
+Windows and Linux are a **preview**, for x86_64. In the preview, videos open in
+the browser, text fields have no spelling check and the app does not update itself.
 
 **macOS 15 or later** (Apple Silicon and Intel), with [Homebrew](https://brew.sh):
 
@@ -68,4 +69,3 @@ To open pull requests in the app and not in the browser, choose **In App** under
 - [Design guide](DESIGN.md) and [UI patterns](UI_PATTERNS.md)
 - [Releases](RELEASING.md)
 - [Website](docs/README.md)
-- [Screenshots](Design/GPUIRedesign/README.md)

@@ -88,5 +88,8 @@ at once, and closing it quits the app.
 - They trust the certificate roots that they carry and use no proxy. A network
   with its own certificate authority is not supported yet.
 - Black window on a Linux computer without a usable GPU, for example in a
-  virtual machine: install `libegl1` and `libgl1-mesa-dri` and start the app
-  with `VK_ICD_FILENAMES=/nonexistent`, which makes it draw with OpenGL.
+  virtual machine, **only on X11**: install `libegl1` and `libgl1-mesa-dri` and
+  start the app with `VK_ICD_FILENAMES=/nonexistent`, which makes it draw with
+  OpenGL. Do not set it on Wayland: there the windows do not open with it.
+- Videos in a pull request open in the browser, and text fields have no spelling
+  check.

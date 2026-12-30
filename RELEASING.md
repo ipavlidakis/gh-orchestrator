@@ -136,7 +136,7 @@ Add this text to the release notes:
 >
 > **Linux (preview).** x86_64, Ubuntu 24.04 and later, with Vulkan. Ubuntu 22.04
 > and Debian 12 are not supported yet. Only for a black window on a computer
-> without a usable GPU: install `libegl1` and `libgl1-mesa-dri` and start the app
+> without a usable GPU, and only on X11 (never on Wayland): install `libegl1` and `libgl1-mesa-dri` and start the app
 > with `VK_ICD_FILENAMES=/nonexistent`, which makes it draw with OpenGL.
 > Install the Debian package with
 > `sudo apt install ./gh-orchestrator_<tag>_amd64.deb`, or unpack the archive and

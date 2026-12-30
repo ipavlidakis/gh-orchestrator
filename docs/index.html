@@ -119,8 +119,8 @@ pre { margin: 0; padding: var(--space-8) var(--space-6); white-space: pre-wrap; 
 h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
 .screenshot figcaption p { margin-top: var(--space-2); color: var(--muted); max-width: 44ch; }
 .screenshot-viewer { grid-column: 1 / -1; }
-.screenshot-viewer .screenshot-image { min-height: 0; }
-.screenshot-viewer .screenshot-image img { width: 100%; max-height: none; }
+.screenshot-viewer .screenshot-image, .screenshot-hero .screenshot-image { min-height: 0; }
+.screenshot-viewer .screenshot-image img, .screenshot-hero .screenshot-image img { width: 100%; max-height: none; }
 .screenshot-viewer figcaption p { max-width: 72ch; }
 .demo-note { margin: 0 0 var(--space-8); }
 .footer { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); margin-top: var(--space-24); padding-block: var(--space-8); border-top: 1px solid var(--line); font-size: var(--small); color: var(--muted); }
@@ -173,13 +173,18 @@ h3 { font-size: var(--lead); letter-spacing: -0.02em; font-weight: 650; }
           <p class="compatibility">macOS 15+ · Windows and Linux preview</p>
         </div>
       </div>
+        <figure class="screenshot screenshot-hero">
+          <a class="screenshot-image" href="assets/mac-viewer-files.webp" aria-label="Open full-size screenshot: Review the code.">
+            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/mac-viewer-files-dark.webp"><img src="assets/mac-viewer-files.webp" width="1180" height="821" decoding="async" alt="Files changed on macOS with a file tree, a code diff and a review comment."></picture>
+          </a>
+        </figure>
     </section>
 
     <section id="install" class="install section" aria-labelledby="install-title">
       <div class="section-heading">
         <p class="eyebrow">Up and running</p>
         <h2 id="install-title">Install, sign in, done.</h2>
-        <p>Sign in once with <code>gh auth login</code>, then open GHOrchestrator. Your pull requests and review requests appear.</p>
+        <p>Sign in once with <code>gh auth login</code>, then open GHOrchestrator. Your pull requests and review requests appear. To open them in the app and not in the browser, choose In App under Settings → General → Open pull requests.</p>
       </div>
       <div class="systems" role="radiogroup" aria-label="Your system">
         <input type="radio" name="system" id="system-macos" checked><label for="system-macos">macOS</label>
@@ -220,16 +225,9 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator-linux</code></pr
       <div class="section-heading">
         <p class="eyebrow">One clear view</p>
         <h2 id="screenshots-title">Know what needs you.</h2>
-        <p>Choose In App under Settings → General → Open pull requests to review in the app.</p>
       </div>
       <p class="demo-note">All repositories and pull requests in these screenshots are fictional.</p>
       <div class="screenshot-grid">
-        <figure class="screenshot screenshot-viewer">
-          <a class="screenshot-image" href="assets/mac-viewer-files.webp" aria-label="Open full-size screenshot: Review the code.">
-            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/mac-viewer-files-dark.webp"><img src="assets/mac-viewer-files.webp" width="1180" height="821" loading="lazy" decoding="async" alt="Files changed on macOS with a file tree, a code diff and a review comment."></picture>
-          </a>
-          <figcaption><h3>Review the code.</h3><p>Comment on a line or a range, mark files as viewed and switch between unified and split diffs.</p></figcaption>
-        </figure>
         <figure class="screenshot screenshot-viewer">
           <a class="screenshot-image" href="assets/mac-viewer-conversation.webp" aria-label="Open full-size screenshot: Finish the pull request.">
             <picture><source media="(prefers-color-scheme: dark)" srcset="assets/mac-viewer-conversation-dark.webp"><img src="assets/mac-viewer-conversation.webp" width="1180" height="821" loading="lazy" decoding="async" alt="The conversation of a pull request on macOS with reviews, threads and check status."></picture>
@@ -248,13 +246,13 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator-linux</code></pr
           </a>
           <figcaption><h3>Only the alerts you want.</h3><p>Choose repositories, events, workflows and jobs.</p></figcaption>
         </figure>
-        <figure class="screenshot">
-          <a class="screenshot-image" href="assets/windows-files.webp" aria-label="Open full-size screenshot: Windows">
-            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/windows-files-dark.webp"><img src="assets/windows-files.webp" width="1010" height="721" loading="lazy" decoding="async" alt="Files changed in the Windows app with a review thread."></picture>
+        <figure class="screenshot screenshot-viewer">
+          <a class="screenshot-image" href="assets/windows-conversation.webp" aria-label="Open full-size screenshot: Windows">
+            <picture><source media="(prefers-color-scheme: dark)" srcset="assets/windows-conversation-dark.webp"><img src="assets/windows-conversation.webp" width="1010" height="721" loading="lazy" decoding="async" alt="The conversation of a pull request in the Windows app."></picture>
           </a>
           <figcaption><h3>Windows <span class="preview">Preview</span></h3><p>In the system tray.</p></figcaption>
         </figure>
-        <figure class="screenshot">
+        <figure class="screenshot screenshot-viewer">
           <a class="screenshot-image" href="assets/linux-conversation.webp" aria-label="Open full-size screenshot: Linux">
             <picture><source media="(prefers-color-scheme: dark)" srcset="assets/linux-conversation-dark.webp"><img src="assets/linux-conversation.webp" width="1180" height="820" loading="lazy" decoding="async" alt="The conversation of a pull request in the Linux app."></picture>
           </a>
