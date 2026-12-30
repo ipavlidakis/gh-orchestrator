@@ -15,11 +15,25 @@ pub(crate) fn checks(
     rollup: &str,
     limit: i64,
 ) -> Result<Vec<u8>, &'static str> {
-    let text = |value: &Value| value.as_str().map(str::to_owned).ok_or(INVALID);
-    let id = |value: &Value| Uuid::parse_str(&text(value)?).map_err(|_| INVALID);
     let mut bytes = Vec::new();
     bytes.extend(generation.0.as_bytes());
     bytes.extend(generation.1.to_be_bytes());
+    bytes.extend(issued(reference)?);
+    let rollups = ["missing", "withheld", "pending", "successful", "failed"];
+    let verdict = rollups.iter().position(|name| *name == rollup);
+    bytes.push(verdict.ok_or(INVALID)? as u8);
+    bytes.push(limit.clamp(1, 100) as u8);
+    match bytes.len() <= MAX_INPUT {
+        true => Ok(bytes),
+        false => Err("capacityExceeded"),
+    }
+}
+
+/// A reference that a dashboard listing issued, as the bridge reads it.
+pub(crate) fn issued(reference: &Value) -> Result<Vec<u8>, &'static str> {
+    let text = |value: &Value| value.as_str().map(str::to_owned).ok_or(INVALID);
+    let id = |value: &Value| Uuid::parse_str(&text(value)?).map_err(|_| INVALID);
+    let mut bytes = Vec::new();
     let issued = &reference["generation"];
     bytes.extend(id(&reference["incarnation"])?.as_bytes());
     bytes.extend(id(&issued["account"])?.as_bytes());
@@ -41,14 +55,7 @@ pub(crate) fn checks(
     append(&mut bytes, text(&address["repository"])?)?;
     bytes.extend(address["number"].as_i64().ok_or(INVALID)?.to_be_bytes());
     append(&mut bytes, text(&reference["head"])?)?;
-    let rollups = ["missing", "withheld", "pending", "successful", "failed"];
-    let verdict = rollups.iter().position(|name| *name == rollup);
-    bytes.push(verdict.ok_or(INVALID)? as u8);
-    bytes.push(limit.clamp(1, 100) as u8);
-    match bytes.len() <= MAX_INPUT {
-        true => Ok(bytes),
-        false => Err("capacityExceeded"),
-    }
+    Ok(bytes)
 }
 
 /// The `BackendXPCReadResult` of the checks that the bridge loaded.

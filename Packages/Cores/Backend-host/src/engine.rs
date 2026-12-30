@@ -14,6 +14,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 use uuid::Uuid;
 
+mod actions;
 mod attempts;
 mod dashboard;
 mod diagnostics;
@@ -42,6 +43,8 @@ const ABORT: u32 = 2;
 const TERMINAL: u32 = 3;
 const LARGE_START: u32 = 11;
 const PATCH_START: u32 = 12;
+const LOG_START: u32 = 4;
+const WRITE_START: u32 = 9;
 const SIGNED_OUT: u32 = 3;
 const CANCELLED: u32 = 1;
 const INTEGRATED: u64 = 7;
@@ -150,6 +153,8 @@ struct Engine {
     reading: BTreeMap<u64, (Kind, Arc<AtomicBool>)>,
     /// HTTP attempts in flight, by bridge token.
     attempts: BTreeMap<u64, Arc<AtomicBool>>,
+    /// The byte limit of each log attempt in flight.
+    log_legs: BTreeMap<u64, usize>,
     workers: Arc<AtomicUsize>,
     next_request: u64,
     input: Sender<Input>,
@@ -190,6 +195,7 @@ pub(crate) fn start(
             binding: None,
             reading: BTreeMap::new(),
             attempts: BTreeMap::new(),
+            log_legs: BTreeMap::new(),
             workers: Arc::default(),
             next_request: 0,
             input: sender,
@@ -368,9 +374,11 @@ impl Engine {
     fn event(&mut self, scope: HostScope, event: HostEvent) {
         match event.tag {
             START | LARGE_START | PATCH_START => self.start_attempt(scope, event),
+            LOG_START => self.start_log(scope, event),
+            WRITE_START => self.start_write(scope, event),
             ABORT => self.abort(event.token),
             TERMINAL => self.terminal(&event),
-            // Logs and writes start only for commands that this host does not submit yet.
+            // Viewer writes start only for commands that this host does not submit yet.
             _ => {}
         }
     }

@@ -1,5 +1,6 @@
 //! The worker threads and the HTTP attempts that the bridge starts.
 
+use super::actions::WRITE_HTTP;
 use super::{Engine, HTTP, Input, LARGE_START, MAX_WORKERS, PATCH_START};
 use crate::Endpoint;
 use crate::credentials::Token;
@@ -48,26 +49,53 @@ impl Engine {
         true
     }
 
+    /// Only this thread starts workers, so a free slot stays free until it uses it.
+    pub(super) fn has_worker(&self) -> bool {
+        self.workers.load(Ordering::Acquire) < MAX_WORKERS
+    }
+
     pub(super) fn start_attempt(&mut self, scope: HostScope, event: HostEvent) {
         let cancel = Arc::new(AtomicBool::new(false));
         let attempt = event.token;
         let account = scope.account;
         let request = self
-            .check
+            .token_in_use()
+            .and_then(|token| request(self.config.endpoint, token, &event));
+        if !self.send(account, attempt, cancel, request) {
+            // Delivered through the queue, so the bridge is never re-entered from here.
+            let _ = self.input.send(Input::Http {
+                account,
+                attempt,
+                result: Err(TransportError::Failed),
+            });
+        }
+    }
+
+    pub(super) fn token_in_use(&self) -> Option<&Token> {
+        self.check
             .as_ref()
             .map(|check| &check.token)
             .or(self.session.as_ref().map(|session| &session.token))
-            .and_then(|token| request(self.config.endpoint, token, &event));
+    }
+
+    /// Records the attempt. False means that no worker sends it.
+    pub(super) fn send(
+        &mut self,
+        account: u128,
+        attempt: u64,
+        cancel: Arc<AtomicBool>,
+        request: Option<Request>,
+    ) -> bool {
+        let (transport, flag) = (self.config.transport.clone(), cancel.clone());
         // As the Swift host, the account check is not recorded.
-        let history = self.check.is_none().then_some(self.session.as_ref());
-        let history = history.flatten().map(|session| session.history.clone());
+        let session = self.session.as_ref().filter(|_| self.check.is_none());
+        let history = session.map(|session| session.history.clone());
         let clock = self.config.clock.clone();
-        let (transport, flag, input) = (
-            self.config.transport.clone(),
-            cancel.clone(),
-            self.input.clone(),
-        );
         let started = request.is_some_and(|request| {
+            // Only the API gets the token. The address of a log download is a storage secret,
+            // so it is not recorded.
+            let mut headers = request.headers.iter();
+            let history = history.filter(|_| headers.any(|(name, _)| *name == "authorization"));
             let panicked = Input::Http {
                 account,
                 attempt,
@@ -83,17 +111,11 @@ impl Engine {
             })
         });
         self.attempts.insert(attempt, cancel);
-        if !started {
-            // Delivered through the queue, so the bridge is never re-entered from here.
-            let _ = input.send(Input::Http {
-                account,
-                attempt,
-                result: Err(TransportError::Failed),
-            });
-        }
+        started
     }
 
     pub(super) fn abort(&mut self, attempt: u64) {
+        self.log_legs.remove(&attempt);
         if let Some(cancel) = self.attempts.remove(&attempt) {
             cancel.store(true, Ordering::Release);
         }
@@ -112,6 +134,19 @@ impl Engine {
         if self.attempts.remove(&attempt).is_none() {
             return;
         }
+        // The API leg of a log has no body limit. The storage service answers its own requests, so
+        // its reply never ends the session.
+        if let Some(limit) = self.log_legs.remove(&attempt) {
+            let rejected = limit == 0 && matches!(&result, Ok(response) if response.status == 401);
+            if rejected {
+                self.sign_out_waiting();
+            }
+            self.log_response(scope, attempt, limit, result);
+            if rejected {
+                self.end_session();
+            }
+            return;
+        }
         let (code, headers, body) = match result {
             Ok(response) => (
                 u32::from(response.status),
@@ -121,19 +156,33 @@ impl Engine {
             Err(TransportError::Overflow) => (1, Vec::new(), Vec::new()),
             Err(_) => (0, Vec::new(), Vec::new()),
         };
-        // The bridge drops a rejected account's work, so its waiting requests end first.
+        // The bridge drops a rejected account's work, so its waiting requests end first. A write
+        // that was rejected itself gets the bridge's answer before that.
         let rejected = code == 401 && self.check.is_none();
-        if rejected && let Some(session) = &mut self.session {
+        let own_write = attempt >> 63 != 0;
+        if rejected && !own_write {
+            self.sign_out_waiting();
+        }
+        // The top bit marks the direct requests of an Actions write.
+        let tag = if attempt >> 63 == 0 { HTTP } else { WRITE_HTTP };
+        if self.apply(scope, tag, code, attempt, &headers, &body) != 0 {
+            // The bridge refused this response, for example an informational status.
+            self.apply(scope, tag, 0, attempt, &[], &[]);
+        }
+        if rejected {
+            if own_write {
+                self.sign_out_waiting();
+            }
+            self.end_session();
+        }
+    }
+
+    fn sign_out_waiting(&mut self) {
+        self.end_writes();
+        if let Some(session) = &mut self.session {
             for ticket in session.dashboard.drain() {
                 self.fail(ticket, "signedOut");
             }
-        }
-        if self.apply(scope, HTTP, code, attempt, &headers, &body) != 0 {
-            // The bridge refused this response, for example an informational status.
-            self.apply(scope, HTTP, 0, attempt, &[], &[]);
-        }
-        if rejected {
-            self.end_session();
         }
     }
 }
@@ -142,24 +191,8 @@ impl Engine {
 fn request(endpoint: Endpoint, token: &Token, event: &HostEvent) -> Option<Request> {
     let split = usize::try_from(event.value).ok()?;
     let (target, payload) = event.bytes.split_at_checked(split)?;
-    let target = std::str::from_utf8(target).ok()?;
-    let safe = target.starts_with('/')
-        && !target.starts_with("//")
-        && target
-            .bytes()
-            .all(|byte| (33..=126).contains(&byte) && byte != b'#' && byte != b'\\');
-    if !safe {
-        return None;
-    }
-    let base = match endpoint {
-        Endpoint::GitHub => "https://api.github.com".to_owned(),
-        Endpoint::Loopback(port) => format!("http://127.0.0.1:{port}"),
-    };
-    let mut headers = vec![
-        ("accept", "application/vnd.github+json".to_owned()),
-        ("x-github-api-version", "2022-11-28".to_owned()),
-        ("authorization", token.authorization()),
-    ];
+    let url = api_url(endpoint, std::str::from_utf8(target).ok()?)?;
+    let mut headers = api_headers(token);
     let mut body = None;
     match event.code {
         0 if payload.is_empty() => {}
@@ -180,9 +213,32 @@ fn request(endpoint: Endpoint, token: &Token, event: &HostEvent) -> Option<Reque
         _ => 256 * 1024,
     };
     Some(Request {
-        url: base + target,
+        url,
         headers,
         body,
         limit,
+        truncate: false,
     })
+}
+
+/// The URL of one API path. Anything else could send the token elsewhere.
+pub(super) fn api_url(endpoint: Endpoint, target: &str) -> Option<String> {
+    let safe = target.starts_with('/')
+        && !target.starts_with("//")
+        && target
+            .bytes()
+            .all(|byte| (33..=126).contains(&byte) && byte != b'#' && byte != b'\\');
+    let base = match endpoint {
+        Endpoint::GitHub => "https://api.github.com".to_owned(),
+        Endpoint::Loopback(port) => format!("http://127.0.0.1:{port}"),
+    };
+    safe.then(|| base + target)
+}
+
+pub(super) fn api_headers(token: &Token) -> Vec<(&'static str, String)> {
+    vec![
+        ("accept", "application/vnd.github+json".to_owned()),
+        ("x-github-api-version", "2022-11-28".to_owned()),
+        ("authorization", token.authorization()),
+    ]
 }

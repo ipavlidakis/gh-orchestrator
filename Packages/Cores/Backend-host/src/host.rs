@@ -20,8 +20,9 @@ const MAX_PENDING: usize = 64;
 
 struct Pending {
     scope: ScopeId,
-    /// A session change reports its own outcome after a cancel.
-    connects: bool,
+    /// A session change, or a write that may already be on its way, reports its own outcome
+    /// after a cancel.
+    answers_cancel: bool,
     completion: Completion,
 }
 
@@ -203,7 +204,7 @@ impl Backend for HostBackend {
             ticket,
             Pending {
                 scope,
-                connects,
+                answers_cancel: connects || command.get("write").is_some(),
                 completion,
             },
         );
@@ -227,12 +228,12 @@ impl Backend for HostBackend {
     }
 
     fn cancel(&self, ticket: Ticket) {
-        let connects = match self.state.borrow().pending.get(&ticket.0) {
-            Some(pending) => pending.connects,
+        let answers_cancel = match self.state.borrow().pending.get(&ticket.0) {
+            Some(pending) => pending.answers_cancel,
             None => return,
         };
         let _ = self.input.send(Input::Cancel(ticket.0));
-        if !connects {
+        if !answers_cancel {
             self.retire(ticket.0, "cancelled");
         }
     }
@@ -242,17 +243,19 @@ impl Backend for HostBackend {
             return;
         }
         let _ = self.input.send(Input::Close(scope.0));
-        let retired: Vec<u64> = self
+        let retired: Vec<(u64, bool)> = self
             .state
             .borrow()
             .pending
             .iter()
             .filter(|(_, pending)| pending.scope == scope)
-            .map(|(ticket, _)| *ticket)
+            .map(|(ticket, pending)| (*ticket, pending.answers_cancel))
             .collect();
-        for ticket in retired {
+        for (ticket, answers_cancel) in retired {
             let _ = self.input.send(Input::Cancel(ticket));
-            self.retire(ticket, "expiredReference");
+            if !answers_cancel {
+                self.retire(ticket, "expiredReference");
+            }
         }
     }
 

@@ -50,6 +50,11 @@ impl Feed {
         Some((reference.clone(), row["checks"].as_str()?.to_owned()))
     }
 
+    /// Whether the delivered listing holds exactly this reference.
+    pub(super) fn lists(&self, reference: &Value) -> bool {
+        self.rows().any(|row| row["reference"] == *reference)
+    }
+
     fn rows(&self) -> impl Iterator<Item = &Value> {
         let rows = self.snapshot.as_object().and_then(|cases| {
             let payload = cases.values().next()?;

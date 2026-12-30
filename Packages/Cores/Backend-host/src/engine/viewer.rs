@@ -1,6 +1,7 @@
 //! The reads of one pull request scope. The host binds the scope on its first read; the bridge
 //! owns the GitHub rules. Only GitHub mode can bind by address.
 
+use super::actions::{self, actions_failure, write_reply};
 use super::{CANCEL, Dashboard, Engine, HostEvent, backend_failure, dashboard::bridge_failure};
 use crate::Endpoint;
 use crate::viewer::{self, Address, Expected, PatchKey, Request, shape::Issuer};
@@ -11,8 +12,6 @@ use uuid::Uuid;
 const VIEWER: u32 = 14;
 const CLEAR: u32 = 3;
 const BIND_ADDRESS: u32 = 13;
-/// `GH_BRIDGE_ACTIONS_SUBMIT`.
-const ACTIONS: u32 = 15;
 /// `GH_BRIDGE_FULL`.
 const FULL: u32 = 3;
 
@@ -21,6 +20,12 @@ pub(super) struct Viewing {
     pub(super) ticket: u64,
     scope: u64,
     reply: Expected,
+}
+
+impl Viewing {
+    fn writes(&self) -> bool {
+        matches!(self.reply, Expected::Write { .. })
+    }
 }
 
 impl Dashboard {
@@ -67,25 +72,7 @@ impl Engine {
         self.load(ticket, scope, (VIEWER, code), &body, expected);
     }
 
-    /// The details of a check. Its reference came from a checks read of this scope.
-    pub(super) fn read_actions(&mut self, ticket: u64, scope: u64, read: &Value) {
-        let address = match self.viewer_address(scope) {
-            Ok(address) => address,
-            Err(reason) => return self.fail(ticket, reason),
-        };
-        let (code, rest) = match viewer::actions::request(&address, read) {
-            Ok(request) => request,
-            Err(reason) => return self.fail(ticket, reason),
-        };
-        let Some(session) = &self.session else {
-            return self.fail(ticket, "signedOut");
-        };
-        let mut body = session.dashboard.viewer_generation();
-        body.extend(rest);
-        self.load(ticket, scope, (ACTIONS, code), &body, Expected::Actions);
-    }
-
-    fn load(
+    pub(super) fn load(
         &mut self,
         ticket: u64,
         scope: u64,
@@ -179,6 +166,22 @@ impl Engine {
         }
     }
 
+    /// Ends each waiting write before its session does. Only the bridge knows whether a POST was
+    /// sent, so it answers: uncertain for a sent one, and cancelled otherwise.
+    pub(super) fn end_writes(&mut self) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let viewing = session.dashboard.viewing.values();
+        let writes: Vec<u64> = viewing
+            .filter(|read| read.writes())
+            .map(|read| read.ticket)
+            .collect();
+        for ticket in writes {
+            self.cancel_viewer(ticket);
+        }
+    }
+
     pub(super) fn cancel_viewer(&mut self, ticket: u64) {
         let Some(session) = &mut self.session else {
             return;
@@ -188,10 +191,30 @@ impl Engine {
         let Some(token) = token.map(|(token, _)| *token) else {
             return;
         };
-        session.dashboard.viewing.remove(&token);
         let physical = session.scope;
+        // Only the bridge knows whether a retry was already sent, so it answers for a write.
+        let reading = &session.dashboard.viewing[&token];
+        let write = reading.writes();
+        // A write that the bridge does not answer may have been sent, so it is uncertain.
+        let unanswered = match reading.reply {
+            Expected::Write {
+                command,
+                confirm: false,
+                ..
+            } => json!({"backend": {"_0": {"uncertain": {"command": command}}}}),
+            _ => backend_failure("cancelled"),
+        };
+        if !write {
+            session.dashboard.viewing.remove(&token);
+        }
         self.apply(physical, CANCEL, 0, token, &[], &[]);
-        self.fail(ticket, "cancelled");
+        let left = self
+            .session
+            .as_mut()
+            .map(|session| &mut session.dashboard.viewing);
+        if !write || left.is_some_and(|viewing| viewing.remove(&token).is_some()) {
+            self.reply(ticket, Err(unanswered));
+        }
     }
 
     pub(super) fn viewer_terminal(&mut self, event: &HostEvent) {
@@ -208,9 +231,24 @@ impl Engine {
             return;
         };
         let authority = session.authority;
-        let actions = matches!(read.reply, Expected::Actions);
+        if let Expected::Write {
+            command,
+            dashboard,
+            confirm,
+        } = read.reply
+        {
+            let reply = write_reply(event, command, dashboard, confirm);
+            return self.reply(read.ticket, reply.map(|reply| (Some(authority), reply)));
+        }
+        let actions = matches!(read.reply, Expected::Actions(_) | Expected::JobLog);
         let reply = match event.code {
             0 => match read.reply {
+                Expected::Actions(address) => {
+                    let id = actions::selection_id(self.runtime, event.token);
+                    session.dashboard.selected(id, &address, event.value);
+                    viewer::actions::reply(&event.bytes, id, &address)
+                }
+                Expected::JobLog => viewer::actions::log_reply(&event.bytes),
                 Expected::Patch(_) if !self.feeds.contains_key(&read.scope) => {
                     Err("expiredReference")
                 }
@@ -230,12 +268,7 @@ impl Engine {
                             epoch,
                             address: address.wire(),
                         };
-                        match expected {
-                            Expected::Actions => {
-                                viewer::actions::reply(&event.bytes, Uuid::new_v4(), address)
-                            }
-                            expected => viewer::reply(&expected, &event.bytes, &issuer),
-                        }
+                        viewer::reply(&expected, &event.bytes, &issuer)
                     }
                     None => Err("expiredReference"),
                 },
@@ -279,36 +312,6 @@ fn failure(code: u32, value: u64) -> Value {
         17 => github(json!({"transportUnavailable": {}})),
         52 if value == 1 => scope("project"),
         52 if value == 2 => scope("readOrg"),
-        _ => backend_failure("unavailable"),
-    }
-}
-
-/// `GH_BRIDGE_*` terminal codes of an Actions read, as `RustBackendRuntime` maps them.
-fn actions_failure(code: u32, value: u64) -> Value {
-    let actions = |reason: Value| json!({"backend": {"_0": {"actions": {"_0": reason}}}});
-    match code {
-        1 => backend_failure("cancelled"),
-        2 => actions(json!({"unavailable": {}})),
-        3 => backend_failure("signedOut"),
-        4 => backend_failure("responseTooLarge"),
-        7 => backend_failure("denied"),
-        8 => backend_failure("invalidMessage"),
-        9 => backend_failure("staleReference"),
-        10 => backend_failure("expiredReference"),
-        5 | 6 | 11 => {
-            let bucket = match code {
-                5 => "rest",
-                6 => "secondary",
-                _ => "graphQL",
-            };
-            let retry = crate::dashboard::date(value as f64 / 1000.);
-            json!({"backend": {"_0": {"throttled": {"_0": {"bucket": bucket, "retryAt": retry}}}}})
-        }
-        18 => actions(json!({"diagnostics": {"_0": {"unsupportedCheck": {}}}})),
-        19 => actions(json!({"requestStatus": {"_0": value}})),
-        20 => {
-            json!({"backend": {"_0": {"dashboard": {"_0": {"detail": {"_0": {"changedHead": {}}}}}}}})
-        }
         _ => backend_failure("unavailable"),
     }
 }

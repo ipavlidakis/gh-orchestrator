@@ -67,7 +67,15 @@ pub(crate) enum Expected {
     Checks,
     ProjectItems,
     ReviewRequests,
-    Actions,
+    /// The address of the pull request.
+    Actions(Value),
+    JobLog,
+    /// A retry, or the check whether an uncertain one happened.
+    Write {
+        command: Uuid,
+        dashboard: bool,
+        confirm: bool,
+    },
 }
 
 pub(crate) enum Request {
@@ -209,7 +217,11 @@ pub(crate) fn reply(
                     // The rows are already normal.
                     return Ok(read_reply("checks", page.into()));
                 }
-                Expected::Replies | Expected::Patch(_) | Expected::Actions => {
+                Expected::Replies
+                | Expected::Patch(_)
+                | Expected::Actions(_)
+                | Expected::JobLog
+                | Expected::Write { .. } => {
                     return Err("invalidMessage");
                 }
             }

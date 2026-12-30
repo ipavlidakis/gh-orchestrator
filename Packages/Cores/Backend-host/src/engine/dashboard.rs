@@ -39,6 +39,7 @@ pub(super) struct Dashboard {
     /// Viewer reads that the bridge is loading, by bridge token.
     pub(super) viewing: BTreeMap<u64, super::viewer::Viewing>,
     pub(super) patches: crate::viewer::Transfers,
+    pub(super) selections: std::collections::VecDeque<super::actions::Selected>,
 }
 
 impl Dashboard {
@@ -55,6 +56,7 @@ impl Dashboard {
             reading: BTreeMap::new(),
             viewing: BTreeMap::new(),
             patches: Default::default(),
+            selections: Default::default(),
         }
     }
 
@@ -98,8 +100,10 @@ impl Engine {
         if authority.is_some_and(|expected| session.is_none_or(|s| s.authority != expected)) {
             return self.fail(ticket, "staleGeneration");
         }
-        if matches!(name, "configure" | "refresh" | "dashboardChecks" | "read")
-            && authority.is_none()
+        if matches!(
+            name,
+            "configure" | "refresh" | "dashboardChecks" | "read" | "write"
+        ) && authority.is_none()
         {
             return self.fail(ticket, "invalidMessage");
         }
@@ -125,15 +129,24 @@ impl Engine {
             "read" if payload["_0"].get("viewer").is_some() => {
                 self.read_viewer(ticket, scope, &payload["_0"]["viewer"]["_0"]);
             }
+            "read"
+                if payload["_0"]["dashboard"]["_0"]
+                    .get("confirmRetry")
+                    .is_some() =>
+            {
+                let fields = &payload["_0"]["dashboard"]["_0"]["confirmRetry"];
+                self.retry(ticket, scope, fields, true, true);
+            }
             "read" if payload["_0"].get("actionsFeature").is_some() => {
                 self.read_actions(ticket, scope, &payload["_0"]["actionsFeature"]["_0"]);
             }
+            "write" => self.write_actions(ticket, scope, &payload["_0"]),
             "synchronize" => match payload["wait"].as_bool() {
                 Some(wait) if scope != 0 => self.synchronize(ticket, scope, wait),
                 _ => self.fail(ticket, "invalidMessage"),
             },
             "configure" => self.fail(ticket, "invalidMessage"),
-            // ponytail: lazy reads, writes and the other features join with their codecs.
+            // ponytail: lazy reads, the other writes and the other features join with their codecs.
             _ => self.fail(ticket, "unavailable"),
         }
     }
@@ -168,6 +181,10 @@ impl Engine {
         self.query(CONFIGURE, &body)?;
         if generation != previous_generation {
             self.unbind_viewers();
+            self.retire_writes(previous_generation);
+            if let Some(session) = &mut self.session {
+                session.dashboard.selections.clear();
+            }
         }
         if let Some(session) = &mut self.session {
             session.dashboard.configured = Some(change);
@@ -406,6 +423,7 @@ impl Engine {
 
     /// GitHub rejected the token. The next `status` reads `gh` again.
     pub(super) fn end_session(&mut self) {
+        self.end_writes();
         let Some(mut session) = self.session.take() else {
             return;
         };
