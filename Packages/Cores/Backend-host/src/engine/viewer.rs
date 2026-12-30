@@ -2,6 +2,7 @@
 //! owns the GitHub rules. Only GitHub mode can bind by address.
 
 use super::actions::{self, actions_failure, write_reply};
+use super::viewer_writes;
 use super::{CANCEL, Dashboard, Engine, HostEvent, backend_failure, dashboard::bridge_failure};
 use crate::Endpoint;
 use crate::viewer::{self, Address, Expected, PatchKey, Request, shape::Issuer};
@@ -24,7 +25,10 @@ pub(super) struct Viewing {
 
 impl Viewing {
     fn writes(&self) -> bool {
-        matches!(self.reply, Expected::Write { .. })
+        matches!(
+            self.reply,
+            Expected::Write { .. } | Expected::ViewerWrite { .. }
+        )
     }
 }
 
@@ -44,7 +48,7 @@ impl Dashboard {
 
 impl Engine {
     /// The pull request of a viewer scope.
-    fn viewer_address(&self, scope: u64) -> Result<Address, &'static str> {
+    pub(super) fn viewer_address(&self, scope: u64) -> Result<Address, &'static str> {
         let feed = self.feeds.get(&scope).ok_or("expiredReference")?;
         feed.viewer.clone().ok_or("invalidMessage")
     }
@@ -63,13 +67,31 @@ impl Engine {
             Ok(binding) => binding,
             Err(reply) => return self.reply(ticket, Err(reply)),
         };
-        let Some(session) = &mut self.session else {
+        // The bridge confirms a write through its write commands.
+        let tag = match expected {
+            Expected::ConfirmComment => viewer_writes::WRITE,
+            _ => VIEWER,
+        };
+        self.load_bound(ticket, scope, (tag, code), binding, &rest, expected);
+    }
+
+    /// A command of the bound viewer: its binding, the generation, then its own input.
+    pub(super) fn load_bound(
+        &mut self,
+        ticket: u64,
+        scope: u64,
+        command: (u32, u32),
+        binding: u64,
+        rest: &[u8],
+        expected: Expected,
+    ) {
+        let Some(session) = &self.session else {
             return self.fail(ticket, "signedOut");
         };
         let mut body = binding.to_be_bytes().to_vec();
         body.extend(session.dashboard.viewer_generation());
         body.extend(rest);
-        self.load(ticket, scope, (VIEWER, code), &body, expected);
+        self.load(ticket, scope, command, &body, expected);
     }
 
     pub(super) fn load(
@@ -102,7 +124,7 @@ impl Engine {
     }
 
     /// The bridge viewer of this scope. It needs no network.
-    fn bind(&mut self, scope: u64, address: &Address) -> Result<u64, Value> {
+    pub(super) fn bind(&mut self, scope: u64, address: &Address) -> Result<u64, Value> {
         if self.config.endpoint != Endpoint::GitHub {
             return Err(backend_failure("unavailable"));
         }
@@ -201,7 +223,10 @@ impl Engine {
                 command,
                 confirm: false,
                 ..
-            } => json!({"backend": {"_0": {"uncertain": {"command": command}}}}),
+            }
+            | Expected::ViewerWrite { command, .. } => {
+                json!({"backend": {"_0": {"uncertain": {"command": command}}}})
+            }
             _ => backend_failure("cancelled"),
         };
         if !write {
@@ -240,6 +265,14 @@ impl Engine {
             let reply = write_reply(event, command, dashboard, confirm);
             return self.reply(read.ticket, reply.map(|reply| (Some(authority), reply)));
         }
+        if let Expected::ViewerWrite {
+            command,
+            acknowledged,
+        } = read.reply
+        {
+            let reply = viewer_writes::outcome(event, command, acknowledged);
+            return self.reply(read.ticket, reply.map(|reply| (Some(authority), reply)));
+        }
         let actions = matches!(read.reply, Expected::Actions(_) | Expected::JobLog);
         let reply = match event.code {
             0 => match read.reply {
@@ -249,6 +282,7 @@ impl Engine {
                     viewer::actions::reply(&event.bytes, id, &address)
                 }
                 Expected::JobLog => viewer::actions::log_reply(&event.bytes),
+                Expected::ConfirmComment => viewer::writes::confirmed(&event.bytes),
                 Expected::Patch(_) if !self.feeds.contains_key(&read.scope) => {
                     Err("expiredReference")
                 }
@@ -289,7 +323,7 @@ fn refusal(status: u32) -> &'static str {
 }
 
 /// `GH_BRIDGE_*` terminal codes of a viewer read, as `RustBackendRuntime` maps them.
-fn failure(code: u32, value: u64) -> Value {
+pub(super) fn failure(code: u32, value: u64) -> Value {
     let viewer = |reason: Value| json!({"backend": {"_0": {"viewer": {"_0": reason}}}});
     let github = |failure: Value| viewer(json!({"gitHub": {"_0": failure}}));
     let scope = |scope| viewer(json!({"scopeMissing": {"_0": scope}}));
