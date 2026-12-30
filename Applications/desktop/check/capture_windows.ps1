@@ -24,6 +24,7 @@ Add-Type -Namespace Check -Name User32 -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessage(string name);
 [DllImport("user32.dll")] public static extern IntPtr GetWindowDpiAwarenessContext(IntPtr window);
 [DllImport("user32.dll")] public static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
@@ -520,6 +521,21 @@ try {
                     Start-Sleep -Seconds 6
                     Save-Window $viewer "$Out/viewer-$section-windows-$scheme.png"
                 }
+                # The footer of the file tree: the extension menu, one extension
+                # chosen, then all of them again.
+                $client = New-Object Check.User32+Rect
+                [Check.User32]::GetClientRect($viewer, [ref] $client) | Out-Null
+                $bottom = $client.Bottom - 24
+                Invoke-Click $viewer 24 $bottom
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-files-filter-menu-windows-$scheme.png"
+                Send-Keys $viewer '{DOWN}{DOWN}{ENTER}'
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-files-filtered-windows-$scheme.png"
+                Invoke-Click $viewer 24 $bottom
+                Start-Sleep -Seconds 2
+                Send-Keys $viewer '{DOWN}{ENTER}'
+                Start-Sleep -Seconds 2
                 # A changed setting binds the viewer again. The category is on the dashboard.
                 # The viewer took the focus, so the dashboard is away.
                 $null = Open-Dashboard
