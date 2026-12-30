@@ -99,6 +99,7 @@ pub(super) fn install(composition: &crate::Composition, cx: &mut App) {
                 open_browser(&composition, url, cx);
             }
         }),
+        open_link: review_flow::link_command(composition),
         open_review: review_flow::open_review,
         resume_review: Rc::new(move |id, cx| {
             if let Some(composition) = resume_state.upgrade() {

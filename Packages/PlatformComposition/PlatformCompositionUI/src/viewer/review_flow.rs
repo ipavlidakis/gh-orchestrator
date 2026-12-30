@@ -1,8 +1,12 @@
-use super::{Transport, Windows, drive, handle, review::*, review_check, state::State, wire};
+use super::{
+    Transport, Windows, drive, handle, review::*, review_check, route, state::State, wire,
+};
 use crate::backend;
 use gpui::App;
 use platform_composition_core::frontend;
+use pull_request_feature_ui::commands::RouteLink;
 use serde_json::Value;
+use std::rc::Rc;
 
 pub(super) fn open_review(id: u64, cx: &mut App) {
     super::update(id, cx, |view| {
@@ -106,6 +110,16 @@ pub(super) fn change_lifecycle(
     cx: &mut App,
 ) {
     begin(composition, id, cx, |state| state.change_lifecycle(change));
+}
+
+/// The command for a link of a body: the same route as the document of macOS.
+pub(super) fn link_command(composition: &crate::Composition) -> RouteLink {
+    let composition = Rc::downgrade(composition);
+    Rc::new(move |url, cx| {
+        if let Some(composition) = composition.upgrade() {
+            route(&composition, url, cx);
+        }
+    })
 }
 
 pub(super) fn resolve_thread(

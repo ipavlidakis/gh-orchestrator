@@ -2,9 +2,9 @@
 //! the timeline, and the comments of each thread.
 
 use super::*;
-use crate::commands::commands;
+use crate::commands::{commands, open_link};
 use crate::wire::Actor;
-use conversation_native::{ConversationView, Head, Source};
+use conversation_native::{BROWSER, ConversationView, Head, Source};
 use gpui::{AnyElement, Entity};
 use pull_request_feature_core::document::{status, subtitle};
 use status_header::status_card_event;
@@ -35,6 +35,7 @@ impl Viewer {
                 view.update(cx, |view, cx| view.set_sources(&sources, cx));
                 self.conversation_view = Some((shown, view.clone()));
             }
+            self.reveal_focus(&view, cx);
             return view;
         }
         let sources = self.sources();
@@ -51,8 +52,10 @@ impl Viewer {
             } else if let Some(thread) = url.strip_prefix("replies:") {
                 let resource = Resource::Replies(thread.to_owned());
                 update(id, cx, |view| view.state.next(resource));
-            } else {
+            } else if let Some(url) = url.strip_prefix(BROWSER) {
                 open_browser(url, cx);
+            } else {
+                open_link(url, cx);
             }
         });
         let (pictures, shots) = (self.avatars.clone(), self.shots.clone());
@@ -60,7 +63,16 @@ impl Viewer {
             ConversationView::new(&sources, open, menu, cx).with_pictures(pictures, shots)
         });
         self.conversation_view = Some((shown, view.clone()));
+        self.reveal_focus(&view, cx);
         view
+    }
+
+    /// Shows the comment that a link or the activity names.
+    fn reveal_focus(&self, view: &Entity<ConversationView>, cx: &mut Context<Self>) {
+        if let Some(comment) = &self.state.comment_focus {
+            let navigation = self.state.comment_navigation;
+            view.update(cx, |view, cx| view.reveal_comment(navigation, comment, cx));
+        }
     }
 
     /// The title, state, branches and status, as the header of the page.

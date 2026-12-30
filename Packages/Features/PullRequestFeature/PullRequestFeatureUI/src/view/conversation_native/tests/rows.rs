@@ -57,3 +57,46 @@ fn the_blocks_of_a_card_have_space_between_them(cx: &mut TestAppContext) {
         assert_eq!(b.top() - a.bottom(), gpui::px(16.));
     });
 }
+
+#[gpui::test]
+fn a_named_comment_opens_its_thread_once(cx: &mut TestAppContext) {
+    let sources = [
+        source("review", RowKind::Card, None, true),
+        source("thread", RowKind::Thread, Some("review"), false),
+        source("reply", RowKind::Reply, Some("thread"), true),
+    ];
+    let view = cx.new(|cx| ConversationView::new(&sources, Rc::new(|_, _| {}), menu, cx));
+    view.update(cx, |view, cx| {
+        view.toggle(0, CARD, cx);
+        view.reveal_comment(1, "reply", cx);
+        assert!(!view.rows(2).is_empty());
+        // The same request does not undo what the person did afterwards.
+        view.toggle(0, CARD, cx);
+        view.reveal_comment(1, "reply", cx);
+        assert!(view.rows(2).is_empty());
+    });
+}
+
+#[gpui::test]
+fn the_permalink_of_a_row_opens_outside(cx: &mut TestAppContext) {
+    let mut row = source("thread", RowKind::Thread, None, true);
+    row.row.as_mut().unwrap().url = Some("https://e.test/permalink".into());
+    let opened = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = opened.clone();
+    let view = cx.new(|cx| {
+        let open: OpenLink = Rc::new(move |url, _| seen.borrow_mut().push(url.to_owned()));
+        ConversationView::new(&[row], open, menu, cx)
+    });
+    view.update(cx, |view, cx| {
+        view.follow(0, "https://e.test/permalink", cx);
+        view.follow(0, "https://e.test/in-a-body", cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        *opened.borrow(),
+        [
+            "browser:https://e.test/permalink",
+            "https://e.test/in-a-body"
+        ]
+    );
+}

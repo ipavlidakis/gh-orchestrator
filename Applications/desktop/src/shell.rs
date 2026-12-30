@@ -91,6 +91,10 @@ impl ShellHost for DesktopShell {
         &Octicons
     }
 
+    fn path_digest(&self, path: &str) -> Option<String> {
+        gh_backend_host::path_digest(path)
+    }
+
     fn menu_port(&self) -> &'static dyn MenuPort {
         &GpuiMenus
     }
