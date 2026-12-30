@@ -102,7 +102,13 @@ impl Viewer {
                 .update(cx, |viewer, cx| {
                     if let Some(sheet) = &mut viewer.sheet {
                         sheet.discarding = discarding;
-                        window.focus(&sheet.focus, cx);
+                        // The question takes the keys, and gives them back to the text.
+                        let focus = if discarding {
+                            sheet.focus.clone()
+                        } else {
+                            sheet.field.focus_handle(cx)
+                        };
+                        window.focus(&focus, cx);
                         cx.notify();
                     }
                 })

@@ -383,7 +383,7 @@
   - On macOS: workspace tests, Clippy, architecture check. A test names the controls with and without the rights.
   - Unproven: a Linux or Windows window.
 
-### P4g: Review Sheet of the Drawn Viewer (slice A3a)
+### P4i: Review Sheet of the Drawn Viewer (slice A3a)
 - status: `in_progress`
 - owner: `ipavlidakis` (worker)
 - depends_on: `P4e`

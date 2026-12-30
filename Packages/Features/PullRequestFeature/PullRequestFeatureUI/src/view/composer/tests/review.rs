@@ -105,6 +105,12 @@ fn a_review_is_dropped_only_after_a_yes(cx: &mut TestAppContext) {
     test.keys("escape");
     assert_eq!(review(&mut test).1, "Half a thought");
     assert!(test.open_sheet());
+    // Back on the text: "Discard review" again, then past "Cancel" to the yes.
+    test.keys("tab tab enter");
+    test.keys("tab tab enter");
+    assert_eq!(review(&mut test).1, "");
+    assert!(!test.open_sheet());
+    assert!(test.sent.borrow().is_empty());
 }
 
 #[gpui::test]
