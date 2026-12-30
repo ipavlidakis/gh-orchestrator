@@ -90,11 +90,11 @@
 - slice 1 verification:
   - On macOS arm64: 17 host tests, the bridge's 49 tests on 1.91.1, Clippy, formatting and the architecture check passed. The staticlib exports the same `gh_` symbols.
   - [Golden replies](Packages/Cores/Backend-host/tests/fixtures/README.md) from the signed loopback app equal the host's replies.
-  - Linux and Windows: the workflow runs the tests. No runner result yet.
+  - [Runner results at `227a8b1`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52650272304): `ubuntu-latest` and `windows-latest` passed the portable workflow, with the host tests.
 - follow-on notes:
   - The bridge asks its host for date, URL and collation conversions. The facade fails each one (`ponytail:` in `host.rs`). Dashboard or Settings needs a Rust conversion trait first. Collation can need a new dependency, so ask the owner.
   - TLS trusts the `webpki-roots` set, not the system store. A network with a private certificate authority needs `ureq`'s `platform-verifier`, a new dependency.
-  - `ureq` 3.6 uses `aws-lc-rs` for `rustls`. The Windows runner has to prove that it builds.
+  - `ureq` 3.6 uses `aws-lc-rs` for `rustls`. On Windows it assembles with NASM, and silently uses prebuilt objects when NASM is missing. The runner has NASM 2.16.01, so the workflow reports which one it found.
   - `gh` install locations on Linux and Windows are not yet checked on a real desktop.
   - A rejected token in a later read must make `status` read `gh` again. The first read command adds this.
   - The C entry points and the facade each hold the body bound, the attempt counter and `wake_ms`. Share them later.
