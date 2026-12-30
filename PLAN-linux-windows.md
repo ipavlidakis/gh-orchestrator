@@ -138,4 +138,5 @@
   - `cargo check --all-targets` from macOS passes for the design system and the Pull Request UI on Linux and Windows.
   - In a test window the reviewer picker's Up, Down, Return, Ctrl-Return and Escape arrive through GPUI key dispatch while the field has the focus. The test focuses the field itself, because a test window draws no next frame.
   - An off-screen render on macOS showed the field, its focus ring, caret and selection, and equal widths for `i` and `W`.
-  - Not run: the window proof and its injected input on Linux and Windows, a real input method, a screen reader.
+  - [Runner results at `3ec4a94`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52656119559): the window proof passed on X11, Wayland and Windows. X11 and Windows took the injected input and reported `1 threeone three`. The monospace faces were DejaVu Sans Mono and Consolas.
+  - Not run: a real input method, a screen reader, injected input on Wayland.
