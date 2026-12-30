@@ -87,7 +87,7 @@ Input and output are UTF-8 JSON objects at `GHOrchestrator/settings.json`, with 
 Use task-owned Cargo and SwiftPM output directories. With Rust 1.100.0 on `PATH` and the artifact environment loaded, run the suite from the repository root. The Cargo workspace, its lock file and the toolchain pin are at the repository root.
 
 ```sh
-cargo fmt --all -- --check
+cargo fmt -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 python3 script/architecture_check.py

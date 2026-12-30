@@ -71,7 +71,9 @@ jobs:
       - name: Check the frontend workspace
         run: |
           export CARGO_TARGET_DIR="$RUNNER_TEMP/rust-frontend-cargo"
-          cargo fmt --all -- --check
+          # No --all: it follows path dependencies into RustGitHubCore and RustBackendBridge,
+          # two crates that keep their own toolchain and format.
+          cargo fmt -- --check
           cargo test --workspace --locked
           cargo clippy --workspace --all-targets --locked -- -D warnings
           python3 script/architecture_check.py

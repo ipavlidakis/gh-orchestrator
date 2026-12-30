@@ -9,7 +9,7 @@ The root workspace uses Rust 1.100.0. RustGitHubCore and RustBackendBridge use R
 ```bash
 export MACOSX_DEPLOYMENT_TARGET=15.0
 export CARGO_TARGET_DIR="$AGENT_WORKSPACE_ARTIFACTS/build/frontend-cargo"
-cargo +1.100.0 fmt --all -- --check
+cargo +1.100.0 fmt -- --check
 cargo +1.100.0 test --locked --workspace
 cargo +1.100.0 clippy --locked --workspace --all-targets --all-features -- -D warnings
 python3 script/architecture_check.py
