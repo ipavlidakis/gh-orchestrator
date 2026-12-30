@@ -23,3 +23,14 @@ There is no `cancelled` session reply: the app has no control that cancels a ses
 - GitHub data: the `review-checks` page of the [dashboard parity corpus](../../../../GitHubCore/Tests/GitHubCoreTests/Fixtures/DashboardParity/responses.json).
 
 The test normalizes UUIDs, the refresh and retry instants and the engine capability name.
+
+## Check detail replies
+
+`checks_replies.json` holds the replies for `dashboardChecks`.
+
+- Same app and method, on 2026-12-30. The row is `elsewhere/library#2`.
+- GitHub data: the scenarios of the
+  [dashboard details fixture](../../../../../script/rust_backend_dashboard_details_fixture.py).
+  `unmatched` is a request that the scenario does not serve, so the fixture answers 400.
+- The expected values in [`platform.rs`](../../src/platform.rs) tests are the output of
+  `URL(string:)`, `URLComponents` and `ISO8601DateFormatter` on macOS 27.

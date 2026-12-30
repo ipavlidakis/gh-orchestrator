@@ -1,6 +1,8 @@
 //! The dashboard commands: `dispatchRustScheduler` and the subscription of one feed.
 
-use super::{CANCEL, Engine, Reply, SCHEDULER, backend_failure};
+mod details;
+
+use super::{CANCEL, Engine, HostEvent, Reply, SCHEDULER, backend_failure};
 use crate::dashboard::{
     Configuration, Context, Listing, configuration, configure, decode, refresh,
 };
@@ -28,6 +30,8 @@ pub(super) struct Dashboard {
     waiting: BTreeMap<u64, (u64, u64)>,
     /// `refresh` requests that wait for the bridge, by bridge token.
     refreshing: BTreeMap<u64, u64>,
+    /// Token and ticket of the check details that the bridge is loading.
+    checking: Option<(u64, u64)>,
 }
 
 impl Dashboard {
@@ -39,6 +43,7 @@ impl Dashboard {
             notifications: (Uuid::new_v4(), 1),
             waiting: BTreeMap::new(),
             refreshing: BTreeMap::new(),
+            checking: None,
         }
     }
 
@@ -49,6 +54,7 @@ impl Dashboard {
         waiting
             .into_keys()
             .chain(refreshing.into_values())
+            .chain(self.checking.take().map(|(_, ticket)| ticket))
             .collect()
     }
 }
@@ -78,15 +84,27 @@ impl Feed {
         *self = Self::new(self.category);
     }
 
-    /// Keeps the handle of each unchanged reference and returns the rows' handles in order.
-    fn references(&mut self) -> Vec<Value> {
+    /// The reference and checks rollup of the delivered row that has `handle`.
+    pub(super) fn row(&self, handle: Uuid) -> Option<(Value, String)> {
+        let (reference, _) = self.handles.values().find(|(_, other)| *other == handle)?;
+        let row = self.rows().find(|row| row["reference"] == *reference)?;
+        Some((reference.clone(), row["checks"].as_str()?.to_owned()))
+    }
+
+    fn rows(&self) -> impl Iterator<Item = &Value> {
         let rows = self.snapshot.as_object().and_then(|cases| {
             let payload = cases.values().next()?;
             payload.get("_0").or_else(|| payload.get("lastGood"))
         });
+        rows.and_then(Value::as_array).into_iter().flatten()
+    }
+
+    /// Keeps the handle of each unchanged reference and returns the rows' handles in order.
+    fn references(&mut self) -> Vec<Value> {
+        let rows: Vec<Value> = self.rows().cloned().collect();
         let previous = std::mem::take(&mut self.handles);
         let mut references = Vec::new();
-        for row in rows.and_then(Value::as_array).into_iter().flatten() {
+        for row in &rows {
             let Some(id) = row["reference"]["id"].as_str() else {
                 continue;
             };
@@ -123,7 +141,7 @@ impl Engine {
         if authority.is_some_and(|expected| session.is_none_or(|s| s.authority != expected)) {
             return self.fail(ticket, "staleGeneration");
         }
-        if matches!(name, "configure" | "refresh") && authority.is_none() {
+        if matches!(name, "configure" | "refresh" | "dashboardChecks") && authority.is_none() {
             return self.fail(ticket, "invalidMessage");
         }
         let Some(session_authority) = session.map(|session| session.authority) else {
@@ -141,6 +159,7 @@ impl Engine {
                 }
                 _ => self.fail(ticket, "invalidMessage"),
             },
+            "dashboardChecks" => self.checks(ticket, scope, payload),
             "synchronize" => match payload["wait"].as_bool() {
                 Some(wait) if scope != 0 => self.synchronize(ticket, scope, wait),
                 _ => self.fail(ticket, "invalidMessage"),
@@ -211,9 +230,15 @@ impl Engine {
         }
     }
 
+    /// The end of a refresh or of check details.
+    pub(super) fn dashboard_terminal(&mut self, event: &HostEvent) {
+        self.refreshed(event.token, event.code);
+        self.checked(event);
+    }
+
     /// The bridge finished a refresh. It reports only its latest one, so that one ends the earlier
     /// ones too.
-    pub(super) fn refreshed(&mut self, token: u64, code: u32) {
+    fn refreshed(&mut self, token: u64, code: u32) {
         let Some(session) = &mut self.session else {
             return;
         };
@@ -363,6 +388,16 @@ impl Engine {
             return;
         };
         session.dashboard.waiting.remove(&ticket);
+        let checking = session
+            .dashboard
+            .checking
+            .filter(|(_, other)| *other == ticket);
+        if let Some((token, _)) = checking {
+            session.dashboard.checking = None;
+            let physical = session.scope;
+            self.apply(physical, CANCEL, 0, token, &[], &[]);
+            return self.fail(ticket, "cancelled");
+        }
         let refreshing = &session.dashboard.refreshing;
         let token = refreshing.iter().find(|(_, other)| **other == ticket);
         let Some(token) = token.map(|(token, _)| *token) else {
@@ -388,7 +423,7 @@ impl Engine {
 }
 
 /// The `BackendXPCFailure` of a bridge status.
-fn bridge_failure(status: u32) -> &'static str {
+pub(super) fn bridge_failure(status: u32) -> &'static str {
     match status {
         2 => "invalidMessage",
         5 => "staleGeneration",

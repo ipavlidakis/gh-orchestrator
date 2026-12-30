@@ -226,3 +226,117 @@ fn dashboard_replies_equal_the_swift_host() {
         request!(ScopeId::ROOT, None, synchronize(false)),
     );
 }
+
+/// The scenarios of `script/rust_backend_dashboard_details_fixture.py`, which gave the replies.
+#[test]
+fn check_details_equal_the_swift_host() {
+    let golden: Value = serde_json::from_str(include_str!("fixtures/checks_replies.json")).unwrap();
+    let (server, gh) = (Server::new(), FakeGh::new());
+    let mut caller = Caller::new(&server, &gh);
+    server.answer(Answer::Json(200, account("signed-rust-fixture")));
+    let authority = caller.request("status").authority;
+    let scope = caller
+        .host
+        .open(Scope::Dashboard(Category::ReviewRequested))
+        .unwrap();
+    macro_rules! request {
+        ($scope:expr, $authority:expr, $command:expr) => {{
+            let (_, slot) = caller.send($scope, $authority, $command);
+            caller.wait(&slot)
+        }};
+    }
+
+    server.answer(Answer::Headed(
+        200,
+        quota(4998, 3600),
+        corpus("review-checks"),
+    ));
+    let change = serde_json::from_str::<Value>(include_str!("fixtures/dashboard_replies.json"))
+        .unwrap()["configure"]
+        .clone();
+    let configure = json!({"configure": {"_0": change}});
+    assert!(request!(ScopeId::ROOT, authority, configure).success);
+    let synchronize = |wait: bool| json!({"synchronize": {"wait": wait}});
+    let mut listed = request!(scope, authority, synchronize(false));
+    while listed.value["feed"]["_0"]["snapshot"]["dashboard"]["_0"]["loading"].is_object() {
+        listed = request!(scope, authority, synchronize(true));
+    }
+    let references = listed.value["feed"]["dashboardReferences"].clone();
+    let address = json!({"owner": "elsewhere", "repository": "library", "number": 2});
+    let handle = references
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|reference| reference["address"] == address)
+        .unwrap()["handle"]
+        .clone();
+    let checks = |handle: &Value| json!({"dashboardChecks": {"reference": handle, "limit": 9}});
+    let at = |text, status, body| Answer::At(text, Box::new(Answer::Json(status, body)));
+
+    let head = "b".repeat(40);
+    let run_url = "https://github.com/elsewhere/library/actions/runs/99";
+    let action = |name: &str| {
+        json!({"name": name, "app": {"slug": "github-actions"}, "status": "completed",
+               "conclusion": "success", "head_sha": head, "details_url": run_url})
+    };
+    let actions = json!({"check_runs": [action("Build"), action("Test")]});
+    let runs = json!({"workflow_runs": [{"id": 99, "name": "CI", "head_sha": head,
+        "status": "completed", "conclusion": "success", "html_url": run_url}]});
+    let jobs = json!({"total_count": 1, "jobs": [{"id": 50, "name": "Build",
+        "status": "completed", "conclusion": "success", "created_at": "2026-10-10T00:00:00Z",
+        "html_url": format!("{run_url}/job/50"),
+        "steps": [{"number": 2, "name": "Compile", "status": "completed", "conclusion": "success"}]}]});
+    let bytes = |value: &Value| value.to_string().into_bytes();
+    let changed = json!({"data": {"repository": {"pullRequest": {"headRefOid": "c".repeat(40)}}}});
+
+    for name in [
+        "external",
+        "enriched",
+        "deniedJobs",
+        "changedHead",
+        "unmatched",
+    ] {
+        let enriched = matches!(name, "enriched" | "deniedJobs");
+        if name == "unmatched" {
+            server.answer(at("/check-runs?per_page=9 ", 400, b"{}".to_vec()));
+            server.answer(at("/status?per_page=9 ", 400, b"{}".to_vec()));
+        } else {
+            let contexts = match enriched {
+                true => bytes(&actions),
+                false => corpus("external-check-runs"),
+            };
+            server.answer(at("/check-runs?per_page=9 ", 200, contexts));
+            server.answer(at("/status?per_page=9 ", 200, corpus("external-status")));
+        }
+        if enriched {
+            server.answer(at("/actions/runs?head_sha=", 200, bytes(&runs)));
+            let status = if name == "enriched" { 200 } else { 403 };
+            server.answer(at("/runs/99/jobs ", status, bytes(&jobs)));
+        }
+        match name {
+            "external" | "enriched" => {
+                server.answer(Answer::Json(200, corpus("confirm-external-head")));
+            }
+            "changedHead" => server.answer(Answer::Json(200, bytes(&changed))),
+            _ => {}
+        }
+        check(&golden, name, request!(scope, authority, checks(&handle)));
+    }
+
+    let unknown = json!("00000000-0000-4000-8000-000000000000");
+    check(
+        &golden,
+        "unknownHandle",
+        request!(scope, authority, checks(&unknown)),
+    );
+    check(
+        &golden,
+        "onRoot",
+        request!(ScopeId::ROOT, authority, checks(&handle)),
+    );
+    check(
+        &golden,
+        "withoutAuthority",
+        request!(scope, None, checks(&handle)),
+    );
+}

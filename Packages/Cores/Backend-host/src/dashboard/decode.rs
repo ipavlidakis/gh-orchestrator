@@ -109,8 +109,8 @@ fn row(input: &mut Input<'_>, context: &Context<'_>) -> Result<Value, &'static s
     row.insert("title".into(), input.text()?.into());
     let author = input.optional()?.map(Value::from);
     insert(&mut row, "author", author);
-    // Foundation would percent-encode an invalid URL. GitHub sends valid ones.
-    row.insert("url".into(), input.text()?.into());
+    let url = crate::platform::url(input.text()?).ok_or(INVALID)?;
+    row.insert("url".into(), url.into());
     row.insert("isDraft".into(), input.flag()?.into());
     let created = input.optional()?.map(timestamp).transpose()?;
     insert(&mut row, "createdAt", created);
@@ -154,7 +154,7 @@ fn insert(object: &mut Map<String, Value>, name: &str, value: Option<Value>) {
 }
 
 /// Foundation's default `Date`: seconds from its reference date, whole numbers without a fraction.
-fn date(unix_seconds: f64) -> Value {
+pub(crate) fn date(unix_seconds: f64) -> Value {
     let seconds = unix_seconds - REFERENCE;
     if seconds.fract() == 0. {
         Value::from(seconds as i64)
@@ -168,7 +168,7 @@ fn timestamp(text: &str) -> Result<Value, &'static str> {
     parse(text).map(date).ok_or(INVALID)
 }
 
-fn parse(text: &str) -> Option<f64> {
+pub(crate) fn parse(text: &str) -> Option<f64> {
     let number = |range: std::ops::Range<usize>| {
         let digits = text.get(range)?;
         let all = digits.bytes().all(|byte| byte.is_ascii_digit());

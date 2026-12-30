@@ -79,7 +79,7 @@
 
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
-- owner: `ipavlidakis` (worker, slice 1: session commands; slice 2a: dashboard read path)
+- owner: `ipavlidakis` (worker, slice 1: session commands; slices 2a and 2b: dashboard read path)
 - depends_on: `P0`
 - goal: replace the Swift layer between the UI and the Rust GitHub logic (HTTP, JSON messages, sessions, `gh` credentials) with one in-process Rust host. Linux and Windows use it first. macOS moves to it after parity.
 - design:
@@ -96,14 +96,21 @@
   - On macOS arm64: 29 host tests, the workspace tests and Clippy on 1.100.0, formatting and the architecture check passed. No runner has built it.
   - Dashboard golden replies from the signed loopback app equal the host's replies.
   - Verified in the Swift host: it ends the session when a `gh` read fails during a reconnect. The Rust host does the same.
-- next, slice 2b: `dashboardChecks`. It needs a Rust conversion trait in the bridge facade and the `DashboardDetails` codec.
+- slice 2b scope: `dashboardChecks`, the `HostPlatform` conversion trait of the bridge facade and Foundation-equivalent date and URL conversions.
+- slice 2b verification:
+  - On macOS arm64: 36 host tests, the bridge's 49 tests on 1.91.1, Clippy, formatting and the architecture check passed. No runner has built it.
+  - Check detail golden replies from the signed loopback app equal the host's replies.
+- slice 2b gaps:
+  - A URL with a host name outside ASCII is refused, because the host has no punycode. Foundation accepts it.
+  - The conversions are tested on a list of inputs, not on all inputs.
+  - No golden reply for a cancelled check read, two concurrent reads, `changedSession` or `missingHead`. Host tests cover the first two.
 - slice 2a gaps:
   - `configure` with an enabled notification rule returns `unavailable`. Notification polls need NFC normalization, a new dependency, so it is an owner decision.
   - The UI also synchronizes a diagnostics scope. The host returns `unavailable`.
   - No golden reply for the `unavailable` wire reply or for two `status` calls that race at launch. A host test covers the race.
   - At the pending-request limit, the host returns no request, as the Swift ABI does. `capacityExceeded` is not a wire reply there.
 - follow-on notes:
-  - The bridge asks its host for date, URL and collation conversions. The facade fails each one (`ponytail:` in `host.rs`). Dashboard or Settings needs a Rust conversion trait first. Collation can need a new dependency, so ask the owner.
+  - The bridge asks its host for collation, day boundaries and name forms for Settings. The facade fails each one (`ponytail:` in `host.rs`). Collation can need a new dependency, so ask the owner.
   - TLS trusts the `webpki-roots` set, not the system store. A network with a private certificate authority needs `ureq`'s `platform-verifier`, a new dependency.
   - `ureq` 3.6 uses `aws-lc-rs` for `rustls`. On Windows it assembles with NASM, and silently uses prebuilt objects when NASM is missing. The runner has NASM 2.16.01, so the workflow reports which one it found.
   - `gh` install locations on Linux and Windows are not yet checked on a real desktop.

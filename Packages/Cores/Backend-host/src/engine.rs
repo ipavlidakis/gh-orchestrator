@@ -169,7 +169,7 @@ pub(crate) fn start(
         let runtime = Uuid::new_v4().as_u128();
         Engine {
             config,
-            bridge: HostBridge::new(runtime),
+            bridge: HostBridge::new(runtime, &crate::platform::Foundation),
             runtime,
             epoch: 0,
             feeds: BTreeMap::new(),
@@ -451,7 +451,7 @@ impl Engine {
             });
             return;
         }
-        self.refreshed(event.token, event.code);
+        self.dashboard_terminal(event);
         if self
             .check
             .as_ref()

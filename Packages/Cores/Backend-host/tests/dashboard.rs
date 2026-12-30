@@ -254,3 +254,61 @@ fn two_status_calls_at_launch_end_in_one_session() {
         refused.value
     );
 }
+
+impl Dashboard {
+    /// The check details of `elsewhere/library#2`.
+    fn checks(&mut self) -> Value {
+        let listed = self.request(self.scope, synchronize(false));
+        let references = listed.value["feed"]["dashboardReferences"].clone();
+        let row = references.as_array().unwrap().iter().find(|row| {
+            row["address"] == json!({"owner": "elsewhere", "repository": "library", "number": 2})
+        });
+        json!({"dashboardChecks": {"reference": row.unwrap()["handle"], "limit": 9}})
+    }
+}
+
+#[test]
+fn check_details_load_one_at_a_time_and_can_be_cancelled() {
+    let mut dashboard = Dashboard::new();
+    let checks = dashboard.checks();
+    let _held = [dashboard.held(listing()), dashboard.held(listing())];
+    let scope = dashboard.scope;
+    let (ticket, loading) = dashboard
+        .caller
+        .send(scope, dashboard.authority, checks.clone());
+    assert_eq!(
+        dashboard.request(scope, checks.clone()).value,
+        backend("capacityExceeded")
+    );
+    dashboard.caller.host.cancel(ticket);
+    assert_eq!(dashboard.caller.wait(&loading).value, backend("cancelled"));
+}
+
+#[test]
+fn a_rejected_token_ends_a_check_read() {
+    let mut dashboard = Dashboard::new();
+    let checks = dashboard.checks();
+    dashboard.server.answer(Answer::Json(401, Vec::new()));
+    dashboard.server.answer(Answer::Json(401, Vec::new()));
+    let scope = dashboard.scope;
+    assert_eq!(dashboard.request(scope, checks).value, backend("signedOut"));
+}
+
+#[test]
+fn another_account_retires_a_check_read() {
+    let mut dashboard = Dashboard::new();
+    let checks = dashboard.checks();
+    let _held = [dashboard.held(listing()), dashboard.held(listing())];
+    let scope = dashboard.scope;
+    let loading = dashboard.send(scope, checks);
+    dashboard.server.arrived();
+    dashboard.server.arrived();
+    dashboard
+        .server
+        .answer(Answer::Json(200, account("second")));
+    assert!(dashboard.caller.request("connectGitHubCLI").success);
+    assert_eq!(
+        dashboard.caller.wait(&loading).value,
+        backend("staleGeneration")
+    );
+}

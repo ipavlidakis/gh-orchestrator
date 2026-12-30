@@ -99,6 +99,8 @@ impl Drop for FakeGh {
 
 /// What the loopback server does with the next request.
 pub enum Answer {
+    /// Only for a request whose lowercased head contains the text. These go first.
+    At(&'static str, Box<Answer>),
     /// Waits for the test before the inner answer.
     Gated(Receiver<()>, Box<Answer>),
     Json(u16, Vec<u8>),
@@ -231,7 +233,12 @@ fn serve(
     }
     let answer = {
         let mut answers = answers.lock().unwrap();
-        (!answers.is_empty()).then(|| answers.remove(0))
+        let routed = |answer: &Answer| matches!(answer, Answer::At(..));
+        let at = answers
+            .iter()
+            .position(|answer| matches!(answer, Answer::At(text, _) if head.contains(text)))
+            .or_else(|| answers.iter().position(|answer| !routed(answer)));
+        at.map(|at| answers.remove(at))
     };
     count.fetch_add(1, Ordering::SeqCst);
     let _ = heads.send(head);
@@ -242,8 +249,11 @@ fn serve(
         }
         answer = *next;
     }
+    if let Answer::At(_, next) = answer {
+        answer = *next;
+    }
     let (status, extra, body) = match answer {
-        Answer::Gated(..) => return,
+        Answer::At(..) | Answer::Gated(..) => return,
         Answer::Json(status, body) => (status, String::new(), body),
         Answer::Headed(status, headers, body) => (status, headers, body),
         Answer::Redirect(location) => (302, format!("location: {location}\r\n"), Vec::new()),
