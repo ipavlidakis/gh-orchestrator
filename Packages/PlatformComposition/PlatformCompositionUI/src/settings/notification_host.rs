@@ -233,6 +233,7 @@ impl Settings {
     }
 }
 
+#[cfg(target_os = "macos")]
 pub fn notification_event(
     composition: &Composition,
     event: notifications_feature_macos::Event<'_>,

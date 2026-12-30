@@ -163,3 +163,23 @@ fn a_long_value_scrolls_to_the_caret(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(scroll(cx), px(0.));
 }
+
+/// Windows may send a line break as the text of a key. A paste is another path.
+#[gpui::test]
+fn a_line_break_as_key_text_is_not_typed(cx: &mut TestAppContext) {
+    let (field, reported, cx) = field(cx, "a");
+    cx.simulate_keystrokes("end enter");
+    for text in ["\r", "\n", "\r\n"] {
+        cx.update(|window, cx| {
+            field.update(cx, |field, cx| {
+                field.replace_text_in_range(None, text, window, cx);
+            });
+        });
+    }
+    cx.run_until_parked();
+    assert_eq!(
+        field.read_with(cx, |field, _| field.value().to_owned()),
+        "a"
+    );
+    assert!(reported.borrow().is_empty());
+}

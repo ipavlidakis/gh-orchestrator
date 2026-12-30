@@ -74,7 +74,20 @@
   - Not run: VoiceOver.
 - follow-on for P1b:
   - On Linux and Windows `native_view` returns `None`. The field that GPUI draws must prove that the picker's Up, Down, Return, Command-Return and Escape arrive through GPUI key dispatch.
-  - The architecture check fails when a crate outside the platform folders is gated to macOS and is not in `MACOS_ONLY`.
+  - The architecture check fails when a crate outside the platform folders is gated to macOS.
+- P1b slice S1 (shell port), ready for review:
+  - `platform_composition_ui` compiles on Linux and Windows. It reaches the window system through `ShellHost`; `shell_macos` is the macOS host. The pull request window, notifications and the updater stay macOS-only, with stand-ins in `src/absent/`.
+  - Verification: `cargo check` and Clippy for both targets, workspace tests (255 passed, 1 ignored), workspace Clippy, the architecture check and the render-fixture build pass. Render fixture, light, before and after: the dashboard and Settings (General, GitHub, Notifications, Diagnostics) frames are byte-identical.
+  - Follow-on: without a native sidebar, Settings on Linux and Windows cannot change panes. The `render-fixture` feature builds on macOS only.
+  - Reviewed and approved. Follow-ons from the review:
+    - S7 or S9: a `ShellHost` method that edits the dashboard `WindowOptions`, and a flag for a system that keeps a hidden dashboard window (default true). When it is false, the composition removes the window on hide and opens a new one on show. Linux needs both.
+    - S8 gate: hide the Notifications pane, or make it say that notifications are not available on this system. The stand-in does nothing and says nothing.
+    - S7: the application passes its real version. The updater stand-in shows 0.1.0.
+    - Each file in `src/absent/` gets one line that says what the user gets instead.
+- P1b slice S4 (shared rules), ready for review:
+  - `gh_platform::WebUrl` is the only input of `Platform::open_url`: `http` or `https`, a host, no user information. macOS gets the text unchanged and keeps its own check. Linux and Windows get only RFC 3986 characters and a plain ASCII or IPv6 host, so that an address cannot add browser switches. An address with a non-ASCII host opens on macOS only; its punycode form opens everywhere. `mailto` is refused, as before.
+  - `keys::bind` is the one place for the keys of the app, with Command on macOS and Control elsewhere and the menu keys last. The fields that GPUI draws get their keys only outside macOS.
+  - The app chooses the Linux monospace face at start.
 - follow-on for the app work (P4):
   - The first `-linux` or `-windows` crate must also be built and tested on its own OS in the portable workflow. The architecture check leaves platform crates out of the portable list, so nothing enforces this.
 
@@ -223,7 +236,7 @@
   - Portable workflow steps that build and test each crate on its own system.
   - The tray and single instance are not part of this entry.
 - follow-on notes:
-  - Until the shared URL rule (slice S4) merges, each adapter opens only `http` or `https` URLs with a host, no user information and only RFC 3986 characters. S4 changes `open_url` to take `gh_platform::WebUrl`; the adapters must then pass its RFC 3986 form, never the raw text.
+  - Both adapters open `gh_platform::WebUrl::argument()` (slice S4). The rule is only there.
   - `login_enabled` reads the real state. The `Platform` port has no read, so the app does not call it yet.
   - Linux name order is case-insensitive and numeric-aware, by code point, not by locale. ICU is not approved.
   - Linux `appearance().dark` is always false. No view reads it.

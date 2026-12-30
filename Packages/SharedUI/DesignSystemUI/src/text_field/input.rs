@@ -73,6 +73,11 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Enter as the text of its key. A field has one line, and `one_line`
+        // would make it a space.
+        if matches!(text, "\n" | "\r" | "\r\n") {
+            return;
+        }
         let range = range.map(|range| self.bytes(range));
         self.edit(window, cx, |editor| editor.replace(range, text));
     }

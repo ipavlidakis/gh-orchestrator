@@ -1,18 +1,46 @@
+use crate::shell::{ShellHost, WindowEvent};
 use gh_design_system::Palette;
-pub use gh_design_system_macos::Symbols;
-use gh_platform::Platform;
-use gh_platform_macos::WindowEvent;
-use gpui::{App, AsyncApp};
+use gh_platform::{Platform, WebUrl};
+use gpui::{App, AsyncApp, Window};
 use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
-
-pub use gh_platform_macos::{
-    activate_settings, dashboard, resize_dashboard, show_settings, visible, watch,
-};
 
 thread_local! {
     static APP: RefCell<Option<AsyncApp>> = const { RefCell::new(None) };
     static SERVICES: OnceCell<Box<dyn Platform>> = const { OnceCell::new() };
+    static SHELL: OnceCell<&'static dyn ShellHost> = const { OnceCell::new() };
+}
+
+pub fn install_shell(host: &'static dyn ShellHost) {
+    SHELL.with(|slot| assert!(slot.set(host).is_ok(), "shell already installed"));
+}
+
+pub fn shell() -> &'static dyn ShellHost {
+    SHELL.with(|slot| *slot.get().expect("shell installed"))
+}
+
+pub fn watch(window: &Window, dashboard: bool) {
+    shell().watch(window, dashboard);
+}
+
+pub fn visible(window: &Window) -> bool {
+    shell().visible(window)
+}
+
+pub fn dashboard(window: &Window, show: bool, height: f32, restore_focus: bool) -> bool {
+    shell().show_dashboard(window, show, height, restore_focus)
+}
+
+pub fn resize_dashboard(window: &Window, height: f32) {
+    shell().resize_dashboard(window, height);
+}
+
+pub fn show_settings(window: &Window) {
+    shell().show_settings(window);
+}
+
+pub fn activate_settings(window: &Window) {
+    shell().activate_settings(window);
 }
 
 pub fn install_services(services: Box<dyn Platform>) {
@@ -22,7 +50,7 @@ pub fn install_services(services: Box<dyn Platform>) {
 pub fn install(composition: &crate::Composition, cx: &App) {
     APP.set(Some(cx.to_async()));
     let composition = std::rc::Rc::downgrade(composition);
-    gh_platform_macos::install(move |event| {
+    shell().install(Box::new(move |event| {
         let Some(composition) = composition.upgrade() else {
             return;
         };
@@ -41,7 +69,7 @@ pub fn install(composition: &crate::Composition, cx: &App) {
             }
             WindowEvent::VisibilityChanged => crate::sync_settings_visibility(composition, cx),
         });
-    });
+    }));
 }
 
 pub fn update(callback: impl FnOnce(&mut App)) {
@@ -68,7 +96,9 @@ pub fn appearance() -> (bool, bool) {
 }
 
 pub fn open_url(url: &str) {
-    with_services(|platform| platform.open_url(url));
+    if let Some(url) = WebUrl::parse(url) {
+        with_services(|platform| platform.open_url(&url));
+    }
 }
 
 pub fn set_login(enabled: bool) {

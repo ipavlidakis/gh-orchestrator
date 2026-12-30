@@ -1,4 +1,3 @@
-#![cfg(target_os = "macos")]
 #![forbid(unsafe_code)]
 
 mod backend;
@@ -9,18 +8,39 @@ mod dashboard;
 mod failure;
 #[cfg(feature = "render-fixture")]
 mod fixture;
-mod notifications;
+mod keys;
 mod platform;
 mod settings;
+mod shell;
 mod storage;
-mod updater;
-mod viewer;
-use gh_backend::dashboard as wire;
 
-use gh_design_system::{BackTab, Press, Tab, WindowChrome};
+#[cfg(target_os = "macos")]
+mod notifications;
+#[cfg(target_os = "macos")]
+mod shell_macos;
+#[cfg(target_os = "macos")]
+mod updater;
+#[cfg(target_os = "macos")]
+mod viewer;
+
+// Stand-ins for what only macOS has for now.
+#[cfg(not(target_os = "macos"))]
+#[path = "absent/notifications.rs"]
+mod notifications;
+#[cfg(not(target_os = "macos"))]
+#[path = "absent/updater.rs"]
+mod updater;
+#[cfg(not(target_os = "macos"))]
+#[path = "absent/viewer.rs"]
+mod viewer;
+
+use gh_backend::dashboard as wire;
+pub use shell::{SettingsSidebar, ShellHost, WindowEvent};
+
+use gh_design_system::{WindowChrome, family};
 use gpui::{
-    App, AppContext, Bounds, KeyBinding, WindowBackgroundAppearance, WindowBounds, WindowHandle,
-    WindowKind, WindowOptions, px, size,
+    App, AppContext, Bounds, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind,
+    WindowOptions, px, size,
 };
 use platform_composition_core::frontend::{Effect, Event, Frontend};
 use std::sync::Arc;
@@ -29,11 +49,7 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc};
 const DASHBOARD_WIDTH: f32 = dashboard_feature_ui::WIDTH;
 const DASHBOARD_LIMIT: f32 = 620.;
 
-use dashboard_feature_ui::Dismiss;
-use pull_request_feature_ui::{
-    PICKER, PICKER_RESULTS, PickerApply, PickerCancel, PickerDown, PickerToggle, PickerUp,
-    RefreshPullRequest,
-};
+use pull_request_feature_ui::RefreshPullRequest;
 
 struct CompositionState {
     frontend: Frontend,
@@ -74,8 +90,21 @@ pub fn end_on_panic() {
     }));
 }
 
-pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) {
-    gh_design_system::set_icon_source(&platform::Symbols);
+/// Starts the app with the shell of macOS.
+#[cfg(target_os = "macos")]
+pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, synthetic: bool) {
+    start_with(cx, adapters, &shell_macos::MacShell, path, synthetic);
+}
+
+pub fn start_with(
+    cx: &mut App,
+    adapters: Adapters,
+    shell: &'static dyn ShellHost,
+    path: PathBuf,
+    _synthetic: bool,
+) {
+    platform::install_shell(shell);
+    gh_design_system::set_icon_source(shell.icons());
     let (document, settings_read_error) = storage::load(adapters.storage.as_ref(), &path);
     let composition = &Rc::new_cyclic(|weak| {
         RefCell::new(CompositionState {
@@ -97,22 +126,13 @@ pub fn start(cx: &mut App, adapters: Adapters, path: PathBuf, _synthetic: bool) 
             synthetic: _synthetic,
         })
     });
-    cx.bind_keys([
-        KeyBinding::new("tab", Tab, None),
-        KeyBinding::new("shift-tab", BackTab, None),
-        KeyBinding::new("enter", Press, None),
-        KeyBinding::new("space", Press, None),
-        KeyBinding::new("escape", Dismiss, None),
-        KeyBinding::new("escape", PickerCancel, Some(PICKER)),
-        KeyBinding::new("cmd-enter", PickerApply, Some(PICKER)),
-        KeyBinding::new("up", PickerUp, Some(PICKER_RESULTS)),
-        KeyBinding::new("down", PickerDown, Some(PICKER_RESULTS)),
-        KeyBinding::new("enter", PickerToggle, Some(PICKER_RESULTS)),
-        KeyBinding::new("cmd-r", RefreshPullRequest, None),
-    ]);
+    keys::bind(!cfg!(target_os = "macos"), cx);
+    family::choose(cx);
     platform::install_services(adapters.platform);
-    gh_design_system_macos::install_menus(
-        [gpui::Menu::new("View").items([gpui::MenuItem::action("Refresh", RefreshPullRequest)])],
+    shell.install_menus(
+        vec![
+            gpui::Menu::new("View").items([gpui::MenuItem::action("Refresh", RefreshPullRequest)]),
+        ],
         cx,
     );
     #[cfg(feature = "render-fixture")]
