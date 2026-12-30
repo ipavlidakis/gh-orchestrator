@@ -72,7 +72,7 @@
   - Accepted limit, right-to-left: text draws and copies correctly. The pinned GPUI draws no highlight for part of a right-to-left run, and the ends of such a selection are approximate.
   - Not possible with the pinned `TextRun`: a baseline shift and a smaller inline code font. The view shows `x^2` and `x_2` for superscript and subscript.
   - macOS keeps the webview until a person has tested the native view with VoiceOver. Text runs for reading by character and word are possible with GPUI synthetic children and are not implemented.
-  - Not done: images, a monospace font for Linux and Windows, row actions, reading by character or word for assistive technology, and keyboard text selection.
+  - Not done: images, row actions, reading by character or word for assistive technology, and keyboard text selection.
   - macOS assistive technology gets no table rows or column headers, and no list item role.
   - Link and note alert colours are the brand accent, and other colours follow the design tokens, where the page uses its own.
 - images, an optional later feature that needs the owner's approval:

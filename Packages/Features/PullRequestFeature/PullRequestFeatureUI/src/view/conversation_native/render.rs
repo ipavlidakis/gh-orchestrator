@@ -5,7 +5,7 @@ use super::{
     model::{Body, Face, Kind, Node, Text},
     text::Selectable,
 };
-use gh_design_system::{Palette, column, radius, typography};
+use gh_design_system::{Palette, column, family, radius, typography};
 use gpui::{
     AnyElement, Context, Div, FontStyle, FontWeight, Hsla, Rgba, StrikethroughStyle, TextRun,
     UnderlineStyle, div, font, prelude::*, px, rgb,
@@ -14,7 +14,6 @@ use pull_request_feature_core::html::{AlertKind, Align, Change, Token};
 use std::{ops::Range, rc::Rc};
 
 pub(super) const SANS: &str = ".SystemUIFont";
-const MONO: &str = ".AppleSystemUIFontMonospaced";
 pub(super) const SIZE: f32 = typography::SECTION_TITLE;
 
 /// What one text looks like now.
@@ -83,7 +82,7 @@ pub(super) fn runs(
                     None => None,
                 }
             };
-            let mut font = font(if face.code { MONO } else { SANS });
+            let mut font = font(if face.code { family::monospace() } else { SANS });
             if face.bold {
                 font.weight = FontWeight::SEMIBOLD;
             }
@@ -235,7 +234,7 @@ impl Painter<'_, '_> {
                 });
                 self.scrolling(*index)
                     .flex()
-                    .font_family(MONO)
+                    .font_family(family::monospace())
                     .children(gutter)
                     .child(div().flex_none().child(self.text(*index, None, true)))
                     .into_any_element()
