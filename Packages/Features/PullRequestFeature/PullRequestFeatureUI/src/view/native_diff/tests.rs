@@ -246,6 +246,31 @@ fn a_link_waits_for_the_text_of_the_new_head(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_files_open_at_the_top_whatever_file_the_state_selects(cx: &mut TestAppContext) {
+    let mut test = Test::new(cx, &[(PATH, added(400, "a")), (NEXT, added(400, "b"))]);
+    // The tree can list the file that GitHub names first below another one.
+    let selected = test.state.selected.as_ref().unwrap().path.clone();
+    let mut paths: Vec<_> = test
+        .state
+        .files
+        .rows
+        .iter()
+        .map(|file| file.path.clone())
+        .collect();
+    paths.sort_by_key(|path| *path == selected);
+    let view = test.cx.new(|cx| NativeDiff::new(2, cx));
+    view.update(test.cx, |view, cx| {
+        view.sync(&test.state, &paths, 0, cx);
+        assert_eq!(view.scroll, 0.);
+    });
+    test.state.focus_file(selected);
+    view.update(test.cx, |view, cx| {
+        view.sync(&test.state, &paths, 0, cx);
+        assert!(view.scroll > 0., "a chosen file is shown");
+    });
+}
+
+#[gpui::test]
 fn a_missing_diff_has_a_true_message(cx: &mut TestAppContext) {
     let mut test = Test::new(cx, &[(PATH, "not a patch".into())]);
     assert_eq!(test.text(), "The diff from GitHub could not be read");
@@ -339,9 +364,9 @@ fn cards_scroll_the_code_and_go_away_with_the_last_thread(cx: &mut TestAppContex
     let id = test.read(|view| view.files[0].slots[0].id.clone());
     test.view.update(test.cx, |view, cx| {
         view.card_scroll(&id, (-90., 10.), cx);
-        assert_eq!((view.parsed[PATH].left, view.scroll), (90., TOP));
+        assert_eq!((view.parsed[PATH].left, view.scroll), (90., 0.));
         view.card_scroll(&id, (-5., -70.), cx);
-        assert_eq!((view.parsed[PATH].left, view.scroll), (90., TOP + 70.));
+        assert_eq!((view.parsed[PATH].left, view.scroll), (90., 70.));
     });
     // A picture stands for the native view, which only the real host can make.
     test.view.update(test.cx, |view, _| {
