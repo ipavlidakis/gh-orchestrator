@@ -18,6 +18,8 @@ pub struct Scripted {
     /// Status, header lines and body. No answer is a network that is down.
     pub answers: Mutex<VecDeque<(u16, String, Vec<u8>)>>,
     pub urls: Mutex<Vec<String>>,
+    /// Whether each request carried the token.
+    pub authorized: Mutex<Vec<bool>>,
 }
 
 impl Scripted {
@@ -38,6 +40,11 @@ impl Scripted {
 impl Transport for Scripted {
     fn send(&self, request: &Request, _: &AtomicBool) -> Result<Response, TransportError> {
         self.urls.lock().unwrap().push(request.url.clone());
+        let authorized = request
+            .headers
+            .iter()
+            .any(|(name, _)| *name == "authorization");
+        self.authorized.lock().unwrap().push(authorized);
         let answer = self.answers.lock().unwrap().pop_front();
         let (status, headers, body) = answer.ok_or(TransportError::Failed)?;
         Ok(Response {

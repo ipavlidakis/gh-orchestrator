@@ -69,6 +69,7 @@ pub(crate) enum Expected {
     ReviewRequests,
     /// The address of the pull request.
     Actions(Value),
+    JobLog,
 }
 
 pub(crate) enum Request {
@@ -210,7 +211,10 @@ pub(crate) fn reply(
                     // The rows are already normal.
                     return Ok(read_reply("checks", page.into()));
                 }
-                Expected::Replies | Expected::Patch(_) | Expected::Actions(_) => {
+                Expected::Replies
+                | Expected::Patch(_)
+                | Expected::Actions(_)
+                | Expected::JobLog => {
                     return Err("invalidMessage");
                 }
             }

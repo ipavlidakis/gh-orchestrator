@@ -209,7 +209,7 @@
   - Display names sort by lowercase and code point, so an accented letter sorts after `z`, unlike Foundation.
   - Insights are not ported, because the Rust UI does not ask for them. So there is no day start or time zone, and no new dependency.
   - `synchronize` on a repositories scope returns `unavailable`. Swift returns an invalidation feed. The Rust UI does not send it.
-- viewer reads scope: binding by address, `files`, `patchPage`, `summary`, `activity`, `threads`, `replies`, `checks`, `reviewRequests`, `projectItems` and the Actions details of a check from a viewer or a dashboard scope (a dashboard reference must be one that its listing shows). Primary and secondary rate limits have tests. Job logs, retries and the viewer writes are open.
+- viewer reads scope: binding by address, `files`, `patchPage`, `summary`, `activity`, `threads`, `replies`, `checks`, `reviewRequests`, `projectItems` and the Actions details of a check from a viewer or a dashboard scope (a dashboard reference must be one that its listing shows). Primary and secondary rate limits have tests. The log of a job loads from those details; the storage download carries no token and cannot sign the user out. Retries and the viewer writes are open.
 - viewer reads verification: host tests with a scripted transport in GitHub mode. The UI types decode each reply. Not found, no access, secondary rate limit, offline, a rejected token and a new head between `files` and `patchPage` each have a test.
 - viewer reads differences from the Swift host, read from its models and codecs. No golden reply confirms them:
   - Fields that no Swift model declares stay in the reply. The UI ignores them.

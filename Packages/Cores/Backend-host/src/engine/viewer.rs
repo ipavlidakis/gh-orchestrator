@@ -1,6 +1,7 @@
 //! The reads of one pull request scope. The host binds the scope on its first read; the bridge
 //! owns the GitHub rules. Only GitHub mode can bind by address.
 
+use super::actions::{self, actions_failure};
 use super::{CANCEL, Dashboard, Engine, HostEvent, backend_failure, dashboard::bridge_failure};
 use crate::Endpoint;
 use crate::viewer::{self, Address, Expected, PatchKey, Request, shape::Issuer};
@@ -11,8 +12,6 @@ use uuid::Uuid;
 const VIEWER: u32 = 14;
 const CLEAR: u32 = 3;
 const BIND_ADDRESS: u32 = 13;
-/// `GH_BRIDGE_ACTIONS_SUBMIT`.
-const ACTIONS: u32 = 15;
 /// `GH_BRIDGE_FULL`.
 const FULL: u32 = 3;
 
@@ -67,28 +66,7 @@ impl Engine {
         self.load(ticket, scope, (VIEWER, code), &body, expected);
     }
 
-    /// The details of a check. Its reference came from a checks read of a viewer scope, or
-    /// from the listing of a dashboard scope.
-    pub(super) fn read_actions(&mut self, ticket: u64, scope: u64, read: &Value) {
-        let Some(feed) = self.feeds.get(&scope) else {
-            return self.fail(ticket, "expiredReference");
-        };
-        let listed = |reference: &Value| feed.lists(reference);
-        let request = viewer::actions::request(feed.viewer.as_ref(), listed, read);
-        let (code, rest, address) = match request {
-            Ok(request) => request,
-            Err(reason) => return self.fail(ticket, reason),
-        };
-        let Some(session) = &self.session else {
-            return self.fail(ticket, "signedOut");
-        };
-        let mut body = session.dashboard.viewer_generation();
-        body.extend(rest);
-        let expected = Expected::Actions(address);
-        self.load(ticket, scope, (ACTIONS, code), &body, expected);
-    }
-
-    fn load(
+    pub(super) fn load(
         &mut self,
         ticket: u64,
         scope: u64,
@@ -211,12 +189,15 @@ impl Engine {
             return;
         };
         let authority = session.authority;
-        let actions = matches!(read.reply, Expected::Actions(_));
+        let actions = matches!(read.reply, Expected::Actions(_) | Expected::JobLog);
         let reply = match event.code {
             0 => match read.reply {
                 Expected::Actions(address) => {
-                    viewer::actions::reply(&event.bytes, Uuid::new_v4(), &address)
+                    let id = actions::selection_id(self.runtime, event.token);
+                    session.dashboard.selected(id, &address, event.value);
+                    viewer::actions::reply(&event.bytes, id, &address)
                 }
+                Expected::JobLog => viewer::actions::log_reply(&event.bytes),
                 Expected::Patch(_) if !self.feeds.contains_key(&read.scope) => {
                     Err("expiredReference")
                 }
@@ -280,36 +261,6 @@ fn failure(code: u32, value: u64) -> Value {
         17 => github(json!({"transportUnavailable": {}})),
         52 if value == 1 => scope("project"),
         52 if value == 2 => scope("readOrg"),
-        _ => backend_failure("unavailable"),
-    }
-}
-
-/// `GH_BRIDGE_*` terminal codes of an Actions read, as `RustBackendRuntime` maps them.
-fn actions_failure(code: u32, value: u64) -> Value {
-    let actions = |reason: Value| json!({"backend": {"_0": {"actions": {"_0": reason}}}});
-    match code {
-        1 => backend_failure("cancelled"),
-        2 => actions(json!({"unavailable": {}})),
-        3 => backend_failure("signedOut"),
-        4 => backend_failure("responseTooLarge"),
-        7 => backend_failure("denied"),
-        8 => backend_failure("invalidMessage"),
-        9 => backend_failure("staleReference"),
-        10 => backend_failure("expiredReference"),
-        5 | 6 | 11 => {
-            let bucket = match code {
-                5 => "rest",
-                6 => "secondary",
-                _ => "graphQL",
-            };
-            let retry = crate::dashboard::date(value as f64 / 1000.);
-            json!({"backend": {"_0": {"throttled": {"_0": {"bucket": bucket, "retryAt": retry}}}}})
-        }
-        18 => actions(json!({"diagnostics": {"_0": {"unsupportedCheck": {}}}})),
-        19 => actions(json!({"requestStatus": {"_0": value}})),
-        20 => {
-            json!({"backend": {"_0": {"dashboard": {"_0": {"detail": {"_0": {"changedHead": {}}}}}}}})
-        }
         _ => backend_failure("unavailable"),
     }
 }

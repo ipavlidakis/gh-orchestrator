@@ -53,21 +53,43 @@ impl Engine {
         let attempt = event.token;
         let account = scope.account;
         let request = self
-            .check
+            .token_in_use()
+            .and_then(|token| request(self.config.endpoint, token, &event));
+        if !self.send(account, attempt, cancel, request) {
+            // Delivered through the queue, so the bridge is never re-entered from here.
+            let _ = self.input.send(Input::Http {
+                account,
+                attempt,
+                result: Err(TransportError::Failed),
+            });
+        }
+    }
+
+    pub(super) fn token_in_use(&self) -> Option<&Token> {
+        self.check
             .as_ref()
             .map(|check| &check.token)
             .or(self.session.as_ref().map(|session| &session.token))
-            .and_then(|token| request(self.config.endpoint, token, &event));
+    }
+
+    /// Records the attempt. False means that no worker sends it.
+    pub(super) fn send(
+        &mut self,
+        account: u128,
+        attempt: u64,
+        cancel: Arc<AtomicBool>,
+        request: Option<Request>,
+    ) -> bool {
+        let (transport, flag) = (self.config.transport.clone(), cancel.clone());
         // As the Swift host, the account check is not recorded.
-        let history = self.check.is_none().then_some(self.session.as_ref());
-        let history = history.flatten().map(|session| session.history.clone());
+        let session = self.session.as_ref().filter(|_| self.check.is_none());
+        let history = session.map(|session| session.history.clone());
         let clock = self.config.clock.clone();
-        let (transport, flag, input) = (
-            self.config.transport.clone(),
-            cancel.clone(),
-            self.input.clone(),
-        );
         let started = request.is_some_and(|request| {
+            // Only the API gets the token. The address of a log download is a storage secret,
+            // so it is not recorded.
+            let mut headers = request.headers.iter();
+            let history = history.filter(|_| headers.any(|(name, _)| *name == "authorization"));
             let panicked = Input::Http {
                 account,
                 attempt,
@@ -83,17 +105,11 @@ impl Engine {
             })
         });
         self.attempts.insert(attempt, cancel);
-        if !started {
-            // Delivered through the queue, so the bridge is never re-entered from here.
-            let _ = input.send(Input::Http {
-                account,
-                attempt,
-                result: Err(TransportError::Failed),
-            });
-        }
+        started
     }
 
     pub(super) fn abort(&mut self, attempt: u64) {
+        self.log_legs.remove(&attempt);
         if let Some(cancel) = self.attempts.remove(&attempt) {
             cancel.store(true, Ordering::Release);
         }
@@ -111,6 +127,10 @@ impl Engine {
         };
         if self.attempts.remove(&attempt).is_none() {
             return;
+        }
+        // A log reply never ends the session: the storage service answers its own requests.
+        if let Some(limit) = self.log_legs.remove(&attempt) {
+            return self.log_response(scope, attempt, limit, result);
         }
         let (code, headers, body) = match result {
             Ok(response) => (
@@ -142,24 +162,8 @@ impl Engine {
 fn request(endpoint: Endpoint, token: &Token, event: &HostEvent) -> Option<Request> {
     let split = usize::try_from(event.value).ok()?;
     let (target, payload) = event.bytes.split_at_checked(split)?;
-    let target = std::str::from_utf8(target).ok()?;
-    let safe = target.starts_with('/')
-        && !target.starts_with("//")
-        && target
-            .bytes()
-            .all(|byte| (33..=126).contains(&byte) && byte != b'#' && byte != b'\\');
-    if !safe {
-        return None;
-    }
-    let base = match endpoint {
-        Endpoint::GitHub => "https://api.github.com".to_owned(),
-        Endpoint::Loopback(port) => format!("http://127.0.0.1:{port}"),
-    };
-    let mut headers = vec![
-        ("accept", "application/vnd.github+json".to_owned()),
-        ("x-github-api-version", "2022-11-28".to_owned()),
-        ("authorization", token.authorization()),
-    ];
+    let url = api_url(endpoint, std::str::from_utf8(target).ok()?)?;
+    let mut headers = api_headers(token);
     let mut body = None;
     match event.code {
         0 if payload.is_empty() => {}
@@ -180,9 +184,32 @@ fn request(endpoint: Endpoint, token: &Token, event: &HostEvent) -> Option<Reque
         _ => 256 * 1024,
     };
     Some(Request {
-        url: base + target,
+        url,
         headers,
         body,
         limit,
+        truncate: false,
     })
+}
+
+/// The URL of one API path. Anything else could send the token elsewhere.
+pub(super) fn api_url(endpoint: Endpoint, target: &str) -> Option<String> {
+    let safe = target.starts_with('/')
+        && !target.starts_with("//")
+        && target
+            .bytes()
+            .all(|byte| (33..=126).contains(&byte) && byte != b'#' && byte != b'\\');
+    let base = match endpoint {
+        Endpoint::GitHub => "https://api.github.com".to_owned(),
+        Endpoint::Loopback(port) => format!("http://127.0.0.1:{port}"),
+    };
+    safe.then(|| base + target)
+}
+
+pub(super) fn api_headers(token: &Token) -> Vec<(&'static str, String)> {
+    vec![
+        ("accept", "application/vnd.github+json".to_owned()),
+        ("x-github-api-version", "2022-11-28".to_owned()),
+        ("authorization", token.authorization()),
+    ]
 }

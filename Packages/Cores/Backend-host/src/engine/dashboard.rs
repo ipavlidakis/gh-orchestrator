@@ -39,6 +39,7 @@ pub(super) struct Dashboard {
     /// Viewer reads that the bridge is loading, by bridge token.
     pub(super) viewing: BTreeMap<u64, super::viewer::Viewing>,
     pub(super) patches: crate::viewer::Transfers,
+    pub(super) selections: std::collections::VecDeque<super::actions::Selected>,
 }
 
 impl Dashboard {
@@ -55,6 +56,7 @@ impl Dashboard {
             reading: BTreeMap::new(),
             viewing: BTreeMap::new(),
             patches: Default::default(),
+            selections: Default::default(),
         }
     }
 

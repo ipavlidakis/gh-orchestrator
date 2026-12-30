@@ -52,7 +52,7 @@ pub(crate) fn request(
 }
 
 fn viewer(address: &Address, reference: &Value) -> Result<Vec<u8>, &'static str> {
-    // ponytail: job logs and retries join with their slices.
+    // ponytail: retries join with their slice.
     if !reference.is_object() {
         return Err("unavailable");
     }
@@ -86,6 +86,20 @@ fn viewer(address: &Address, reference: &Value) -> Result<Vec<u8>, &'static str>
 fn uuid(value: &Value) -> Result<Uuid, &'static str> {
     let text = value.as_str().ok_or(INVALID)?;
     Uuid::parse_str(text).map_err(|_| INVALID)
+}
+
+/// The log preview: how it was cut, then its text.
+pub(crate) fn log_reply(bytes: &[u8]) -> Result<Value, &'static str> {
+    let (cut, text) = bytes.split_first().ok_or(INVALID)?;
+    let text = std::str::from_utf8(text).map_err(|_| INVALID)?;
+    let mut log = json!({"text": text});
+    match cut {
+        0 => {}
+        1 => log["truncation"] = "beginning".into(),
+        2 => log["truncation"] = "end".into(),
+        _ => return Err(INVALID),
+    }
+    Ok(json!({"read": {"_0": {"actionsFeature": {"_0": {"jobLog": {"_0": log}}}}}}))
 }
 
 /// The details reply. `selection` names it for the later log and retry commands.

@@ -14,6 +14,8 @@ pub struct Request {
     pub body: Option<Vec<u8>>,
     /// The largest response body in bytes.
     pub limit: usize,
+    /// A longer body is not an error: the response has its first `limit + 1` bytes.
+    pub truncate: bool,
 }
 
 pub struct Response {
@@ -106,7 +108,11 @@ impl Transport for UreqTransport {
                 break;
             }
             if count > request.limit - body.len() {
-                return Err(TransportError::Overflow);
+                if !request.truncate {
+                    return Err(TransportError::Overflow);
+                }
+                body.extend_from_slice(&chunk[..request.limit + 1 - body.len()]);
+                break;
             }
             body.extend_from_slice(&chunk[..count]);
         }
