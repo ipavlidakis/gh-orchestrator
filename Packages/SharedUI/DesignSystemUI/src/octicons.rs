@@ -43,7 +43,7 @@ octicons! {
     "chevron.down" => "chevron-down",
     "chevron.right" => "chevron-right",
     "chevron.up" => "chevron-up",
-    "chevron.up.chevron.down" => "unfold",
+    "chevron.up.chevron.down" => "chevron-up-down",
     "circle" => "circle",
     "circle.dashed" => "issue-draft",
     "clock" => "clock",
