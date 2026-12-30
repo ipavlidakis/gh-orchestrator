@@ -390,7 +390,7 @@ impl Viewer {
     }
 
     /// Follows the same permalink as a thread in Conversation.
-    fn open_thread(&mut self, thread: &str) {
+    pub(super) fn open_thread(&mut self, thread: &str) {
         if let Some(link) = self
             .state
             .thread_url(thread, self.host.digest)

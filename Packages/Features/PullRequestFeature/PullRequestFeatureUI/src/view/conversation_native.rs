@@ -12,6 +12,7 @@ mod rows;
 #[cfg(feature = "render-fixture")]
 pub mod samples;
 mod select;
+mod slots;
 mod text;
 mod update;
 
@@ -19,7 +20,7 @@ mod update;
 mod tests;
 
 pub use head::Head;
-pub use model::{Event, Source};
+pub use model::{Row, RowKind, Source, Verdict};
 
 use super::pictures::{Pictures, Shots};
 use crate::commands::ShowMenu;
@@ -30,10 +31,13 @@ use gpui::{
     ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
     canvas, div, prelude::*, px, size,
 };
-use model::Body;
+use model::{Body, Shows, row::CARD};
 use render::Marks;
 use select::{Pos, Selection};
-use std::{collections::HashSet, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 use text::Registry;
 
 pub type OpenLink = Rc<dyn Fn(&str, &mut App)>;
@@ -73,7 +77,7 @@ pub struct ConversationView {
 
 impl ConversationView {
     pub fn new(sources: &[Source], open: OpenLink, menu: ShowMenu, cx: &mut Context<Self>) -> Self {
-        let view = Self {
+        let mut view = Self {
             authors: sources.iter().map(update::Author::of).collect(),
             keys: update::Key::all(sources),
             bodies: sources.iter().map(Body::new).collect(),
@@ -95,6 +99,7 @@ impl ConversationView {
         };
         let rows = view.bodies.iter().map(rows::count).sum();
         view.list.splice(0..0, rows);
+        view.arrange();
         view
     }
 
@@ -160,6 +165,7 @@ impl ConversationView {
 
     /// Whether every `details` around a text is open.
     fn shown(&self, card: usize, within: &[usize]) -> bool {
+        let shows = self.bodies[card].shows;
         fn first_state(nodes: &[model::Node], wanted: usize) -> Option<bool> {
             use model::Node;
             nodes.iter().find_map(|node| match node {
@@ -179,7 +185,13 @@ impl ConversationView {
                 _ => None,
             })
         }
+        if shows == Shows::Hidden {
+            return false;
+        }
         within.iter().all(|id| {
+            if *id == CARD {
+                return shows == Shows::All;
+            }
             first_state(&self.bodies[card].nodes, *id)
                 .is_some_and(|open| self.is_open(card, *id, open))
         })
@@ -190,8 +202,51 @@ impl ConversationView {
             self.toggled.insert((card, details));
         }
         self.registry.borrow_mut().clear();
-        self.list.remeasure_items(self.rows(card));
+        if details == CARD {
+            self.arrange();
+        } else {
+            self.list.remeasure_items(self.rows(card));
+        }
         cx.notify();
+    }
+
+    /// Whether a card or thread is open now.
+    fn card_open(&self, card: usize) -> bool {
+        let row = self.bodies[card].row.as_ref();
+        row.is_none_or(|parts| self.is_open(card, CARD, parts.chevron.is_none() || parts.row.open))
+    }
+
+    /// Gives each card the rows that it shows: all, its header, or none below
+    /// a closed card.
+    fn arrange(&mut self) {
+        let mut shows = Vec::with_capacity(self.bodies.len());
+        // The rows above come first in the list.
+        let mut above = HashMap::new();
+        for (card, body) in self.bodies.iter().enumerate() {
+            let parts = body.row.as_ref();
+            let hidden = parts
+                .and_then(|parts| parts.row.parent.as_deref())
+                .and_then(|parent| above.get(parent))
+                .is_some_and(|&closed: &bool| closed);
+            let closed = !self.card_open(card);
+            if let Some(parts) = parts {
+                above.insert(parts.id.as_str(), hidden || closed);
+            }
+            shows.push(match (hidden, closed) {
+                (true, _) => Shows::Hidden,
+                (false, true) => Shows::Header,
+                (false, false) => Shows::All,
+            });
+        }
+        // From the end, so the rows before a change keep their places.
+        for (card, shows) in shows.into_iter().enumerate().rev() {
+            if self.bodies[card].shows == shows {
+                continue;
+            }
+            let old = self.rows(card);
+            self.bodies[card].shows = shows;
+            self.list.splice(old, rows::count(&self.bodies[card]));
+        }
     }
 
     /// The address of a link, if it still exists.

@@ -3,12 +3,15 @@
 use pull_request_feature_core::html::{
     self, AlertKind, Align, Block, Change, Inline, Style, Token,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 mod images;
 use images::linked;
 pub(super) use images::{Picture, Piece};
+pub(super) mod row;
+pub(super) use row::Shows;
+pub use row::{Row, RowKind, Verdict};
 mod table;
 
 /// One comment or description.
@@ -24,17 +27,11 @@ pub struct Source {
     pub html: String,
     /// Shown when the parser cannot keep all of `html`.
     pub markdown: String,
-    /// A line of the timeline, which has no card. `markdown` is its text.
-    pub event: Option<Event>,
+    /// A row of the timeline. `note` is its time, and `markdown` the message
+    /// of a commit. The description has none.
+    pub row: Option<Row>,
     /// The header of the Conversation. The other fields are unused.
     pub head: Option<super::head::Head>,
-}
-
-#[derive(Clone, PartialEq)]
-pub struct Event {
-    pub symbol: &'static str,
-    /// The parts of `markdown` that are links, and where they lead.
-    pub links: Vec<(Range<usize>, String)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -137,8 +134,10 @@ pub(super) struct Body {
     pub starts: Vec<usize>,
     /// The pictures, by the empty text that stands for each.
     pub images: HashMap<usize, images::Picture>,
-    /// The symbol of a line of the timeline.
-    pub event: Option<&'static str>,
+    pub row: Option<Box<row::Parts>>,
+    pub shows: Shows,
+    /// The addresses of the controls that this view made itself.
+    pub actions: HashSet<String>,
     pub head: Option<Box<super::head::Parts>>,
 }
 
@@ -147,46 +146,56 @@ impl Body {
         if let Some(head) = &source.head {
             return super::head::body(head);
         }
-        if let Some(event) = &source.event {
-            let text = Text {
-                text: source.markdown.clone(),
-                links: event.links.clone(),
-                before: "\n\n",
-                ..Default::default()
-            };
-            return Self {
-                nodes: vec![Node::Text(0, Kind::Paragraph, None)],
-                texts: vec![text],
-                starts: vec![0],
-                event: Some(event.symbol),
-                ..Default::default()
-            };
-        }
-        let parsed = html::parse(&source.html)
-            .ok()
-            .filter(|document| document.unsupported.is_empty());
         let mut builder = Builder {
             join: "\n\n",
             ..Default::default()
         };
+        let parts = source.row.as_ref().map(|row| builder.header(source, row));
+        if let Some(parts) = parts {
+            if parts.row.line() {
+                return row::line_body(builder, parts);
+            }
+            builder.within = match parts.row.kind {
+                RowKind::Card | RowKind::Thread => vec![row::CARD],
+                _ => Vec::new(),
+            };
+            builder.body.row = Some(Box::new(parts));
+        }
+        builder.content(source);
+        if let Some(row) = source.row.as_ref().filter(|row| row.last && row.more) {
+            let more = builder.more(row);
+            builder.body.row.as_mut().expect("a row").more = Some(more);
+        }
+        builder.body
+    }
+}
+
+impl Builder {
+    fn content(&mut self, source: &Source) {
+        let parsed = html::parse(&source.html)
+            .ok()
+            .filter(|document| document.unsupported.is_empty());
         let Some(document) = parsed else {
+            // A review without text has no block.
+            if source.markdown.is_empty() && source.row.is_some() {
+                return;
+            }
             let text = Text {
                 text: source.markdown.clone(),
                 ..Default::default()
             };
-            let index = builder.push(text);
-            builder.body.nodes = vec![Node::Text(index, Kind::Paragraph, None)];
-            builder.body.starts = vec![index];
-            return builder.body;
+            let index = self.push(text);
+            self.body.nodes = vec![Node::Text(index, Kind::Paragraph, None)];
+            self.body.starts = vec![index];
+            return;
         };
-        builder.body.needs_github = document.needs_github;
+        self.body.needs_github = document.needs_github;
         for block in &document.blocks {
-            let start = builder.body.texts.len();
-            let nodes = builder.blocks(std::slice::from_ref(block));
-            builder.body.starts.extend(nodes.iter().map(|_| start));
-            builder.body.nodes.extend(nodes);
+            let start = self.body.texts.len();
+            let nodes = self.blocks(std::slice::from_ref(block));
+            self.body.starts.extend(nodes.iter().map(|_| start));
+            self.body.nodes.extend(nodes);
         }
-        builder.body
     }
 }
 
