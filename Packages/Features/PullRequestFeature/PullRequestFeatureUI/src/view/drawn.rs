@@ -61,7 +61,8 @@ impl Viewer {
             let view = view.clone();
             if *old != shown {
                 let sources = self.sources();
-                view.update(cx, |view, cx| view.set_sources(&sources, cx));
+                let filtered = self.state.activity_filter.is_some();
+                view.update(cx, |view, cx| view.show(&sources, filtered, cx));
                 self.conversation_view = Some((shown, view.clone()));
             }
             self.reveal_focus(&view, cx);

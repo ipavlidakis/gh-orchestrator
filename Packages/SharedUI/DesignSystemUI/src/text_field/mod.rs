@@ -5,6 +5,7 @@ mod area;
 mod area_element;
 mod area_layout;
 mod boundaries;
+mod context_menu;
 mod editor;
 mod element;
 mod input;
@@ -44,7 +45,8 @@ gpui::actions!(
         DeleteWordLeft,
         DeleteWordRight,
         Undo,
-        Redo
+        Redo,
+        ShowMenu
     ]
 );
 
@@ -81,6 +83,7 @@ pub fn bind_text_field_keys(cx: &mut App) {
         "ctrl-x" => Cut, "shift-delete" => Cut,
         "ctrl-v" => Paste, "shift-insert" => Paste,
         "ctrl-z" => Undo, "ctrl-y" => Redo, "ctrl-shift-z" => Redo,
+        "shift-f10" => ShowMenu, "menu" => ShowMenu,
     );
 }
 
@@ -235,7 +238,11 @@ impl TextField {
         let field = field
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
-            .on_action(cx.listener(Self::paste));
+            .on_action(cx.listener(Self::paste))
+            .on_action(
+                cx.listener(|field, _: &ShowMenu, window, cx| field.show_menu_at_caret(window, cx)),
+            )
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::context_press));
         let field = on!(cx, field, Left, |e| e.motion(Motion::Left, false));
         let field = on!(cx, field, Right, |e| e.motion(Motion::Right, false));
         let field = on!(cx, field, WordLeft, |e| e.motion(Motion::WordLeft, false));
