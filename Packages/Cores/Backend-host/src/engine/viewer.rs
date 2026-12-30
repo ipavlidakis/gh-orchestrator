@@ -3,8 +3,9 @@
 
 use super::{CANCEL, Engine, HostEvent, backend_failure, dashboard::bridge_failure};
 use crate::Endpoint;
-use crate::viewer::{self, Address, PatchKey, Request};
+use crate::viewer::{self, Address, Expected, PatchKey, Request, shape::Issuer};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 // `GH_BRIDGE_VIEWER_*`.
 const VIEWER: u32 = 14;
@@ -20,23 +21,16 @@ pub(super) struct Viewing {
     reply: Expected,
 }
 
-enum Expected {
-    Files,
-    Patch(PatchKey),
-}
-
 impl Engine {
     pub(super) fn read_viewer(&mut self, ticket: u64, scope: u64, read: &Value) {
         let Some(address) = self.feeds.get(&scope).and_then(|feed| feed.viewer.clone()) else {
             return self.fail(ticket, "invalidMessage");
         };
-        let request = match viewer::request(&address, read) {
-            Ok(request) => request,
+        let (code, rest, expected) = match viewer::request(&address, read) {
+            Ok(Request::Read(code, rest, expected)) => (code, rest, expected),
+            Ok(Request::Chunk(key, offset)) => return self.next_chunk(ticket, scope, key, offset),
             Err(reason) => return self.fail(ticket, reason),
         };
-        if let Request::Chunk(key, offset) = request {
-            return self.next_chunk(ticket, scope, key, offset);
-        }
         let binding = match self.bind(scope, &address) {
             Ok(binding) => binding,
             Err(reply) => return self.reply(ticket, Err(reply)),
@@ -46,17 +40,7 @@ impl Engine {
         };
         let mut body = binding.to_be_bytes().to_vec();
         body.extend(session.dashboard.viewer_generation());
-        let (code, expected) = match request {
-            Request::Files(cursor) => {
-                body.extend(cursor);
-                (viewer::CATALOG, Expected::Files)
-            }
-            Request::Patch(key, rest) => {
-                body.extend(rest);
-                (viewer::PATCH, Expected::Patch(key))
-            }
-            Request::Chunk(..) => return,
-        };
+        body.extend(rest);
         self.next_request += 1;
         let token = self.next_request;
         let reading = Viewing {
@@ -155,9 +139,26 @@ impl Engine {
         let authority = session.authority;
         let reply = match event.code {
             0 => match read.reply {
-                Expected::Files => viewer::files(&event.bytes),
                 Expected::Patch(key) => viewer::patches(&event.bytes)
                     .map(|bytes| session.dashboard.patches.start((read.scope, key), bytes)),
+                expected => match self
+                    .feeds
+                    .get(&read.scope)
+                    .and_then(|feed| feed.viewer.as_ref())
+                {
+                    Some(address) => {
+                        let (configuration, epoch) = session.dashboard.generation();
+                        let issuer = Issuer {
+                            incarnation: Uuid::from_u128(self.runtime),
+                            account: authority,
+                            configuration,
+                            epoch,
+                            address: address.wire(),
+                        };
+                        viewer::reply(&expected, &event.bytes, &issuer)
+                    }
+                    None => Err("expiredReference"),
+                },
             }
             .map_err(backend_failure),
             code => Err(failure(code, event.value)),

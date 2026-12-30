@@ -78,6 +78,10 @@ impl Dashboard {
 }
 
 impl Dashboard {
+    pub(super) fn generation(&self) -> (Uuid, u64) {
+        self.generation
+    }
+
     /// The generation input of the bridge's viewer commands.
     pub(super) fn viewer_generation(&self) -> Vec<u8> {
         let (configuration, epoch) = self.generation;

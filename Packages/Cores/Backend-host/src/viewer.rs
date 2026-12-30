@@ -1,12 +1,20 @@
 //! The viewer wire codecs: the frontend command, the bridge input and the replies. They port
 //! `RustBackendViewerFilesCodec` and `BackendXPCViewerPatchTransfers`.
 
+pub(crate) mod shape;
+
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
+use uuid::Uuid;
 
 // `GH_BRIDGE_VIEWER_*`.
 pub(crate) const CATALOG: u32 = 1;
 pub(crate) const PATCH: u32 = 2;
+const CHECKS: u32 = 4;
+const SUMMARY: u32 = 5;
+const ACTIVITY: u32 = 6;
+const THREADS: u32 = 7;
+const REPLIES: u32 = 8;
 
 /// `GH_BRIDGE_MAX_DASHBOARD_INPUT`.
 const INPUT_LIMIT: usize = 8 * 1024;
@@ -24,7 +32,7 @@ pub(crate) struct Address {
 }
 
 impl Address {
-    fn wire(&self) -> Value {
+    pub(crate) fn wire(&self) -> Value {
         json!({"owner": self.owner, "repository": self.repository, "number": self.number})
     }
 
@@ -44,11 +52,20 @@ impl Address {
 #[derive(PartialEq)]
 pub(crate) struct PatchKey(Value);
 
+/// The reply that a bridge read becomes.
+pub(crate) enum Expected {
+    Files,
+    Patch(PatchKey),
+    Summary,
+    Activity,
+    Threads,
+    Replies,
+    Checks,
+}
+
 pub(crate) enum Request {
-    /// The cursor flag and text.
-    Files(Vec<u8>),
-    /// The page number and revision.
-    Patch(PatchKey, Vec<u8>),
+    /// The bridge command and the end of its input.
+    Read(u32, Vec<u8>, Expected),
     /// A later chunk of a page that the host holds.
     Chunk(PatchKey, usize),
 }
@@ -65,16 +82,16 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
         .and_then(|cases| cases.iter().next())
         .ok_or("invalidMessage")?;
     match name.as_str() {
-        "files" => {
+        "files" => Ok(Request::Read(CATALOG, cursor(fields)?, Expected::Files)),
+        "checks" => Ok(Request::Read(CHECKS, cursor(fields)?, Expected::Checks)),
+        "summary" => Ok(Request::Read(SUMMARY, Vec::new(), Expected::Summary)),
+        "activity" => Ok(Request::Read(ACTIVITY, cursor(fields)?, Expected::Activity)),
+        "threads" => Ok(Request::Read(THREADS, cursor(fields)?, Expected::Threads)),
+        "replies" => {
             let mut bytes = Vec::new();
-            match &fields["after"] {
-                Value::Null => bytes.push(0),
-                after => {
-                    bytes.push(1);
-                    append(&mut bytes, after)?;
-                }
-            }
-            Ok(Request::Files(bytes))
+            append(&mut bytes, &fields["threadID"])?;
+            bytes.extend(cursor(fields)?);
+            Ok(Request::Read(REPLIES, bytes, Expected::Replies))
         }
         "patchPage" => {
             let page = &fields["_0"];
@@ -89,14 +106,26 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
                     for field in ["id", "baseRefOid", "headRefOid"] {
                         append(&mut bytes, &page["revision"][field])?;
                     }
-                    Ok(Request::Patch(key, bytes))
+                    Ok(Request::Read(PATCH, bytes, Expected::Patch(key)))
                 }
                 Ok(offset) if offset < PAGE_LIMIT => Ok(Request::Chunk(key, offset)),
                 _ => Err("invalidMessage"),
             }
         }
-        // ponytail: the conversation, check and Actions reads join with their codecs.
+        // ponytail: the Actions reads join with their codecs.
         _ => Err("unavailable"),
+    }
+}
+
+/// The cursor flag and text.
+fn cursor(fields: &Value) -> Result<Vec<u8>, &'static str> {
+    match &fields["after"] {
+        Value::Null => Ok(vec![0]),
+        after => {
+            let mut bytes = vec![1];
+            append(&mut bytes, after)?;
+            Ok(bytes)
+        }
     }
 }
 
@@ -114,16 +143,55 @@ fn read_reply(name: &str, value: Value) -> Value {
     json!({"read": {"_0": {"viewer": {"_0": {name: {"_0": value}}}}}})
 }
 
-/// The changed files page. GitHub's own field names are the reply's.
-pub(crate) fn files(bytes: &[u8]) -> Result<Value, &'static str> {
+/// The reply of one GraphQL read.
+pub(crate) fn reply(
+    expected: &Expected,
+    bytes: &[u8],
+    issuer: &shape::Issuer,
+) -> Result<Value, &'static str> {
+    // A checks reply starts with the reference that the bridge issued, if any.
+    let (id, bytes) = match (expected, bytes) {
+        (Expected::Checks, [0, rest @ ..]) => (None, rest),
+        (Expected::Checks, [1, rest @ ..]) => {
+            let (id, rest) = rest.split_first_chunk::<16>().ok_or("invalidMessage")?;
+            (Some(Uuid::from_bytes(*id)), rest)
+        }
+        (Expected::Checks, _) => return Err("invalidMessage"),
+        _ => (None, bytes),
+    };
     let mut envelope: Value = serde_json::from_slice(bytes).map_err(|_| "invalidMessage")?;
-    let mut page = envelope["data"]["repository"]["pullRequest"].take();
-    let nodes = page["files"]["nodes"]
-        .as_array_mut()
-        .ok_or("invalidMessage")?;
-    // GitHub withholds a node as null or as an empty object.
-    nodes.retain(|node| !node.is_null() && node.as_object().is_none_or(|node| !node.is_empty()));
-    Ok(read_reply("files", page))
+    let data = &mut envelope["data"];
+    let (name, mut value) = match expected {
+        Expected::Replies => ("replies", data["node"]["comments"].take()),
+        expected => {
+            let mut pull_request = data["repository"]["pullRequest"].take();
+            match expected {
+                Expected::Files => ("files", pull_request),
+                Expected::Summary => ("summary", pull_request),
+                Expected::Activity => ("activity", pull_request["timelineItems"].take()),
+                Expected::Threads => ("threads", pull_request["reviewThreads"].take()),
+                Expected::Checks => {
+                    let mut page = shape::checks(&mut pull_request)?;
+                    if let Some(id) = id {
+                        let head = page.get("headRefOid").and_then(Value::as_str);
+                        let reference = issuer.reference(id, head.ok_or("invalidMessage")?);
+                        page.insert("actionsReference".into(), reference);
+                    }
+                    // The rows are already normal.
+                    return Ok(read_reply("checks", page.into()));
+                }
+                Expected::Replies | Expected::Patch(_) => return Err("invalidMessage"),
+            }
+        }
+    };
+    if !value.is_object() {
+        return Err("invalidMessage");
+    }
+    if matches!(expected, Expected::Activity) {
+        shape::activity(&mut value)?;
+    }
+    shape::normalize(&mut value)?;
+    Ok(read_reply(name, value))
 }
 
 /// The REST patches as the frontend reads them, in one byte sequence.

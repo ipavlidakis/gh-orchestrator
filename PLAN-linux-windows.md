@@ -169,11 +169,14 @@
   - Display names sort by lowercase and code point, so an accented letter sorts after `z`, unlike Foundation.
   - Insights are not ported, because the Rust UI does not ask for them. So there is no day start or time zone, and no new dependency.
   - `synchronize` on a repositories scope returns `unavailable`. Swift returns an invalidation feed. The Rust UI does not send it.
-- viewer reads scope: binding by address, `files` and `patchPage`. Summary, activity, threads, replies, checks and Actions details are open.
-- viewer reads verification: host tests with a scripted transport in GitHub mode. No golden reply of the Swift host yet.
-- viewer reads gaps:
+- viewer reads scope: binding by address, `files`, `patchPage`, `summary`, `activity`, `threads`, `replies` and `checks`. Actions details are open.
+- viewer reads verification: host tests with a scripted transport in GitHub mode. The UI types decode each reply. Not found, no access, secondary rate limit, offline, a rejected token and a new head between `files` and `patchPage` each have a test.
+- viewer reads differences from the Swift host, read from its models and codecs. No golden reply confirms them:
+  - Fields that no Swift model declares stay in the reply. The UI ignores them.
+  - A null stays where Swift leaves the key out.
+  - Swift refuses a reply that lacks a required field or holds a bad URL or an unknown enumeration value. The host passes it on, and the UI reports its own decode error or shows the value. Activity and check rows do require the fields that Swift requires.
+  - `commits.nodes` of a summary is not set to an empty list. The UI does not read it.
   - A loopback endpoint cannot bind, so the loopback app cannot show a pull request from this host.
-  - Failure replies are written from the Swift types. No test or golden reply covers them.
 - for the wiring slice:
   - Gate before any link opens on Linux or Windows: `url()` accepts `javascript:`, `data:`, `file:` and scheme-less URLs, as Foundation does. One shared Rust rule (`http` or `https`, a host, no user info) must stand in front of every `open_url`.
   - The UI must not apply a reply of the old account to a new scope. Such a reply can arrive just after the host counts the session change.

@@ -18,25 +18,35 @@ use uuid::Uuid;
 
 #[derive(Default)]
 struct Scripted {
-    answers: Mutex<VecDeque<Vec<u8>>>,
+    /// Status, header lines and body. No answer is a network that is down.
+    answers: Mutex<VecDeque<(u16, String, Vec<u8>)>>,
     urls: Mutex<Vec<String>>,
 }
 
 impl Scripted {
     fn answer(&self, body: Value) {
+        self.respond(200, "", body);
+    }
+
+    fn respond(&self, status: u16, headers: &str, body: Value) {
         let body = serde_json::to_vec(&body).unwrap();
-        self.answers.lock().unwrap().push_back(body);
+        let headers = format!("content-type:application/json\n{headers}");
+        self.answers
+            .lock()
+            .unwrap()
+            .push_back((status, headers, body));
     }
 }
 
 impl Transport for Scripted {
     fn send(&self, request: &Request, _: &AtomicBool) -> Result<Response, TransportError> {
         self.urls.lock().unwrap().push(request.url.clone());
-        let body = self.answers.lock().unwrap().pop_front();
+        let answer = self.answers.lock().unwrap().pop_front();
+        let (status, headers, body) = answer.ok_or(TransportError::Failed)?;
         Ok(Response {
-            status: 200,
-            headers: "content-type:application/json\n".into(),
-            body: body.ok_or(TransportError::Failed)?,
+            status,
+            headers,
+            body,
         })
     }
 }
@@ -153,4 +163,191 @@ fn another_address_and_a_closed_scope_are_refused() {
         1,
         "no read for another address"
     );
+}
+
+fn viewer_failure(reason: Value) -> Value {
+    json!({"backend": {"_0": {"viewer": {"_0": reason}}}})
+}
+
+fn github_failure(failure: Value) -> Value {
+    viewer_failure(json!({"gitHub": {"_0": failure}}))
+}
+
+#[test]
+fn each_failure_has_its_own_reply() {
+    let gh = FakeGh::new();
+    let (mut caller, github, scope, authority) = signed_in(&gh);
+    let mut read = || {
+        let command = wire::request(&address(), "summary", json!({}));
+        let (_, slot) = caller.send(scope, Some(authority), command);
+        caller.wait(&slot).value
+    };
+
+    github.respond(404, "", json!({"message": "Not Found"}));
+    assert_eq!(
+        read(),
+        github_failure(json!({"httpStatus": {"_0": 404}})),
+        "not found"
+    );
+    // GraphQL answers a hidden or absent repository with 200 and an error.
+    github.answer(json!({"data": {"repository": null},
+        "errors": [{"type": "NOT_FOUND", "message": "Could not resolve to a Repository"}]}));
+    assert_eq!(
+        read(),
+        github_failure(json!({"graphQLRejected": {}})),
+        "not found, GraphQL"
+    );
+    github.respond(
+        403,
+        "x-ratelimit-remaining:10\n",
+        json!({"message": "Forbidden"}),
+    );
+    assert_eq!(
+        read(),
+        github_failure(json!({"httpStatus": {"_0": 403}})),
+        "no access"
+    );
+    // Offline: the transport has no answer.
+    assert_eq!(
+        read(),
+        github_failure(json!({"transportUnavailable": {}})),
+        "offline"
+    );
+    github.respond(
+        403,
+        "retry-after:60\n",
+        json!({"message": "secondary rate limit"}),
+    );
+    let limited = read();
+    let throttled = &limited["backend"]["_0"]["viewer"]["_0"]["gitHub"]["_0"]["throttled"]["_0"];
+    assert_eq!(throttled["bucket"], "secondary", "{limited}");
+    assert!(throttled["retryAt"].is_number());
+}
+
+#[test]
+fn a_rejected_token_ends_the_read_as_signed_out() {
+    let gh = FakeGh::new();
+    let (mut caller, github, scope, authority) = signed_in(&gh);
+    github.respond(401, "", json!({"message": "Bad credentials"}));
+    let command = wire::request(&address(), "summary", json!({}));
+    let (_, slot) = caller.send(scope, Some(authority), command);
+    assert_eq!(
+        caller.wait(&slot).value,
+        json!({"backend": {"_0": {"signedOut": {}}}})
+    );
+}
+
+#[test]
+fn a_new_head_between_files_and_patches_is_reported() {
+    let gh = FakeGh::new();
+    let (mut caller, github, scope, authority) = signed_in(&gh);
+    let mut read = |name: &str, fields: Value| {
+        let (_, slot) = caller.send(
+            scope,
+            Some(authority),
+            wire::request(&address(), name, fields),
+        );
+        caller.wait(&slot)
+    };
+    let file = json!({"path": "a.txt", "additions": 1, "deletions": 0,
+        "changeType": "MODIFIED", "viewerViewedState": "UNVIEWED"});
+    github.answer(pull_request(json!({"changedFiles": 1,
+        "files": {"nodes": [file], "pageInfo": {"hasNextPage": false, "endCursor": null}}})));
+    assert!(read("files", json!({})).success);
+    github.answer(json!([{"filename": "a.txt", "sha": "0", "patch": "+a"}]));
+    github.answer(pull_request(json!({"headRefOid": "newer"})));
+    let page = json!({"id": Uuid::new_v4(), "number": 1,
+        "revision": {"id": "pr", "baseRefOid": "base", "headRefOid": "head"}});
+    let reply = read("patchPage", json!({"_0": page, "offset": 0}));
+    assert_eq!(
+        reply.value,
+        viewer_failure(json!({"diffRevisionChanged": {}}))
+    );
+}
+
+#[test]
+fn the_ui_types_accept_each_conversation_reply() {
+    let gh = FakeGh::new();
+    let (mut caller, github, scope, authority) = signed_in(&gh);
+    let mut read = |name: &str, fields: Value| {
+        let (_, slot) = caller.send(
+            scope,
+            Some(authority),
+            wire::request(&address(), name, fields),
+        );
+        let reply = caller.wait(&slot);
+        assert!(reply.success, "{name}: {reply:?}");
+        reply.value["read"]["_0"]["viewer"]["_0"][name]["_0"].clone()
+    };
+    let at = "2001-01-01T00:01:00Z";
+    let page = json!({"hasNextPage": false, "endCursor": null});
+    let comment = json!({"id": "c", "body": "text", "url": "https://github.com/c",
+        "createdAt": at, "lastEditedAt": null});
+
+    github.answer(pull_request(
+        json!({"title": "T", "body": "", "state": "OPEN",
+        "isDraft": false, "createdAt": at, "headRefName": "h", "baseRefName": "b",
+        "additions": 1, "deletions": 0, "mergeable": "MERGEABLE", "commits": {"totalCount": 1},
+        "labels": {"nodes": [null], "pageInfo": page}}),
+    ));
+    let summary: wire::Summary = serde_json::from_value(read("summary", json!({}))).unwrap();
+    // Dates count from 2001, as Swift writes them.
+    assert_eq!(summary.created_at, Some(60.));
+    assert!(summary.labels.unwrap().nodes.is_empty());
+
+    let event = json!({"__typename": "IssueComment", "id": "e", "createdAt": at,
+        "actor": {"login": "a"}});
+    let commit = json!({"__typename": "PullRequestCommit", "commit": {"oid": "abc",
+        "messageHeadline": "Fix", "committedDate": at, "url": "https://github.com/x",
+        "author": {"name": "Ada", "avatarUrl": "https://github.com/a.png", "user": null}}});
+    github.answer(pull_request(json!({"timelineItems":
+        {"nodes": [event, {}, commit], "pageInfo": page}})));
+    let activity: wire::Page<wire::Activity> =
+        serde_json::from_value(read("activity", json!({}))).unwrap();
+    assert_eq!(activity.nodes.len(), 2);
+    assert_eq!(
+        (
+            activity.nodes[0].body.as_str(),
+            activity.nodes[0].created_at
+        ),
+        ("", 60.)
+    );
+    assert_eq!(activity.nodes[1].id, "abc");
+    assert_eq!(activity.nodes[1].body, "Fix");
+    assert_eq!(activity.nodes[1].author.as_ref().unwrap().login, "Ada");
+
+    github.answer(pull_request(
+        json!({"reviewThreads": {"pageInfo": page, "nodes": [{
+        "id": "t", "path": "a.txt", "isResolved": false, "isOutdated": false,
+        "comments": {"nodes": [comment], "pageInfo": page}}]}}),
+    ));
+    let threads: wire::Page<wire::Thread> =
+        serde_json::from_value(read("threads", json!({}))).unwrap();
+    assert_eq!(threads.nodes[0].comments.nodes[0].created_at, 60.);
+
+    github.answer(
+        json!({"data": {"node": {"__typename": "PullRequestReviewThread", "id": "t",
+        "pullRequest": {"id": "pr"}, "comments": {"nodes": [comment], "pageInfo": page}}}}),
+    );
+    let replies: wire::Page<wire::Comment> =
+        serde_json::from_value(read("replies", json!({"threadID": "t"}))).unwrap();
+    assert_eq!(replies.nodes[0].id, "c");
+
+    let run = json!({"__typename": "CheckRun", "name": "build", "status": "COMPLETED",
+        "conclusion": "SUCCESS", "detailsUrl": "https://github.com/r"});
+    let status = json!({"__typename": "StatusContext", "context": "ci", "state": "FAILURE",
+        "targetUrl": "https://ci.example"});
+    github.answer(pull_request(
+        json!({"commits": {"nodes": [{"commit": {"oid": "head",
+        "statusCheckRollup": {"state": "FAILURE",
+            "contexts": {"nodes": [run, status], "pageInfo": page}}}}]}}),
+    ));
+    let checks: wire::ChecksPage = serde_json::from_value(read("checks", json!({}))).unwrap();
+    assert_eq!(checks.rollup_state.as_deref(), Some("FAILURE"));
+    let row = &checks.checks.nodes[1];
+    assert_eq!(
+        (row.name.as_str(), row.status.as_str()),
+        ("ci", "COMPLETED")
+    );
+    assert_eq!(row.conclusion.as_deref(), Some("FAILURE"));
 }
