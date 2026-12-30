@@ -3,6 +3,9 @@
 #[cfg(not(feature = "loopback-fixture"))]
 use gh_backend_host::Config;
 
+#[cfg(all(feature = "loopback-fixture", not(debug_assertions)))]
+compile_error!("A release build must not carry the loopback fixture.");
+
 #[cfg(not(feature = "loopback-fixture"))]
 pub fn load() -> Config {
     Config::production()
@@ -48,5 +51,17 @@ mod fixture {
             })),
             transport: Arc::new(UreqTransport::default()),
         }
+    }
+}
+
+#[cfg(all(test, not(feature = "loopback-fixture")))]
+mod tests {
+    use gh_backend_host::Endpoint;
+
+    /// A production build reads no endpoint from anywhere. The loopback server
+    /// and its variables exist only with the `loopback-fixture` feature.
+    #[test]
+    fn a_production_build_goes_to_github_only() {
+        assert!(super::load().endpoint == Endpoint::GitHub);
     }
 }

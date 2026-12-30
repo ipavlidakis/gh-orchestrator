@@ -4,6 +4,8 @@
 
 mod backend;
 mod config;
+#[cfg(all(feature = "loopback-fixture", windows))]
+mod opener;
 mod shell;
 
 use gh_platform::{Platform, Storage};
@@ -24,6 +26,8 @@ pub fn start(cx: &mut App, system: System) {
     end_on_panic();
     let backend = backend::HostPump::start(config::load(), cx);
     let path = system.config_home.join("GHOrchestrator/settings.json");
+    #[cfg(all(feature = "loopback-fixture", windows))]
+    let system = opener::record(system);
     start_with(
         cx,
         Adapters {
