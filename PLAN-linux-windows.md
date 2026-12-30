@@ -15,7 +15,7 @@
 ## Task Board
 
 ### P0: Portable Crates and a GPUI Window on Real Machines
-- status: `in_progress`
+- status: `done`
 - owner: `ipavlidakis`
 - depends_on: `none`
 - goal: prove on hosted Linux and Windows machines that the portable crates build and pass their tests, and that a window drawn by the pinned GPUI with the shared design system opens and renders.
@@ -28,7 +28,10 @@
   - `settings_feature_ui`, `notifications_feature_ui` and `updater_feature_ui` also passed for both targets with their macOS gates removed. The gates stay.
   - The window proof builds, passes Clippy and draws on macOS 27 arm64. The capture check accepts its capture and rejects blank images.
   - On macOS the root workspace tests (191 passed, 1 ignored), RustGitHubCore (328), RustBackendBridge (49), formatting, Clippy, the architecture check and `actionlint` passed.
-  - Runner results: not run yet. Linking, tests, window creation, software rendering and capture on Linux and Windows are unproven until the workflow runs.
+  - [Runner results at `90fcc8b`](https://github.com/ipavlidakis/gh-orchestrator/actions/runs/52640641327): `ubuntu-latest` and `windows-latest` each passed the 20 crates (189 tests, 1 ignored), RustGitHubCore (328) and RustBackendBridge (49).
+  - The same run opened, rendered and captured the window on X11 and Wayland with software rendering, and on the Windows runner's desktop. The three captures were also inspected by eye.
+  - Unproven: input (button and scrolling), real GPUs, display scaling, dark appearance and any real desktop session.
 - notes:
-  - Cross-checking `gpui_platform` from macOS stops in native build scripts (fontconfig, freetype, Wayland, `llvm-rc`), so the runners are the first check of its Linux and Windows backends.
-  - A hosted Windows runner can start GPUI headless or lack a usable Direct3D device. Record that as a finding and do not skip the job.
+  - Cross-checking `gpui_platform` from macOS stops in native build scripts (fontconfig, freetype, Wayland, `llvm-rc`), so only the runners check its Linux and Windows backends.
+  - Windows `SystemTime` counts in 100 ns steps. One bridge codec test used a finer input and now uses a value that every OS can hold.
+  - The Windows capture uses the window rectangle, which includes a thin strip of the runner's desktop around the window.
