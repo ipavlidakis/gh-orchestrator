@@ -205,9 +205,10 @@ jobs:
         run: |
           system=$([[ $RUNNER_OS == Windows ]] && echo windows || echo linux)
           cargo +1.100.0 build --locked -p "gh_${system}_app" --features "gh_${system}_app/loopback-fixture"
+          cargo +1.100.0 test --locked -p gh_desktop_app --features loopback-fixture
       - name: Run, capture and check the app
         if: runner.os == 'Linux'
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           for backend in x11 wayland; do
             for scheme in light dark; do
@@ -216,7 +217,7 @@ jobs:
           done
       - name: Run, capture and check the app
         if: runner.os == 'Windows'
-        timeout-minutes: 5
+        timeout-minutes: 10
         shell: pwsh
         run: |
           ./Applications/desktop/check/capture_windows.ps1 `

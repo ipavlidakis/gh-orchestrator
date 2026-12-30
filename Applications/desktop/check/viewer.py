@@ -1,0 +1,131 @@
+"""The synthetic pull request that the viewer of the app check reads."""
+
+AT = "2026-10-10T08:00:00Z"
+HEAD = "a" * 40
+PAGE = {"hasNextPage": False, "endCursor": None}
+URL = "https://github.com/fixture/project/pull/1"
+LONG = ("This comment is deliberately long, so that the capture shows whether a paragraph wraps inside "
+        "its column or runs past the edge of the window: the cache keeps one entry for each branch, "
+        "drops it when the branch moves, and never reads it after the repository is removed.")
+
+SOURCE = '''import Foundation
+
+struct BranchCache {
+    private var entries: [String: Entry] = [:]
+
+    mutating func store(_ entry: Entry, for branch: String) {
+        // Keep the newest entry only.
+        entries[branch] = entry
+    }
+
+    func entry(for branch: String) -> Entry? {
+        entries[branch]
+    }
+}'''.split("\n")
+
+FILES = [("Sources/BranchCache.swift", "MODIFIED", SOURCE), ("docs/cache.md", "ADDED", ["# Cache", "", LONG])]
+
+
+def patch(change, lines):
+    added = "\n".join("+" + line for line in lines)
+    if change == "ADDED":
+        return f"@@ -0,0 +1,{len(lines)} @@\n{added}"
+    before = "-    var entries: [String: Entry] = [:]"
+    old = [" " + line for line in lines[:3]]
+    new = [" " + line for line in lines[4:]]
+    body = "\n".join(old + [before, "+" + lines[3]] + new)
+    return f"@@ -1,{len(lines)} +1,{len(lines)} @@\n{body}"
+
+
+def patches():
+    return [{"filename": path, "sha": "0" * 40, "patch": patch(change, lines)} for path, change, lines in FILES]
+
+
+def actor(login):
+    return {"login": login, "avatarUrl": None, "url": f"https://github.com/{login}"}
+
+
+def comment(number, author, body, **more):
+    return {"id": f"comment-{number}", "body": body, "bodyHTML": f"<p>{body}</p>", "createdAt": AT,
+            "lastEditedAt": None, "url": f"{URL}#issuecomment-{number}", "author": actor(author), **more}
+
+
+def summary():
+    body = "Cache the branch lookups.\n\n- One entry for each branch\n- No read after removal\n\n" + LONG
+    html = f"<p>Cache the branch lookups.</p><ul><li>One entry for each branch</li><li>No read after removal</li></ul><p>{LONG}</p>"
+    return {"title": "Cache the branch lookups", "body": body, "bodyHTML": html, "state": "OPEN",
+            "isDraft": False, "createdAt": AT, "author": actor("fixture-author"),
+            "headRefName": "branch-cache", "baseRefName": "main", "additions": 17, "deletions": 1,
+            "changedFiles": len(FILES), "mergeable": "MERGEABLE", "reviewDecision": "REVIEW_REQUIRED",
+            "commits": {"totalCount": 1},
+            "labels": {"nodes": [{"id": "label", "name": "performance", "color": "1d76db"}], "pageInfo": PAGE}}
+
+
+def activity():
+    review = comment(2, "reviewer", "Looks right. One question below.", __typename="PullRequestReview", state="COMMENTED")
+    commit = {"__typename": "PullRequestCommit", "commit": {
+        "oid": HEAD, "messageHeadline": "Cache the branch lookups", "committedDate": AT, "url": URL,
+        "author": {"name": "Fixture Author", "avatarUrl": None, "user": None}}}
+    return {"nodes": [commit, comment(1, "reviewer", LONG, __typename="IssueComment"), review], "pageInfo": PAGE}
+
+
+def threads():
+    first = comment(3, "reviewer", "Should a moved branch drop its entry here? " + LONG)
+    reply = comment(4, "fixture-author", "Yes, `store` replaces it.")
+    return {"pageInfo": PAGE, "nodes": [{
+        "id": "thread", "path": FILES[0][0], "line": 8, "diffSide": "RIGHT", "isResolved": False,
+        "isOutdated": False, "comments": {"nodes": [first, reply], "pageInfo": PAGE}}]}
+
+
+def checks():
+    runs = [{"__typename": "CheckRun", "id": f"check-{index}", "name": name, "status": "COMPLETED",
+             "conclusion": conclusion, "detailsUrl": f"https://github.com/fixture/project/actions/runs/1/job/{index}"}
+            for index, (name, conclusion) in enumerate([("build", "SUCCESS"), ("test", "FAILURE")], 1)]
+    return {"nodes": [{"commit": {"oid": HEAD, "statusCheckRollup": {
+        "state": "FAILURE", "contexts": {"nodes": runs, "pageInfo": PAGE}}}}]}
+
+
+def requests():
+    team = {"__typename": "Team", "id": "team", "teamName": "Core", "slug": "core", "teamAvatarUrl": None,
+            "url": "https://github.com/orgs/fixture/teams/core"}
+    return {"pageInfo": PAGE, "nodes": [{"id": "request", "asCodeOwner": True, "requestedReviewer": team}]}
+
+
+def projects():
+    project = {"id": "project", "title": "Roadmap", "url": "https://github.com/orgs/fixture/projects/1",
+               "closed": False, "viewerCanUpdate": False, "field": None}
+    return {"pageInfo": PAGE, "nodes": [
+        {"id": "item", "isArchived": False, "fieldValueByName": None, "project": project}]}
+
+
+def missing_scope(query):
+    """What GitHub answers to a token without the scope of the query, or `None`."""
+    for field, scope in (("projectItems", "read:project"), ("reviewRequests", "read:org")):
+        if field in query and "viewerCanClose" not in query:
+            message = f"requires one of the following scopes: ['{scope}']."
+            return {"errors": [{"type": "INSUFFICIENT_SCOPES", "message": message}]}
+    return None
+
+
+def reply(query):
+    """The answer to one `PRViewer` query of the app."""
+    pull = {"id": "pull", "baseRefOid": "b" * 40, "headRefOid": HEAD}
+    # The summary counts timeline items too, so it comes first.
+    if "viewerCanClose" in query:
+        pull.update(summary())
+    elif "timelineItems" in query:
+        pull["timelineItems"] = activity()
+    elif "projectItems" in query:
+        pull["projectItems"] = projects()
+    elif "reviewRequests" in query:
+        pull["reviewRequests"] = requests()
+    elif "reviewThreads" in query:
+        pull["reviewThreads"] = threads()
+    elif "statusCheckRollup" in query:
+        pull["commits"] = checks()
+    elif "files(" in query:
+        nodes = [{"path": path, "additions": len(lines) if change == "ADDED" else 1,
+                  "deletions": 0 if change == "ADDED" else 1, "changeType": change,
+                  "viewerViewedState": "UNVIEWED"} for path, change, lines in FILES]
+        pull.update(changedFiles=len(FILES), files={"nodes": nodes, "pageInfo": PAGE})
+    return {"data": {"repository": {"pullRequest": pull}}}

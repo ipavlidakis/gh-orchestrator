@@ -19,7 +19,7 @@ case $backend in
     x11)
         if [[ -z "${GHO_CHECK_DISPLAY:-}" ]]; then
             unset WAYLAND_DISPLAY WAYLAND_SOCKET
-            GHO_CHECK_DISPLAY=1 exec xvfb-run -a -s '-screen 0 1024x768x24' "$0" "$@"
+            GHO_CHECK_DISPLAY=1 exec xvfb-run -a -s '-screen 0 1280x1024x24' "$0" "$@"
         fi
         ;;
     wayland) ;;
@@ -49,7 +49,7 @@ trap cleanup EXIT
 
 if [[ $backend == wayland ]]; then
     unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
-    printf 'xwayland disable\noutput HEADLESS-1 resolution 1024x768\n' > "$XDG_RUNTIME_DIR/sway.conf"
+    printf 'xwayland disable\noutput HEADLESS-1 resolution 1280x1024\n' > "$XDG_RUNTIME_DIR/sway.conf"
     WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
         sway -c "$XDG_RUNTIME_DIR/sway.conf" > "$out/sway.log" 2>&1 &
     compositor_pid=$!
@@ -70,17 +70,22 @@ fi
 /usr/bin/python3 "$here/portal.py" "$scheme" > "$out/portal-$backend-$scheme.log" 2>&1 &
 portal_pid=$!
 sleep 1
-# One port file for each run, so that no run reads the port of an ended server.
-port="$out/port-$backend-$scheme"
-rm -f "$port"
-python3 "$here/server.py" "$port" > "$out/server-$backend-$scheme.log" 2>&1 &
-server_pid=$!
-for _ in {1..100}; do
-    [[ -s "$port" ]] && break
-    sleep 0.1
-done
-GHO_FIXTURE_PORT=$(cat "$port")
-export GHO_FIXTURE_PORT
+# One port file for each server, so that no run reads the port of an ended server.
+# An argument says how the reads of a pull request fail.
+serve() {
+    [[ -z $server_pid ]] || kill "$server_pid"
+    local port="$out/port-$backend-$scheme${1:-}"
+    rm -f "$port"
+    python3 "$here/server.py" "$port" ${1:+"$1"} >> "$out/server-$backend-$scheme.log" 2>&1 &
+    server_pid=$!
+    for _ in {1..100}; do
+        [[ -s "$port" ]] && break
+        sleep 0.1
+    done
+    GHO_FIXTURE_PORT=$(cat "$port")
+    export GHO_FIXTURE_PORT
+}
+serve
 
 capture() {
     if [[ $backend == x11 ]]; then
@@ -126,3 +131,78 @@ requests() { grep -c '^request:' "$out/server-$backend-$scheme.log" || true; }
 before=$(requests)
 run "$here/no-such-gh" missing-gh
 [[ $(requests) == "$before" ]] || { echo 'The app sent a request without gh.' >&2; exit 1; }
+
+# The pull request viewer. Only the setting opens it, and only in the fixture build.
+# ponytail: X11 only. Injected keys do not reach the app on Wayland yet.
+[[ $backend == x11 ]] || exit 0
+mkdir -p "$XDG_CONFIG_HOME/GHOrchestrator"
+echo '{"pullRequestOpenDestination":"inApp"}' > "$XDG_CONFIG_HOME/GHOrchestrator/settings.json"
+# A failed step does not end the run, so that one run shows every step.
+failures=()
+
+# The whole screen, so that a capture shows also a step that went wrong.
+shot() {
+    import -window root "png24:$out/viewer-$1-$backend-$scheme.png" || failures+=("capture $1")
+}
+
+# Raises a window and gives it the keyboard. There is no window manager.
+front() {
+    xdotool windowraise "$1" windowfocus --sync "$1"
+    sleep 1
+}
+
+# Sends keys to the viewer.
+press() {
+    front "$viewer" && xdotool key --delay 200 "$@" || failures+=("press $*")
+}
+
+# Starts the app and opens the first pull request of the list.
+open_viewer() {
+    viewer=''
+    GHO_FIXTURE_GH="$here/gh" "$binary" > "$out/app-$backend-viewer$1-$scheme.log" 2>&1 &
+    app_pid=$!
+    sleep 10
+    dashboard=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
+    xdotool mousemove --window "$dashboard" 80 131 click 1
+    sleep 5
+    viewer=$(timeout 30 xdotool search --sync --name '^elsewhere/library #1$' | head -n 1)
+    [[ -n $viewer ]] || { failures+=("open the viewer $1"); shot "open$1"; return 1; }
+}
+
+close_viewer() {
+    kill "$app_pid" 2>/dev/null || failures+=("the app ended early")
+    wait "$app_pid" 2>/dev/null || true
+}
+
+if open_viewer ''; then
+    sleep 3
+    shot conversation
+    # The window starts on the sidebar button. Two Tabs reach the section bar.
+    press Tab Tab
+    for section in comments checks files; do
+        press Right
+        # The syntax colors come after the text.
+        sleep 6
+        shot "$section"
+    done
+    # A changed setting binds the viewer again. The category is on the dashboard.
+    front "$dashboard" && xdotool mousemove --window "$dashboard" 190 60 click 1 || failures+=("change a setting")
+    sleep 3
+    shot setting-changed
+    press ctrl+r
+    sleep 6
+    shot refreshed
+fi
+close_viewer
+for failure in offline missing scope; do
+    serve "$failure"
+    if open_viewer "-$failure"; then
+        sleep 3
+        shot "$failure"
+    fi
+    close_viewer
+done
+if (( ${#failures[@]} )); then
+    printf 'The viewer check failed: %s\n' "${failures[@]}" >&2
+    exit 1
+fi

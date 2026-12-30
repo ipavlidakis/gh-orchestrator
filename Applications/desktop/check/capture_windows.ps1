@@ -9,6 +9,7 @@ $Binary = (Resolve-Path $Binary).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
 
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -Namespace Check -Name User32 -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string name, string title);
@@ -24,10 +25,60 @@ Add-Type -Namespace Check -Name User32 -MemberDefinition @'
 '@
 [Check.User32]::SetProcessDPIAware() | Out-Null
 
-$server = Start-Process python -PassThru -NoNewWindow -ArgumentList "$PSScriptRoot/server.py", "$Out/port" `
-    -RedirectStandardOutput "$Out/server.log" -RedirectStandardError "$Out/server-errors.log"
-$app = $null
-try {
+function Save-Window($window, $path) {
+    # On top, without focus: HWND_TOPMOST, no move, no size, show.
+    [Check.User32]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 0x53) | Out-Null
+    Start-Sleep -Seconds 2
+    $rect = New-Object Check.User32+Rect
+    $size = [System.Runtime.InteropServices.Marshal]::SizeOf($rect)
+    if ([Check.User32]::DwmGetWindowAttribute($window, 9, [ref] $rect, $size) -ne 0) {
+        throw 'Cannot read the window bounds.'
+    }
+    $bitmap = [System.Drawing.Bitmap]::new($rect.Right - $rect.Left, $rect.Bottom - $rect.Top)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
+    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $graphics.Dispose()
+    $bitmap.Dispose()
+}
+
+function Save-Screen($path) {
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bitmap = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen(0, 0, 0, 0, $bitmap.Size)
+    $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $graphics.Dispose()
+    $bitmap.Dispose()
+}
+
+function Send-Keys($window, $keys) {
+    [Check.User32]::SetForegroundWindow($window) | Out-Null
+    Start-Sleep -Milliseconds 500
+    [System.Windows.Forms.SendKeys]::SendWait($keys)
+    Start-Sleep -Milliseconds 500
+}
+
+# A left click at a position of the client area.
+function Invoke-Click($window, $x, $y) {
+    [Check.User32]::SetForegroundWindow($window) | Out-Null
+    $point = New-Object Check.User32+Point
+    $point.X = $x
+    $point.Y = $y
+    [Check.User32]::ClientToScreen($window, [ref] $point) | Out-Null
+    [Check.User32]::SetCursorPos($point.X, $point.Y) | Out-Null
+    Start-Sleep -Milliseconds 300
+    # MOUSEEVENTF_LEFTDOWN and UP
+    [Check.User32]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [Check.User32]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# The second argument of the server says how the reads of a pull request fail.
+function Start-Server($failure) {
+    Remove-Item "$Out/port" -ErrorAction SilentlyContinue
+    $arguments = @("$PSScriptRoot/server.py", "$Out/port") + @($failure | Where-Object { $_ })
+    $process = Start-Process python -PassThru -NoNewWindow -ArgumentList $arguments `
+        -RedirectStandardOutput "$Out/server$failure.log" -RedirectStandardError "$Out/server$failure-errors.log"
     $deadline = (Get-Date).AddSeconds(20)
     while (-not (Test-Path "$Out/port")) {
         if ((Get-Date) -gt $deadline) { throw 'The server did not start.' }
@@ -35,6 +86,12 @@ try {
     }
     Start-Sleep -Milliseconds 200
     $env:GHO_FIXTURE_PORT = Get-Content "$Out/port"
+    $process
+}
+
+$server = Start-Server ''
+$app = $null
+try {
     $env:APPDATA = (New-Item -ItemType Directory -Force "$Out/appdata").FullName
 
     foreach ($case in @(@('list', "$PSScriptRoot\gh.cmd"), @('missing-gh', "$PSScriptRoot\no-such-gh.cmd"))) {
@@ -46,36 +103,14 @@ try {
         # PowerShell passes $null to a string parameter as "", which names a window class.
         $window = [Check.User32]::FindWindow([NullString]::Value, 'GHOrchestrator')
         if ($window -eq [IntPtr]::Zero) { throw 'The app has no window.' }
-        # On top, without focus: HWND_TOPMOST, no move, no size, show.
-        [Check.User32]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 0x53) | Out-Null
-        Start-Sleep -Seconds 2
-        $rect = New-Object Check.User32+Rect
-        $size = [System.Runtime.InteropServices.Marshal]::SizeOf($rect)
-        if ([Check.User32]::DwmGetWindowAttribute($window, 9, [ref] $rect, $size) -ne 0) {
-            throw 'Cannot read the window bounds.'
-        }
-        $bitmap = [System.Drawing.Bitmap]::new($rect.Right - $rect.Left, $rect.Bottom - $rect.Top)
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $graphics.CopyFromScreen($rect.Left, $rect.Top, 0, 0, $bitmap.Size)
-        $bitmap.Save("$Out/$name-windows.png", [System.Drawing.Imaging.ImageFormat]::Png)
-        $graphics.Dispose()
-        $bitmap.Dispose()
+        Save-Window $window "$Out/$name-windows.png"
         # The window without `gh` holds one short message.
         $limit = if ($name -eq 'missing-gh') { 30 } else { 50 }
         python "$PSScriptRoot/../../../Proofs/PortableWindow/check_window.py" "$Out/$name-windows.png" $limit
         if ($LASTEXITCODE -ne 0) { throw "The capture does not show the app ($name)." }
         if ($name -eq 'list') {
             # A click on the first title opens its pull request. The link is only as wide as its text.
-            [Check.User32]::SetForegroundWindow($window) | Out-Null
-            $point = New-Object Check.User32+Point
-            $point.X = 80
-            $point.Y = 131
-            [Check.User32]::ClientToScreen($window, [ref] $point) | Out-Null
-            [Check.User32]::SetCursorPos($point.X, $point.Y) | Out-Null
-            Start-Sleep -Milliseconds 300
-            # MOUSEEVENTF_LEFTDOWN and UP
-            [Check.User32]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-            [Check.User32]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            Invoke-Click $window 80 131
             Start-Sleep -Seconds 3
             if (-not (Select-String -Path "$Out/app-$name.log" -Pattern '^opened https://github\.com/.*/pull/1$' -Quiet)) {
                 throw 'The click opened no pull request.'
@@ -91,6 +126,63 @@ try {
     if (-not (Select-String -Path "$Out/server.log" -Pattern '^request: POST /graphql' -Quiet)) {
         throw 'The app listed nothing.'
     }
+
+    # The pull request viewer. Only the setting opens it, and only in the fixture build.
+    # A failed step does not end the run, so that one run shows every step.
+    $failures = @()
+    $settings = New-Item -ItemType Directory -Force "$env:APPDATA/GHOrchestrator"
+    $env:GHO_FIXTURE_GH = "$PSScriptRoot\gh.cmd"
+    $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    foreach ($case in @(@('light', ''), @('dark', ''), @('light', 'offline'), @('light', 'missing'), @('light', 'scope'))) {
+        $scheme, $failure = $case
+        $name = "$scheme$failure"
+        try {
+            Set-ItemProperty $theme AppsUseLightTheme ([int]($scheme -eq 'light'))
+            Set-Content "$settings/settings.json" '{"pullRequestOpenDestination":"inApp"}'
+            $server.Kill($true)
+            $server = Start-Server $failure
+            $app = Start-Process $Binary -PassThru -RedirectStandardError "$Out/app-viewer-$name.log"
+            Start-Sleep -Seconds 10
+            $window = [Check.User32]::FindWindow([NullString]::Value, 'GHOrchestrator')
+            if ($window -eq [IntPtr]::Zero) { throw 'The app has no window.' }
+            Invoke-Click $window 80 131
+            Start-Sleep -Seconds 5
+            $viewer = [Check.User32]::FindWindow([NullString]::Value, 'elsewhere/library #1')
+            if ($viewer -eq [IntPtr]::Zero) { throw 'The click opened no viewer.' }
+            # The desktop of a runner is smaller than the window: fit it, at the top left.
+            [Check.User32]::SetWindowPos($viewer, [IntPtr]::Zero, 0, 0, 1024, 728, 0x40) | Out-Null
+            Start-Sleep -Seconds 3
+            if ($failure) {
+                Save-Window $viewer "$Out/viewer-$failure-windows.png"
+            } else {
+                Save-Window $viewer "$Out/viewer-conversation-windows-$scheme.png"
+                # The window starts on the sidebar button. Two Tabs reach the section bar.
+                Send-Keys $viewer '{TAB}{TAB}'
+                foreach ($section in @('comments', 'checks', 'files')) {
+                    Send-Keys $viewer '{RIGHT}'
+                    # The syntax colors come after the text.
+                    Start-Sleep -Seconds 6
+                    Save-Window $viewer "$Out/viewer-$section-windows-$scheme.png"
+                }
+                # A changed setting binds the viewer again. The category is on the dashboard.
+                [Check.User32]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 0x43) | Out-Null
+                Invoke-Click $window 190 60
+                Start-Sleep -Seconds 3
+                Save-Window $window "$Out/viewer-setting-changed-windows-$scheme.png"
+                [Check.User32]::SetWindowPos($window, [IntPtr](-2), 0, 0, 0, 0, 0x43) | Out-Null
+                Send-Keys $viewer '^r'
+                Start-Sleep -Seconds 6
+                Save-Window $viewer "$Out/viewer-refreshed-windows-$scheme.png"
+            }
+        } catch {
+            $failures += "$name`: $_"
+            Save-Screen "$Out/viewer-failed-$name-windows.png"
+        } finally {
+            if ($app -and -not $app.HasExited) { $app.Kill($true) }
+        }
+    }
+    Set-ItemProperty $theme AppsUseLightTheme 1
+    if ($failures) { throw "The viewer check failed: $($failures -join '; ')" }
 } finally {
     if ($app -and -not $app.HasExited) { $app.Kill($true) }
     if (-not $server.HasExited) { $server.Kill($true) }
