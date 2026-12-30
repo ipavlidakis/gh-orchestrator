@@ -129,6 +129,33 @@ fn a_click_opens_a_new_window_when_the_old_one_is_gone(cx: &mut TestAppContext) 
     assert_ne!(cx.windows()[0].window_id(), old.window_id());
 }
 
+/// The only window gets the focus and loses it again.
+fn lose_focus(cx: &mut TestAppContext) {
+    let window = cx.windows()[0];
+    let mut view = VisualTestContext::from_window(window, cx);
+    view.update(|window, _| window.activate_window());
+    view.run_until_parked();
+    view.deactivate_window();
+    view.run_until_parked();
+}
+
+#[gpui::test]
+fn without_a_tray_a_loss_of_focus_changes_nothing(cx: &mut TestAppContext) {
+    start(false, cx);
+    lose_focus(cx);
+    assert_eq!(cx.windows().len(), 1);
+}
+
+#[gpui::test]
+fn with_a_tray_a_loss_of_focus_puts_away_and_guards_the_next_click(cx: &mut TestAppContext) {
+    let tray = start(true, cx);
+    click(&tray, cx);
+    lose_focus(cx);
+    assert_eq!(cx.windows().len(), HIDDEN);
+    click(&tray, cx);
+    assert_eq!(cx.windows().len(), HIDDEN);
+}
+
 #[gpui::test]
 fn two_fast_clicks_open_one_window(cx: &mut TestAppContext) {
     let tray = start(true, cx);
@@ -156,5 +183,22 @@ fn a_second_launch_shows_the_dashboard_and_never_hides_it(cx: &mut TestAppContex
         tray.send(WindowEvent::ShowDashboard);
         cx.run_until_parked();
         assert_eq!(cx.windows().len(), 1);
+    }
+}
+
+/// Settings stands for any other window, such as a pull request viewer.
+#[gpui::test]
+fn another_window_keeps_the_app_usable_when_the_dashboard_goes(cx: &mut TestAppContext) {
+    let tray = start(true, cx);
+    tray.send(WindowEvent::OpenSettings);
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1);
+    click(&tray, cx);
+    assert_eq!(cx.windows().len(), 2);
+    click(&tray, cx);
+    assert_eq!(cx.windows().len(), 1 + HIDDEN);
+    if HIDDEN == 0 {
+        click(&tray, cx);
+        assert_eq!(cx.windows().len(), 2);
     }
 }

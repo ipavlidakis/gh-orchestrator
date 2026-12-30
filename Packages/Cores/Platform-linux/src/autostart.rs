@@ -24,7 +24,7 @@ impl Autostart {
         if enabled {
             let entry = format!(
                 "[Desktop Entry]\nType=Application\nName=GHOrchestrator\nExec={}\nTerminal=false\n",
-                self.exec()?
+                self.command()?
             );
             return FileStorage.replace(&self.entry, entry.as_bytes());
         }
@@ -41,7 +41,7 @@ impl Autostart {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(error),
         };
-        let exec = self.exec()?;
+        let exec = self.command()?;
         let (mut group, mut starts, mut off) = (false, false, false);
         for line in entry.lines().map(str::trim) {
             if line.starts_with('[') {
@@ -55,6 +55,11 @@ impl Autostart {
             }
         }
         Ok(starts && !off)
+    }
+
+    /// The `Exec` value. A start at login opens no window: it waits for the tray.
+    fn command(&self) -> io::Result<String> {
+        Ok(format!("{} --background", self.exec()?))
     }
 
     /// The program path as a quoted `Exec` argument.
@@ -97,7 +102,7 @@ mod tests {
         assert!(autostart.enabled().unwrap());
 
         let entry = fs::read_to_string(&autostart.entry).unwrap();
-        assert!(entry.contains("\nExec=\"/opt/GH Orchestrator/gho\"\n"));
+        assert!(entry.contains("\nExec=\"/opt/GH Orchestrator/gho\" --background\n"));
         for turned_off in ["Hidden=true\n", "X-GNOME-Autostart-enabled=false\n"] {
             fs::write(&autostart.entry, format!("{entry}{turned_off}")).unwrap();
             assert!(!autostart.enabled().unwrap());

@@ -186,6 +186,9 @@
   - The apps still run GPUI with `QuitMode::LastWindowClosed`. The slice that adds a tray sets `Explicit`.
 - slice 2 scope: one app for each session. Linux owns the bus name and serves `Show`. Windows holds a named mutex and posts a message to a hidden window, which later also owns the icon. The app checks start a second launch on both systems, and one launch on Linux without a session bus.
 - slice 3 scope: the StatusNotifierItem in [`Platform-linux`](Packages/Cores/Platform-linux/src/tray.rs). The app does not use it yet. Its icon pixels come from the app icon through [`generate.py`](Packages/Cores/Platform-linux/icons/generate.py). A test with a fake watcher runs on a private session bus.
+- slice 4 scope: the dashboard on Linux with the tray. The app runs with `QuitMode::Explicit`, opens at start only without a panel and without `--background` (which the autostart entry now passes), and puts the dashboard away when it loses the focus. Checks: [`tray_linux.sh`](Applications/desktop/check/tray_linux.sh) on Openbox and Sway, and a record of Escape on Mutter.
+- slice 4 notes:
+  - No pull request viewer opens on Linux or Windows yet, so a composition test uses Settings as the other window.
 
 ### P2: Shared Rust Backend Host
 - status: `in_progress`

@@ -121,6 +121,20 @@ pub fn observe_appearance(window: &gpui::Window) {
         .detach();
 }
 
+/// Tells the shell when the dashboard had the focus and lost it.
+pub fn observe_dashboard_focus<T: 'static>(window: &mut Window, cx: &mut gpui::Context<T>) {
+    // A new window reports no focus before it gets it.
+    let mut focused = false;
+    cx.observe_window_activation(window, move |_, window, cx| {
+        if window.is_window_active() {
+            focused = true;
+        } else if std::mem::take(&mut focused) {
+            shell().dashboard_lost_focus(cx);
+        }
+    })
+    .detach();
+}
+
 pub fn palette(window: &gpui::Window) -> Palette {
     Palette::for_window(window.appearance(), appearance().1)
 }

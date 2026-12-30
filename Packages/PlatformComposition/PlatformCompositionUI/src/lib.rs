@@ -247,6 +247,7 @@ fn open_dashboard(composition: &crate::Composition, cx: &mut App) {
         cx.new(|cx| {
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
+            platform::observe_dashboard_focus(window, cx);
             dashboard::Dashboard::new(focus, dashboard::DashboardHost(window_composition))
         })
     });

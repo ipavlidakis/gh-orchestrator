@@ -12,11 +12,12 @@ mod title_bar;
 mod tray;
 
 pub use signal::Signal;
+pub use tray::{TrayEvent, TrayEvents};
 
 use gh_platform::{Platform, Storage};
 use gpui::{App, KeyBinding};
 use platform_composition_ui::{Adapters, WindowEvent, end_on_panic, start_with};
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Instant};
 
 /// What differs between the systems.
 pub struct System {
@@ -26,17 +27,42 @@ pub struct System {
     pub config_home: PathBuf,
     /// The binary raises this when a second launch asks for the dashboard.
     pub launches: Arc<Signal>,
+    /// `None` on a system without a tray adapter yet.
+    pub tray: Option<TrayStart>,
 }
 
-/// Starts the app. Run GPUI with `QuitMode::LastWindowClosed`.
+pub struct TrayStart {
+    /// The adapter pushes here.
+    pub events: Arc<TrayEvents>,
+    /// The app opens no window at start, also not without a tray.
+    pub background: bool,
+}
+
+/// Starts the app. With a tray adapter run GPUI with `QuitMode::Explicit`, else with
+/// `QuitMode::LastWindowClosed`.
 pub fn start(cx: &mut App, system: System) {
     end_on_panic();
     let backend = backend::HostPump::start(config::load(), cx);
     let path = system.config_home.join("GHOrchestrator/settings.json");
     #[cfg(all(feature = "loopback-fixture", windows))]
     let system = opener::record(system);
-    let shell = Box::leak(Box::<shell::DesktopShell>::default());
+    let shell = Box::leak(Box::new(shell::DesktopShell {
+        // The first report of the adapter decides.
+        waits_for_tray: system.tray.is_some(),
+        ..Default::default()
+    }));
     let tray = shell.tray.clone();
+    if let Some(start) = system.tray {
+        let tray = tray.clone();
+        cx.spawn(async move |_| {
+            loop {
+                for event in start.events.take().await {
+                    tray.take(event, start.background, Instant::now());
+                }
+            }
+        })
+        .detach();
+    }
     let launches = system.launches;
     start_with(
         cx,
