@@ -91,7 +91,6 @@ impl Settings {
         } else {
             Vec::new()
         };
-        // Only the pane with native features has the workflow and job filters.
         let queries = [
             platform::shell()
                 .native_features()

@@ -323,7 +323,8 @@ impl gpui::Render for Settings {
                 .into_any_element()
             }),
         };
-        let layout = settings_feature_ui::layout(pane, details, p, sidebar);
+        let window_buttons = platform::shell().native_features();
+        let layout = settings_feature_ui::layout(pane, details, p, sidebar, window_buttons);
         root(layout, &self.focus, cx)
     }
 }
