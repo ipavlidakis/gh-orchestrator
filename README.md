@@ -36,6 +36,35 @@ brew uninstall --cask ipavlidakis/gh-orchestrator/gh-orchestrator
 
 Uninstalling preserves your app settings. You stay signed in to GitHub CLI.
 
+## Install on Linux and Windows
+
+**Not available yet.** These commands work after the first Linux and Windows
+release is published. Both are previews for x86_64.
+
+Linux (Ubuntu 24.04 or later, with Vulkan), with Homebrew:
+
+```bash
+brew tap ipavlidakis/gh-orchestrator https://github.com/ipavlidakis/gh-orchestrator.git
+brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator-linux
+```
+
+Homebrew installs `gh`. The system must supply a Vulkan driver, fonts,
+`xdg-utils` and the libraries that the install message lists.
+
+Windows, with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add ipavlidakis https://github.com/ipavlidakis/scoop-bucket
+scoop install ipavlidakis/gh-orchestrator
+```
+
+Scoop installs `gh`. The build is not signed.
+
+Then sign in with `gh auth login`. To upgrade, use
+`brew upgrade --cask gh-orchestrator-linux` or
+`scoop update gh-orchestrator`; on Windows, quit the app first. Uninstalling
+also turns off "Start at login" of that install and keeps your settings.
+
 ## Features
 
 ### Menu-bar dashboard

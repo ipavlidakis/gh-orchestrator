@@ -4,12 +4,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR))
 spec = importlib.util.spec_from_file_location("updater", SCRIPT_DIR / "update_homebrew_cask.py")
 updater = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(updater)
@@ -51,6 +53,52 @@ class HomebrewReleaseTests(unittest.TestCase):
                     self.assertEqual(cask.read_text(), f'cask "gh-orchestrator" do\n  version "0.5.3"\n  sha256 "{digest}"\n  name "GHOrchestrator"\nend\n')
                 else:
                     self.assertEqual(cask.read_text(), original)
+
+    def test_linux_cask_changes_only_when_live_and_complete(self):
+        archive, sums = "GHOrchestrator-0.5.3-linux-x86_64.tar.gz", "GHOrchestrator-0.5.3-checksums.txt"
+        data = b"linux archive fixture"
+        digest = hashlib.sha256(data).hexdigest()
+        for case in ["stable", "not_live", "no_linux_file", "no_checksum_file", "rollback", "bad_checksum", "no_checksum_line"]:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                cask = Path(directory) / "cask.rb"
+                current = "0.5.4" if case == "rollback" else "0.5.2"
+                original = f'  version "{current}"\n'
+                if case != "not_live":
+                    cask.write_text(original)
+                names = [] if case == "no_linux_file" else [archive]
+                names += [] if case == "no_checksum_file" else [sums]
+                release = {"id": 1, "draft": False, "prerelease": False, "assets": [{"name": name} for name in names]}
+
+                def download(command, check):
+                    target = Path(command[command.index("--dir") + 1])
+                    (target / archive).write_bytes(data)
+                    checksum = "0" * 64 if case == "bad_checksum" else digest
+                    name = "other" if case == "no_checksum_line" else archive
+                    (target / sums).write_text(f"{checksum}  {name}\n")
+
+                with patch.object(updater, "github_json", return_value=release), patch.object(updater.subprocess, "run", side_effect=download):
+                    if case in {"bad_checksum", "no_checksum_line"}:
+                        with self.assertRaises(ValueError):
+                            updater.update_linux_cask("ipavlidakis/gh-orchestrator", "0.5.3", cask)
+                    else:
+                        updater.update_linux_cask("ipavlidakis/gh-orchestrator", "0.5.3", cask)
+                if case == "stable":
+                    self.assertIn(f'  version "0.5.3"\n  sha256 "{digest}"\n', cask.read_text())
+                elif case == "not_live":
+                    self.assertFalse(cask.exists())
+                else:
+                    self.assertEqual(cask.read_text(), original)
+
+    def test_both_templates_take_their_own_file_hash(self):
+        lines = "".join(
+            f"{digit * 64}  GHOrchestrator-1.2.3-{name}\n"
+            for digit, name in [("a", "linux-x86_64.tar.gz"), ("b", "windows-x86_64.zip")]
+        )
+        manifest = json.loads(updater.package_manifests.render("scoop", "1.2.3", lines))
+        self.assertEqual(manifest["architecture"]["64bit"]["hash"], "b" * 64)
+        cask = updater.package_manifests.render("cask", "1.2.3", lines)
+        self.assertIn(f'sha256 "{"a" * 64}"', cask)
+        self.assertNotRegex(cask + json.dumps(manifest), "@[A-Z0-9]+@")
 
     def test_release_publication_waits_for_both_asset_uploads(self):
         for case in ["public", "draft", "failed_upload", "failed_publish"]:

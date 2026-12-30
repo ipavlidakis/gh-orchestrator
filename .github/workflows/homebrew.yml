@@ -47,3 +47,21 @@ jobs:
           git add Casks/gh-orchestrator.rb
           git commit -m '[Hygiene] Update Homebrew cask for published release'
           git push origin "HEAD:$DEFAULT_BRANCH"
+
+      # After the macOS cask, so that nothing here can keep it from its update.
+      - name: Verify release and update the Linux cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 script/update_homebrew_cask.py --repo "$GH_REPO" --tag "$RELEASE_TAG" --linux
+          if [[ ! -e Casks/gh-orchestrator-linux.rb ]] || git diff --quiet -- Casks/gh-orchestrator-linux.rb; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Casks/gh-orchestrator-linux.rb
+          git commit -m '[Hygiene] Update the Linux Homebrew cask for published release'
+          git push origin "HEAD:$DEFAULT_BRANCH"
