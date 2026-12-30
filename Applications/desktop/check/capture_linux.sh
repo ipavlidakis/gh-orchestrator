@@ -481,6 +481,28 @@ for failure in writes uncertain own; do
     fi
     close_viewer
 done
+# A comment on a range of Files changed: the sheet, the pending card and the review's list.
+serve writes
+if open_viewer "-lines"; then
+    sleep 3
+    click 770 25 8
+    front "$viewer" && xdotool mousemove --window "$viewer" 297 114 mousedown 1 mousemove --window "$viewer" 297 154 mouseup 1 ||
+        failures+=("select a range")
+    sleep 1
+    # The "+" at the end of the gutter, on the last line of the range.
+    front "$viewer" && xdotool mousemove --window "$viewer" 310 154 || failures+=("hover the line")
+    sleep 1
+    click 310 154
+    front "$viewer" && say 'Name the branch.'
+    shot line-sheet
+    press Tab Tab Return
+    sleep 2
+    shot line-pending
+    click 1124 25
+    shot line-review
+    press Escape
+fi
+close_viewer
 [[ $(grep -c "^review: APPROVE $(printf 'a%.0s' {1..40})\$" "$out/server-$backend-$scheme.log") == 2 ]] ||
     failures+=("reviews: not one approval of the head for each run")
 [[ $(grep -c '^review: ' "$out/server-$backend-$scheme.log") == 2 ]] || failures+=("reviews: more than the approvals")
