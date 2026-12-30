@@ -212,7 +212,10 @@ fn a_thread_is_drawn_at_its_line_and_in_comments(cx: &mut TestAppContext) {
     });
     let link = Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap();
     let mut state = State::new(link);
-    let patch = ("Sources/Branches.swift", "@@ -1,3 +1,3 @@\n a\n b\n c".into());
+    let patch = (
+        "Sources/Branches.swift",
+        "@@ -1,3 +1,3 @@\n a\n b\n c".into(),
+    );
     answer(&mut state, "h1", Some(&[patch]));
     let (viewer, cx) = cx.add_window_view(|_, cx| {
         let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
@@ -223,7 +226,10 @@ fn a_thread_is_drawn_at_its_line_and_in_comments(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
     assert!(tree.contains("Comment on new line 2"), "{tree}");
-    assert!(tree.contains("branch name in the cached snapshot"), "{tree}");
+    assert!(
+        tree.contains("branch name in the cached snapshot"),
+        "{tree}"
+    );
     assert!(tree.contains("Load more replies"), "{tree}");
 
     viewer.update(cx, |viewer, cx| {
@@ -233,5 +239,8 @@ fn a_thread_is_drawn_at_its_line_and_in_comments(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap());
-    assert!(tree.contains("branch name in the cached snapshot"), "{tree}");
+    assert!(
+        tree.contains("branch name in the cached snapshot"),
+        "{tree}"
+    );
 }

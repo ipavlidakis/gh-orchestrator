@@ -299,13 +299,14 @@
 - status: `in_progress` (PR A; the backend reads and PR B follow)
 - owner: `ipavlidakis`
 - goal: open a pull request in a GPUI window on Linux and Windows, to read it.
-- scope: `viewer/` compiles on each system. [`drawn_host`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/host.rs) replaces the macOS services, and [`drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/drawn.rs) draws the Conversation and the thread comments. There is no write control, and one "Open in GitHub" button.
+- scope: `viewer/` compiles on each system. [`drawn_host`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/host.rs) replaces the macOS services, and [`drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/drawn.rs) draws the Conversation and the thread comments. Thread comments use the Markdown view of the Conversation, in Comments and in the cards of Files changed, which [`cards/drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/native_diff/cards/drawn.rs) draws at the line of the thread with the Resolved or Outdated state. There is no write control, and one "Open in GitHub" button.
 - A link keeps opening the browser until the backend host has the reads, in this order: the pull request scope, `summary`, `activity`, `threads`, `replies`, `files`, `patchPage`, `checks`, Actions details, `reviewRequests`, `projectItems`.
 - gates before the viewer replaces the browser for users:
-  - Conversation has no timeline events, status card or review threads. Threads are readable in Comments, as Markdown text.
-  - Files changed has no inline threads, and the file list has no search or extension filter.
+  - Conversation has no timeline events, status card or review threads.
+  - The file list of Files changed has no search or extension filter.
   - No avatars. A link to a line of a diff opens the browser.
-  - Thread comments and their excerpts in Comments are raw Markdown. They must draw with the Markdown view of the Conversation, also code blocks and suggestions. This is part of the inline threads slice. macOS shows no raw text: its excerpt is plain text and its thread cards are rendered.
+  - The excerpt of a thread in Comments is raw Markdown. macOS shows plain text there.
+  - Thread cards have no avatar, comment menu or "Copy link". The focus order and the fold of a card have no result from a real window.
   - No screen reader or real Linux or Windows window test.
 - follow-on notes: call the S7b title bar wrapper at the end of `Viewer::render`, through a `Commands` hook, when that branch is in the base. The measured code advance is only used on Linux and Windows; macOS keeps the SF Mono value.
 - required in PR B: a runner must be able to open the drawn viewer window on Linux and Windows. Smallest way: a fixture switch in the desktop app, as #378 has, that opens one viewer with synthetic data.

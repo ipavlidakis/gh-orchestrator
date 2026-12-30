@@ -195,3 +195,51 @@ fn measure(id: SharedString, view: Entity<NativeDiff>) -> impl IntoElement {
     .left_0()
     .size_full()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::Viewer;
+    use crate::view::native_diff::tests::{answer, test_commands};
+    use crate::{commands::Commands, host::drawn_host};
+    use gpui::{TestAppContext, size};
+
+    #[gpui::test]
+    fn a_card_takes_the_space_of_its_comments_and_folds_away(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(Commands {
+                native_host: drawn_host(),
+                ..test_commands()
+            })
+        });
+        let link = "https://github.com/octo-labs/workbench/pull/42/files";
+        let mut state = State::new(gh_presentation::Link::parse(link).unwrap());
+        let patch = (
+            "Sources/Branches.swift",
+            "@@ -1,3 +1,3 @@\n a\n b\n c".into(),
+        );
+        answer(&mut state, "h1", Some(&[patch]));
+        let (viewer, cx) = cx.add_window_view(|_, cx| {
+            let [focus, document, footer] =
+                [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+            Viewer::new(1, state, focus, document, footer, drawn_host())
+        });
+        cx.simulate_resize(size(px(1180.), px(1000.)));
+        let frames = |cx: &mut gpui::VisualTestContext| {
+            for _ in 0..3 {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.simulate_next_frame(cx));
+            }
+        };
+        frames(cx);
+        let diff = viewer.read_with(cx, |viewer, _| viewer.native_diff.clone().unwrap());
+        let open = diff.read_with(cx, |diff, _| diff.height());
+        let id = diff.read_with(cx, |diff, _| {
+            diff.cards.contents.keys().next().unwrap().clone()
+        });
+        diff.update(cx, |diff, cx| diff.toggle_card(&id, cx));
+        frames(cx);
+        let folded = diff.read_with(cx, |diff, _| diff.height());
+        assert!(folded < open - 50., "{folded} {open}");
+    }
+}
