@@ -134,7 +134,7 @@
   - Primary-selection paste (middle click) on Linux.
   - Caret blink. The caret is solid.
 - verification:
-  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (226 passed, 1 ignored) pass.
+  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (244 passed, 1 ignored) pass.
   - `cargo check --all-targets` from macOS passes for the design system and the Pull Request UI on Linux and Windows.
   - In a test window the reviewer picker's Up, Down, Return, Ctrl-Return and Escape arrive through GPUI key dispatch while the field has the focus. The test focuses the field itself, because a test window draws no next frame.
   - An off-screen render on macOS showed the field, its focus ring, caret and selection, and equal widths for `i` and `W`.
