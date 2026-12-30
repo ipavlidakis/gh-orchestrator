@@ -53,6 +53,7 @@ mod fixture {
                 headers: request.headers.clone(),
                 body: request.body.clone(),
                 limit: request.limit,
+                truncate: request.truncate,
             };
             self.inner.send(&request, cancel)
         }
