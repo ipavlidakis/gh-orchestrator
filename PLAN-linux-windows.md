@@ -79,6 +79,11 @@
   - `platform_composition_ui` compiles on Linux and Windows. It reaches the window system through `ShellHost`; `shell_macos` is the macOS host. The pull request window, notifications and the updater stay macOS-only, with stand-ins in `src/absent/`.
   - Verification: `cargo check` and Clippy for both targets, workspace tests (255 passed, 1 ignored), workspace Clippy, the architecture check and the render-fixture build pass. Render fixture, light, before and after: the dashboard and Settings (General, GitHub, Notifications, Diagnostics) frames are byte-identical.
   - Follow-on: without a native sidebar, Settings on Linux and Windows cannot change panes. The `render-fixture` feature builds on macOS only.
+  - Reviewed and approved. Follow-ons from the review:
+    - S7 or S9: a `ShellHost` method that edits the dashboard `WindowOptions`, and a flag for a system that keeps a hidden dashboard window (default true). When it is false, the composition removes the window on hide and opens a new one on show. Linux needs both.
+    - S8 gate: hide the Notifications pane, or make it say that notifications are not available on this system. The stand-in does nothing and says nothing.
+    - S7: the application passes its real version. The updater stand-in shows 0.1.0.
+    - Each file in `src/absent/` gets one line that says what the user gets instead.
 - P1b slice S4 (shared rules), ready for review:
   - `gh_platform::WebUrl` is the only input of `Platform::open_url`: `http` or `https`, a host, no user information. macOS gets the text unchanged and keeps its own check. Linux and Windows get only RFC 3986 characters and a plain ASCII or IPv6 host, so that an address cannot add browser switches. `mailto` is refused, as before.
   - `keys::bind` is the one place for the keys of the app, with Command on macOS and Control elsewhere and the menu keys last. The fields that GPUI draws get their keys only outside macOS.
