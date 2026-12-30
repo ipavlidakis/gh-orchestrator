@@ -59,7 +59,13 @@ impl MenuPort for GpuiMenus {
     ) {
         if cx.default_global::<Menus>().closed_windows.is_none() {
             let closed = cx.on_window_closed(|cx, window| {
-                cx.default_global::<Menus>().open.remove(&window);
+                let Some(menu) = cx.default_global::<Menus>().open.remove(&window) else {
+                    return;
+                };
+                if let Some(completion) = menu.update(cx, |menu, _| menu.completion.0.take()) {
+                    // The owner may update the app, so it runs outside this update.
+                    cx.spawn(async move |_| completion(None)).detach();
+                }
             });
             cx.default_global::<Menus>().closed_windows = Some(closed);
         }
@@ -117,7 +123,8 @@ struct MenuView {
     typed: String,
     typed_at: Option<Instant>,
     scroll: ScrollHandle,
-    _activation: Subscription,
+    /// Window activation, window size, and keys that must not act below.
+    _subscriptions: [Subscription; 3],
 }
 
 impl MenuView {
@@ -133,6 +140,23 @@ impl MenuView {
                 menu.close(None, window, cx);
             }
         });
+        // The menu stays at its anchor, so a resize closes it.
+        let size = window.viewport_size();
+        let resize = cx.observe_window_bounds(window, move |menu, window, cx| {
+            if window.viewport_size() != size {
+                menu.close(None, window, cx);
+            }
+        });
+        // Shortcuts of the window are dispatched before the menu sees a key.
+        let id = window.window_handle().window_id();
+        let shortcuts = cx.intercept_keystrokes(move |event, window, cx| {
+            let keys = &event.keystroke;
+            let modified = keys.modifiers.control || keys.modifiers.alt || keys.modifiers.platform;
+            // Alt-F4 still closes the window.
+            if modified && keys.key != "f4" && window.window_handle().window_id() == id {
+                cx.stop_propagation();
+            }
+        });
         Self {
             rows: model.entries.iter().map(|_| cx.focus_handle()).collect(),
             model,
@@ -144,7 +168,7 @@ impl MenuView {
             typed: String::new(),
             typed_at: None,
             scroll: ScrollHandle::new(),
-            _activation: activation,
+            _subscriptions: [activation, resize, shortcuts],
         }
     }
 

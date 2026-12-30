@@ -175,6 +175,51 @@ fn a_space_in_a_search_chooses_nothing(cx: &mut TestAppContext) {
     assert_eq!(*choices.borrow(), [Some("two".to_owned())]);
 }
 
+gpui::actions!(gh_menu_tests, [Below]);
+
+#[gpui::test]
+fn shortcuts_of_the_window_do_not_act_below_an_open_menu(cx: &mut TestAppContext) {
+    let (_, cx) = page(cx);
+    let acted = Rc::new(RefCell::new(0));
+    let count = acted.clone();
+    cx.update(|_, cx| {
+        cx.bind_keys([KeyBinding::new("ctrl-r", Below, None)]);
+        cx.on_action(move |_: &Below, _| *count.borrow_mut() += 1);
+    });
+    let choices = show(at(10., 10.), entries(), cx);
+    cx.simulate_keystrokes("ctrl-r");
+    assert_eq!(*acted.borrow(), 0);
+    cx.simulate_keystrokes("escape ctrl-r");
+    cx.run_until_parked();
+    assert_eq!((*acted.borrow(), choices.borrow().len()), (1, 1));
+}
+
+#[gpui::test]
+fn a_resize_or_a_closed_window_dismisses_outside_an_update(cx: &mut TestAppContext) {
+    let (_, cx) = page(cx);
+    let choices = show(at(10., 10.), entries(), cx);
+    cx.simulate_resize(size(px(300.), px(300.)));
+    cx.run_until_parked();
+    assert_eq!(*choices.borrow(), [None]);
+
+    // An owner that updates the app from its completion must not be inside one.
+    let done = Rc::new(RefCell::new(false));
+    let ran = done.clone();
+    let app = cx.to_async();
+    let model = Menu {
+        title: "Menu".into(),
+        entries: entries(),
+    };
+    cx.update(|window, cx| {
+        let completion = Box::new(move |_| app.update(|_| *ran.borrow_mut() = true));
+        GpuiMenus.show_menu(&model, at(10., 10.), window, cx, completion);
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(*done.borrow());
+}
+
 #[test]
 fn a_shortcut_hint_uses_the_names_of_this_system() {
     let shortcut = MenuShortcut {

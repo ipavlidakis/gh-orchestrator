@@ -161,9 +161,10 @@
 - gaps:
   - GPUI has no disabled state for accessibility. A disabled item adds "unavailable" to its label.
   - A checked item is a checked menu item. The model cannot tell that an unchecked item can be checked.
-  - An app that binds Up, Down, Return or Escape for the whole window must call `bind_menu_keys` after those bindings.
+  - While a menu is open, keys with Ctrl, Alt or the platform key do nothing, except Alt-F4.
+- gate (P3c): a Linux or Windows composition must bind the menu keys last and test the menu with the production bindings. A binding for the whole window that comes later takes the key: Escape then goes to the app and the menu stays open.
 - verification:
-  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (251 passed, 1 ignored) pass.
+  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (255 passed, 1 ignored) pass.
   - `cargo check --all-targets` from macOS passes for the design system and the feature UI crates on Linux and Windows.
   - Tests cover the keyboard, type-ahead, focus return, one completion for each dismissal, and a long menu at a corner.
   - An off-screen render on macOS showed both menus inside the window.
