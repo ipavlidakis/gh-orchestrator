@@ -99,9 +99,7 @@ fn a_reviewer_row_goes_to_its_review(cx: &mut TestAppContext) {
     assert!(names.contains("Go to "), "{names}");
 }
 
-/// The changes that need a sheet or another native piece.
-const LATER: [&str; 1] = ["New comment on GitHub"];
-/// The changes of one press, and those that have a drawn sheet.
+/// The changes of one press, and those that have a sheet.
 const NOW: [&str; 5] = [
     "Resolve",
     "Mark as ",
@@ -113,25 +111,20 @@ const NOW: [&str; 5] = [
 #[gpui::test]
 fn the_drawn_viewer_offers_only_the_changes_that_it_can_make(cx: &mut TestAppContext) {
     let names = drawn_names(drawn_host(), cx);
-    for write in LATER {
-        assert!(!names.contains(write), "{write}: {names}");
-    }
     for write in NOW.into_iter().chain(["Open in GitHub"]) {
         assert!(names.contains(write), "{write}: {names}");
     }
 }
 
-/// The test above can find a write control, when there is one.
+/// macOS opens its own sheet for a new comment, as for a reply.
 #[gpui::test]
-fn a_host_that_writes_offers_writes(cx: &mut TestAppContext) {
+fn a_new_comment_is_written_in_the_app_on_every_system(cx: &mut TestAppContext) {
     let host = crate::host::NativeHost {
-        writes: crate::host::Writes::ALL,
+        drawn: false,
         ..drawn_host()
     };
     let names = drawn_names(host, cx);
-    for write in LATER.into_iter().chain(NOW) {
-        assert!(names.contains(write), "{write}: {names}");
-    }
+    assert!(names.contains("Add a comment…"), "{names}");
 }
 
 #[gpui::test]
