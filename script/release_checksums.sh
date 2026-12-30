@@ -7,5 +7,5 @@ set -euo pipefail
 tag=$1
 cd "$2"
 sums=GHOrchestrator-$tag-checksums.txt
-sha256sum "GHOrchestrator-$tag"-*.{tar.gz,zip} > "$sums"
+sha256sum "GHOrchestrator-$tag"-*.{tar.gz,zip} "gh-orchestrator_${tag}_amd64.deb" > "$sums"
 sha256sum -c "$sums"

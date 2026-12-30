@@ -138,7 +138,9 @@ Add this text to the release notes:
 > and Debian 12 are not supported yet. Only for a black window on a computer
 > without a usable GPU: install `libegl1` and `libgl1-mesa-dri` and start the app
 > with `VK_ICD_FILENAMES=/nonexistent`, which makes it draw with OpenGL.
-> Requires `gh` (signed in) and `xdg-utils`. Check:
+> Install the Debian package with
+> `sudo apt install ./gh-orchestrator_<tag>_amd64.deb`, or unpack the archive and
+> read its `README.txt`. Requires `gh` (signed in) and `xdg-utils`. Check:
 > `sha256sum -c --ignore-missing GHOrchestrator-<tag>-checksums.txt`.
 >
 > Both use the certificate roots that they carry and no proxy. A network with its

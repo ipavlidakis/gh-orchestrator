@@ -12,6 +12,7 @@
 - 2026-12-30: Analytics is parked.
 - 2026-12-30: Windows signing goes through SignPath Foundation, and "SignPath Foundation" as the publisher is accepted. If approval takes too long, the first Windows release ships unsigned. SignPath's [terms](https://signpath.org/terms) require the project to be already released in the form to be signed, so the first Windows release is unsigned and the application follows it.
 - 2026-12-30: A black window on Ubuntu 22.04 and Debian 12 without a GPU is a named limit, with no correction in the app. Cause: Mesa's software Vulkan driver (lavapipe 22.3.6 and 23.2.1) sends 24-bit pixels to the 32-bit X11 window, and the X server rejects each frame with `BadMatch`. Mesa 25.2.8 draws; the limit lies between them. `VK_ICD_FILENAMES=/nonexistent` makes the app draw with OpenGL. If a person reports it, the possible correction is to prefer OpenGL when the only Vulkan adapter is software. Neither system is named as supported until a person has seen the app draw on a real GPU there.
+- 2026-12-30: The owner approved `embed-resource` as a build dependency of the Windows app, `icu_normalizer` as a direct dependency, and `accesskit` as a direct dependency. The Linux release also has a Debian package, `gh-orchestrator_<tag>_amd64.deb`, which installs no autostart entry.
 
 ## Task Board
 
@@ -151,7 +152,7 @@
   - Closing the window quits. Without a tray, nothing dismisses the dashboard (`ShellHost::can_dismiss_dashboard`).
   - The `loopback-fixture` feature selects a loopback GitHub and a fake `gh`. It does not compile in a release build, and it sends only the fixture token.
 - gaps:
-  - No icon and no version resource on Windows. They need `embed-resource` as a direct dependency, which the owner has to approve.
+  - Windows: [`build.rs`](Applications/windows/GHOrchestrator/build.rs) gives the program file its icon and version.
   - On Windows the app check replaces the opener, so `ShellExecuteW` does not run there.
   - Settings cannot change panes (S8). No tray (P3c).
   - The tray slice must open a new dashboard window when the stored handle is dead.
