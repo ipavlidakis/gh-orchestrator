@@ -15,6 +15,7 @@ pub use native::{
 pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
     NativeHost {
         drawn: false,
+        pages: false,
         writes: pull_request_feature_ui::host::Writes::ALL,
         supports_toolbar_glass: native::supports_toolbar_glass,
         layout_toolbar_glass: |id, leading, bounds, variant| {
