@@ -53,7 +53,7 @@ octicons! {
     "forward.end" => "skip",
     "gearshape" => "gear",
     "line.3.horizontal.decrease" => "filter",
-    "line.3.horizontal.decrease.circle.fill" => "filter",
+    "line.3.horizontal.decrease.circle.fill" => "filter-badge",
     "list.bullet" => "list-unordered",
     "lock" => "lock",
     "lock.open" => "unlock",

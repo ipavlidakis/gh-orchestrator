@@ -167,6 +167,11 @@ fn each_icon_draws_at_each_scale_in_its_tint() {
             }
         }
     }
+    // An active filter differs in shape, not only in tint.
+    assert_ne!(
+        svg("line.3.horizontal.decrease"),
+        svg("line.3.horizontal.decrease.circle.fill")
+    );
     assert!(Octicons.symbol("unknown", 0, 14, 14).is_none());
     assert!(Octicons.symbol("checkmark", 0, 14, 0).is_none());
 }
