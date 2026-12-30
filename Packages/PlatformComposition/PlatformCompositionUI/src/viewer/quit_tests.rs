@@ -1,4 +1,4 @@
-//! Quit in the tray menu, with a draft in a viewer window.
+//! A drawn viewer that holds a draft, when the app quits or its session ends.
 
 use super::*;
 use crate::{CompositionState, WindowEvent, platform::quits};
@@ -63,8 +63,10 @@ fn commands() -> Commands {
     }
 }
 
-#[gpui::test]
-fn quit_in_the_tray_menu_asks_about_a_draft(cx: &mut TestAppContext) {
+type Composition = crate::Composition;
+
+/// A composition and one viewer window with `draft`, as the only entry of the app.
+fn open_drafting(draft: &str, cx: &mut TestAppContext) -> (Composition, WindowHandle<Viewer>) {
     let composition = Rc::new_cyclic(|weak| {
         RefCell::new(CompositionState::test(
             Default::default(),
@@ -76,7 +78,7 @@ fn quit_in_the_tray_menu_asks_about_a_draft(cx: &mut TestAppContext) {
     let scope = cx.update(|cx| backend::open_viewer(&composition, &link.address, cx));
     let mut state = State::new(link);
     state.open_comment();
-    state.writes.edit_body("Keep me".into());
+    state.writes.edit_body(draft.into());
     state.writes.dismiss();
     cx.update(|cx| cx.set_global(commands()));
     let window = cx.add_window(|_, cx| {
@@ -90,16 +92,40 @@ fn quit_in_the_tray_menu_asks_about_a_draft(cx: &mut TestAppContext) {
             handle: Some(window),
             pending: Vec::new(),
         };
-        let entries = BTreeMap::from([("draft".to_owned(), entry)]);
+        let entries = BTreeMap::from([("open".to_owned(), entry)]);
         cx.set_global(Windows {
             entries,
             ..Default::default()
         });
     });
+    (composition, window)
+}
+
+#[gpui::test]
+fn quit_in_the_tray_menu_asks_about_a_draft(cx: &mut TestAppContext) {
+    let (_composition, window) = open_drafting("Keep me", cx);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.simulate_accessibility_activation();
     assert!(cx.update(|cx| quits(&WindowEvent::Quit, cx)));
     cx.run_until_parked();
     let tree = visual.update(|window, _| window.debug_a11y_tree_json().unwrap());
     assert!(tree.contains("Quit and discard your comment draft?"));
+}
+
+#[gpui::test]
+fn a_viewer_with_a_draft_outlives_its_session_without_a_scope(cx: &mut TestAppContext) {
+    for draft in ["Keep me", " "] {
+        let (composition, window) = open_drafting(draft, cx);
+        let written = !draft.trim().is_empty();
+        cx.update(|cx| {
+            let entry = cx.global_mut::<Windows>().entries.remove("open").unwrap();
+            let left = keep_drafting(&composition, "open".into(), entry, cx);
+            assert_eq!(left.is_none(), written);
+            let kept = cx.global::<Windows>().entries.get("ended:1");
+            assert_eq!(kept.is_some(), written);
+            assert!(kept.is_none_or(|entry| matches!(entry.transport, Transport::Ended)));
+        });
+        let ended = window.read_with(cx, |viewer, _| viewer.state.ended);
+        assert_eq!(ended.unwrap(), written);
+    }
 }

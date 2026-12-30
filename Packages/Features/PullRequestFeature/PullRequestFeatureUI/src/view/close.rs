@@ -27,6 +27,16 @@ struct Loses {
 }
 
 impl Viewer {
+    /// Ends the session of the window. True means that it holds a draft and stays open.
+    pub fn end_session(&mut self, cx: &mut Context<Self>) -> bool {
+        let keeps = !self.drafting(cx).texts.is_empty();
+        if keeps {
+            self.state.end_session();
+            cx.notify();
+        }
+        keeps
+    }
+
     /// The text of the window that was not sent.
     fn drafting(&mut self, cx: &App) -> Loses {
         self.flush_sheet(cx);
@@ -167,6 +177,16 @@ impl Viewer {
             .child(actions);
         Some(dialog("viewer-discard-question", card, 420., p))
     }
+}
+
+/// The line that says why a window that outlived its session changes nothing.
+pub(super) fn ended_status(p: Palette) -> Div {
+    gh_design_system::row().child(gh_design_system::alert_line(
+        "viewer-status-ended",
+        crate::state::ENDED,
+        typography::METADATA,
+        p.danger,
+    ))
 }
 
 /// The close button and keys of the system.

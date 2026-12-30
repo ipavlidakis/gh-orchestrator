@@ -52,6 +52,8 @@ type Edited = Box<dyn Fn(String, &mut App)>;
 
 enum Transport {
     Scoped(backend::ViewerScope),
+    /// The session is over. The window stays for its draft and sends nothing.
+    Ended,
     #[cfg(feature = "render-fixture")]
     Fixture,
 }
@@ -376,11 +378,17 @@ fn closed(composition: &crate::Composition, cx: &mut App, window: WindowId) {
 
 fn remove(composition: &crate::Composition, key: &str, cx: &mut App) {
     if let Some(entry) = cx.global_mut::<Windows>().entries.remove(key) {
-        match entry.transport {
-            Transport::Scoped(scope) => backend::close_viewer(composition, scope, cx),
-            #[cfg(feature = "render-fixture")]
-            Transport::Fixture => {}
-        }
+        close(composition, entry.transport, cx);
+    }
+}
+
+/// Closes the scope of a viewer, if it still has one.
+fn close(composition: &crate::Composition, transport: Transport, cx: &App) {
+    match transport {
+        Transport::Scoped(scope) => backend::close_viewer(composition, scope, cx),
+        Transport::Ended => {}
+        #[cfg(feature = "render-fixture")]
+        Transport::Fixture => {}
     }
 }
 
@@ -398,7 +406,17 @@ pub(super) fn session_changed(composition: &crate::Composition, cx: &mut App) {
     if windows.authority != authority {
         windows.authority = authority;
         let entries = std::mem::take(&mut windows.entries);
-        for (_, entry) in entries {
+        // Only a drawn viewer loses its drafts with its window.
+        let drawn = cx.global::<Commands>().native_host.drawn;
+        for (key, entry) in entries {
+            // Only a drawn viewer loses its drafts with its window.
+            let entry = match drawn {
+                true => match keep_drafting(composition, key, entry, cx) {
+                    Some(entry) => entry,
+                    None => continue,
+                },
+                false => entry,
+            };
             if let Some(handle) = entry.handle {
                 handle
                     .update(cx, |viewer, window, _| {
@@ -407,11 +425,7 @@ pub(super) fn session_changed(composition: &crate::Composition, cx: &mut App) {
                     })
                     .ok();
             }
-            match entry.transport {
-                Transport::Scoped(scope) => backend::close_viewer(composition, scope, cx),
-                #[cfg(feature = "render-fixture")]
-                Transport::Fixture => {}
-            }
+            close(composition, entry.transport, cx);
         }
         sync_settings_visibility(composition, cx);
     }
@@ -428,6 +442,34 @@ pub(super) fn session_changed(composition: &crate::Composition, cx: &mut App) {
             }
         }
     }
+}
+
+/// Keeps a viewer that holds a draft, with no scope and every change blocked, so that
+/// nothing of it can go out under another account. Returns every other entry.
+fn keep_drafting(
+    composition: &crate::Composition,
+    key: String,
+    mut entry: Entry,
+    cx: &mut App,
+) -> Option<Entry> {
+    let keeps = entry.handle.is_some_and(|handle| {
+        handle
+            .update(cx, |viewer, _, cx| viewer.end_session(cx))
+            .unwrap_or(false)
+    });
+    if !keeps {
+        return Some(entry);
+    }
+    // Under a key of its own, so that the pull request opens anew.
+    let key = match entry.transport {
+        Transport::Ended => key,
+        _ => format!("ended:{}", entry.id),
+    };
+    let transport = std::mem::replace(&mut entry.transport, Transport::Ended);
+    entry.pending.clear();
+    cx.global_mut::<Windows>().entries.insert(key, entry);
+    close(composition, transport, cx);
+    None
 }
 
 fn handle(id: u64, cx: &App) -> Option<WindowHandle<Viewer>> {

@@ -276,6 +276,7 @@ fn read(
                 finish(composition, id, &attempt, Finding::Unknown, cx);
             }
         }
+        Transport::Ended => finish(composition, id, &attempt, Finding::Unknown, cx),
         #[cfg(feature = "render-fixture")]
         Transport::Fixture => {
             super::review_fixture::read(id, attempt, tag, request, completion, cx)

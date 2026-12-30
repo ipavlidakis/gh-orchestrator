@@ -117,6 +117,9 @@ impl State {
     }
 
     fn allows_review_action(&self, action: &Action) -> bool {
+        if self.ended {
+            return false;
+        }
         match action {
             Action::Comment { .. } => self.comment_block().is_none(),
             Action::Reply { thread, .. } => self
