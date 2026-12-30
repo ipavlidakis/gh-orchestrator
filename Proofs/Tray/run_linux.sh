@@ -250,16 +250,40 @@ if [[ $backend != mutter ]]; then
         observe guard-ignores-the-next-click "$app_log" '^toggle ignored after deactivation$' 1 2
     fi
     sleep 1
-    # 8. A click on a window that was open before the dashboard.
-    opens=$(count "$app_log" '^opened')
-    open_window
-    before=$(deactivations)
-    capture open-over-other-window
-    case $backend in
-        x11) xdotool mousemove 100 300 click 1 ;;
-        sway) click_desktop ;; # Sway tiles the other window over the whole desktop.
-    esac
-    after_focus_change closes-for-click-on-window 3
+    # 8. A window was open before the dashboard. Does the dashboard stay, and does a
+    # click on that window close it?
+    # open_over <suffix>: returns false when the new dashboard lost the focus by itself.
+    open_over() {
+        sleep 0.5
+        opens=$(($(count "$app_log" '^opened') + 1))
+        before=$(deactivations)
+        activate 900 10
+        expect "$app_log" '^opened' "$opens"
+        sleep 1.5
+        if (( $(deactivations) > before )); then
+            result "stays-open-over-other-window$1" no
+            return 1
+        fi
+        result "stays-open-over-other-window$1" yes
+    }
+    click_other() {
+        capture "open-over-other-window$1"
+        case $backend in
+            x11) xdotool mousemove 100 300 click 1 ;;
+            sway) click_desktop ;; # Sway tiles the other window over the whole desktop.
+        esac
+        after_focus_change "closes-for-click-on-window$1" 3
+    }
+    if open_over ''; then click_other ''; fi
+    if [[ $backend == sway ]]; then
+        # A real click leaves the pointer on the panel, not over the window.
+        swaymsg seat seat0 cursor set 900 4 > /dev/null
+        if open_over -pointer-at-panel; then click_other -pointer-at-panel; fi
+        swaymsg focus_follows_mouse no > /dev/null
+        swaymsg seat seat0 cursor set 100 700 > /dev/null
+        if open_over -no-focus-follows-mouse; then click_other -no-focus-follows-mouse; fi
+        swaymsg focus_follows_mouse yes > /dev/null
+    fi
     kill -0 "$other" || { echo 'FAIL: the other window exited.' >&2; cat "$other_log" >&2; exit 1; }
     stop "$other"
 fi
