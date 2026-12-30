@@ -195,6 +195,15 @@ pub fn focus_native(window: &impl HasWindowHandle) {
     unsafe { gh_viewer_focus_native(view(window)) };
 }
 
+pub fn ask_delete(id: u64, comment: &str) {
+    unsafe extern "C" {
+        fn gh_viewer_ask_delete(id: u64, comment: *const c_char);
+    }
+    if let Ok(comment) = CString::new(comment) {
+        unsafe { gh_viewer_ask_delete(id, comment.as_ptr()) };
+    }
+}
+
 pub fn layout_file_footer(id: u64, [x, y, width, height]: [f64; 4], value: &str) {
     if let Ok(payload) = CString::new(value) {
         unsafe { gh_viewer_layout_footer(id, x, y, width, height, payload.as_ptr()) };

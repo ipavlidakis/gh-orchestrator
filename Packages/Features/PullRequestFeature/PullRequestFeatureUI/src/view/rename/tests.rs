@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{commands::Commands, host::drawn_host, view::native_diff::tests::test_commands};
-use gh_design_system::bind_text_field_keys;
+use gh_design_system::{GpuiControls, TextFieldPort, bind_text_field_keys};
 use gh_presentation::{Link, Section};
 use gpui::{KeyBinding, TestAppContext, WindowHandle};
 use pull_request_feature_core::{fixture, review::Attempt};
@@ -30,6 +30,17 @@ fn the_dialog_keeps_the_draft_until_github_has_the_title(cx: &mut TestAppContext
                 });
             }),
             native_host: drawn_host(),
+            mount_text_field: |model, edited, window, cx| {
+                // Later, as the app does: GPUI reports an edit from its input handler.
+                let app = cx.to_async();
+                let edited = Rc::new(edited);
+                let edited = Box::new(move |value: String| {
+                    let edited = edited.clone();
+                    app.spawn(async move |cx| cx.update(|cx| edited(value, cx)))
+                        .detach();
+                });
+                GpuiControls.mount_text_field(model, edited, window, cx)
+            },
             ..test_commands()
         });
     });

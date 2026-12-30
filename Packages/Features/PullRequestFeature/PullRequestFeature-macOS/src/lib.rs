@@ -29,6 +29,7 @@ pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
             native::document(window, id, section, generation, &value.to_string());
         },
         review_sheet: |id, value| native::review_sheet(id, &value.to_string()),
+        ask_delete: native::ask_delete,
         layout_file_footer: |id, bounds, value| {
             native::layout_file_footer(id, rectangle(bounds), &value.to_string());
         },

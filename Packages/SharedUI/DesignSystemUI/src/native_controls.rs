@@ -59,6 +59,9 @@ pub trait TextFieldHandle {
     /// Apply a new model value. Echoing the current edit preserves its caret.
     fn set_value(&self, value: &str);
 
+    /// A field that is off shows its value and takes no edit.
+    fn set_enabled(&self, enabled: bool, cx: &mut App);
+
     /// Fills the corners outside the rounded field. Clear corners show the window material.
     fn set_background(&self, color: Rgba);
 }

@@ -85,6 +85,11 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             super::review_flow::sheet_action(composition, id, generation, &value, cx);
             return;
         }
+        // The alert of a drawn page answers with no document.
+        if section == -1 && kind == "delete-comment" {
+            super::review_flow::document_action(composition, id, kind, &value, cx);
+            return;
+        }
         if kind == "avatar" {
             if let (Some(address), Some(png)) = (
                 value["url"].as_str(),
