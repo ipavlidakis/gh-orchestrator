@@ -1,5 +1,6 @@
 //! One app for each session, over the session bus.
 
+use crate::tray::TrayEvent;
 use std::{
     future::Future,
     pin::pin,
@@ -26,7 +27,17 @@ impl Launches {
 }
 
 /// The claim of this process. Keep it for as long as the app runs.
-pub struct Instance(#[allow(dead_code)] Option<Connection>);
+pub struct Instance(Option<Connection>);
+
+impl Instance {
+    /// Puts the icon of the app in the panel. `on_event` runs on another thread.
+    /// Without a session bus there is no icon, and no event comes.
+    pub fn show_tray(&self, on_event: impl Fn(TrayEvent) + Send + Sync + 'static) {
+        if let Some(connection) = &self.0 {
+            crate::tray::serve(connection.clone(), Arc::new(on_event));
+        }
+    }
+}
 
 /// Returns `None` after it told the running app to show its dashboard: this process
 /// must end. `on_show` runs on another thread, when a later launch asks for that.
@@ -64,7 +75,7 @@ async fn claim(on_show: Box<dyn Fn() + Send + Sync>) -> zbus::Result<Option<Conn
 }
 
 /// zbus runs its connections on a thread of its own, so this only has to wait.
-fn block_on<F: Future>(future: F) -> F::Output {
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     struct Unpark(Thread);
     impl Wake for Unpark {
         fn wake(self: Arc<Self>) {

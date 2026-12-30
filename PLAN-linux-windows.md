@@ -185,6 +185,7 @@
   - Windows cannot hide the window yet: slice 5 adds it.
   - The apps still run GPUI with `QuitMode::LastWindowClosed`. The slice that adds a tray sets `Explicit`.
 - slice 2 scope: one app for each session. Linux owns the bus name and serves `Show`. Windows holds a named mutex and posts a message to a hidden window, which later also owns the icon. The app checks start a second launch on both systems, and one launch on Linux without a session bus.
+- slice 3 scope: the StatusNotifierItem in [`Platform-linux`](Packages/Cores/Platform-linux/src/tray.rs). The app does not use it yet. Its icon pixels come from the app icon through [`generate.py`](Packages/Cores/Platform-linux/icons/generate.py). A test with a fake watcher runs on a private session bus.
 
 ### P2: Shared Rust Backend Host
 - status: `in_progress`
