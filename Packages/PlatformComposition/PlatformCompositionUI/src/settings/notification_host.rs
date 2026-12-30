@@ -50,6 +50,7 @@ impl Settings {
                 window
                     .update(cx, |settings, window, cx| {
                         settings.update_notification_toolbar(window);
+                        settings.ask_obstacle(cx);
                         settings.load_discovery(cx);
                         settings.load_selected_notifications(cx);
                     })
@@ -92,14 +93,8 @@ impl Settings {
             Vec::new()
         };
         let queries = [
-            platform::shell()
-                .native_features()
-                .then(|| self.notifications.selected_workflows(settings))
-                .flatten(),
-            platform::shell()
-                .native_features()
-                .then(|| self.notifications.selected_jobs(settings))
-                .flatten(),
+            self.notifications.selected_workflows(settings),
+            self.notifications.selected_jobs(settings),
         ];
         drop(composition);
         for query in queries.into_iter().flatten().chain(resumable) {

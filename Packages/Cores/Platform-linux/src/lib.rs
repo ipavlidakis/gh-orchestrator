@@ -18,7 +18,7 @@ mod tray;
 #[cfg(target_os = "linux")]
 pub use instance::{Instance, claim_instance};
 #[cfg(target_os = "linux")]
-pub use notifications::notifications_read_markup;
+pub use notifications::{notification_obstacle, notifications_read_markup};
 pub use storage::{FileStorage, config_home};
 #[cfg(target_os = "linux")]
 pub use tray::TrayEvent;

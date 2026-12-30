@@ -51,6 +51,11 @@ brew install --cask ipavlidakis/gh-orchestrator/gh-orchestrator-linux
 Homebrew installs `gh`. The system must supply a Vulkan driver, fonts,
 `xdg-utils` and the libraries that the install message lists.
 
+Known limit: on an X11 session without a working GPU driver and with an old Mesa
+(seen with 22.3 on Debian 12, for example in a virtual machine), the windows can
+stay black. Start the app with `VK_LOADER_DRIVERS_DISABLE='*lvp*'` to draw with
+OpenGL. Do not set it on Wayland: there the windows did not open with it.
+
 Windows, with [Scoop](https://scoop.sh):
 
 ```powershell

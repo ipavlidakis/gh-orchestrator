@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod drawn;
 mod focus;
 mod repositories;
 pub use focus::{Controls, NotificationFocus};

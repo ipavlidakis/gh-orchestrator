@@ -1,3 +1,4 @@
+use gh_backend::settings::MAXIMUM_RULES;
 use gh_settings::{NotificationRule, NotificationTrigger, Settings};
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -72,6 +73,11 @@ fn subscriptions(settings: &Settings) -> Vec<&NotificationRule> {
         .collect()
 }
 
+/// Whether more repositories are watched than can notify, so that none does.
+pub fn too_many_rules(settings: &Settings) -> bool {
+    subscriptions(settings).len() > MAXIMUM_RULES
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +104,23 @@ mod tests {
         assert_eq!(current.retired.len(), 6);
         assert!(schedule.acknowledge(&current).is_some());
         assert!(schedule.retired.is_empty());
+    }
+
+    #[test]
+    fn more_than_sixteen_watched_repositories_are_too_many() {
+        let mut document = SettingsDocument::new();
+        let repositories: Vec<_> = (0..17)
+            .map(|index| Repository::parse(&format!("fixture/project-{index}")).unwrap())
+            .collect();
+        document.apply(SettingsChange::Repositories(repositories.clone()));
+        for (watched, repo) in repositories.iter().enumerate() {
+            assert!(!too_many_rules(document.settings()), "{watched} watched");
+            let edit = NotificationRule::edit(document.settings(), repo, |rule| {
+                rule.enabled = true;
+            })
+            .unwrap();
+            document.apply(edit);
+        }
+        assert!(too_many_rules(document.settings()));
     }
 }

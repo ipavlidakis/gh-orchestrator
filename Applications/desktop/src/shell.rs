@@ -4,6 +4,7 @@
 use crate::{title_bar, tray::Tray};
 use gh_backend::{public_pictures::PictureSource, public_releases::ReleaseSource};
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
+use gh_platform::NotificationObstacle;
 use gpui::{
     AnyElement, AnyWindowHandle, App, Pixels, SharedString, Size, TitlebarOptions, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, px, size,
@@ -85,6 +86,8 @@ pub struct DesktopShell {
     pub window: Option<Box<dyn TrayWindow>>,
     /// Asked before each notification.
     pub reads_markup: Option<fn() -> bool>,
+    pub notification_obstacle: Option<fn() -> Option<NotificationObstacle>>,
+    pub notification_settings: Option<fn()>,
     /// Show the first dashboard of `window` at once, as after a click.
     pub show_at_start: Cell<bool>,
     dashboard: Cell<Option<AnyWindowHandle>>,
@@ -96,6 +99,16 @@ pub struct DesktopShell {
 impl ShellHost for DesktopShell {
     fn markup_probe(&self) -> fn() -> bool {
         self.reads_markup.unwrap_or(|| false)
+    }
+
+    fn notification_probe(&self) -> fn() -> Option<NotificationObstacle> {
+        self.notification_obstacle.unwrap_or(|| None)
+    }
+
+    fn open_notification_settings(&self) {
+        if let Some(open) = self.notification_settings {
+            open();
+        }
     }
 
     fn icons(&self) -> &'static dyn IconSource {

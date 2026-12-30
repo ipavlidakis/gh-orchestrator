@@ -18,7 +18,7 @@ pub use signal::Signal;
 pub use tray::{TrayEvent, TrayEvents};
 
 use gh_backend_host::{PublicPictures, PublicReleases};
-use gh_platform::{Platform, Storage};
+use gh_platform::{NotificationObstacle, Platform, Storage};
 use gpui::{App, KeyBinding};
 use platform_composition_ui::{Adapters, WindowEvent, end_on_panic, start_with};
 use std::{path::PathBuf, sync::Arc, time::Instant};
@@ -35,6 +35,10 @@ pub struct System {
     pub tray: Option<TrayStart>,
     /// Whether the system reads the body of a notification as markup.
     pub reads_markup: fn() -> bool,
+    /// What stops the notices of the system.
+    pub notification_obstacle: fn() -> Option<NotificationObstacle>,
+    /// Opens the notification settings, where the system can turn an app off.
+    pub notification_settings: fn(),
 }
 
 pub struct TrayStart {
@@ -71,6 +75,8 @@ pub fn start(cx: &mut App, system: System) {
     // The first report of the adapter decides.
     shell.waits_for_tray = system.tray.is_some();
     shell.reads_markup = Some(system.reads_markup);
+    shell.notification_obstacle = Some(system.notification_obstacle);
+    shell.notification_settings = Some(system.notification_settings);
     shell.releases = Some(Arc::new(releases));
     shell.pictures = Some(Arc::new(PublicPictures::new(config::releases())));
     let start = system.tray.map(|mut start| {

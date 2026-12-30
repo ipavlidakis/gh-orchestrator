@@ -61,3 +61,12 @@ pub trait Storage: Send + Sync {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     fn replace(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
 }
+
+/// Why this system shows no notification of the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotificationObstacle {
+    /// The person turned the notifications of the app off.
+    Off,
+    /// No notification service answers.
+    NoService,
+}

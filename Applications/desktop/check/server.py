@@ -89,6 +89,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         elif path.endswith("/pulls/1/files"):
             self.reply(viewer.patches())
+        elif path.endswith("/actions/workflows"):
+            names = ["Build and test", "Publish artifacts"]
+            self.reply({"total_count": 2, "workflows": [
+                {"id": number, "name": name, "path": f".github/workflows/{number}.yml", "state": "active"}
+                for number, name in enumerate(names, 101)]})
+        elif path.endswith("/runs") and "/actions/workflows/" in path:
+            self.reply({"total_count": 1, "workflow_runs": [{"id": 1}]})
+        elif path.endswith("/actions/runs/1/jobs"):
+            jobs = [{"id": 1, "name": "Compile", "status": "completed"},
+                    {"id": 2, "name": "Unit tests", "status": "completed"}]
+            self.reply({"total_count": 2, "jobs": jobs})
         elif path == "/user/repos":
             self.reply([{"full_name": "fixture/project"}, {"full_name": "fixture/tools"}])
         elif path.startswith("/repos/"):

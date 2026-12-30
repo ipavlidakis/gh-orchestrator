@@ -75,6 +75,8 @@ fn main() {
                     launches,
                     // A toast shows its text as it is.
                     reads_markup: || false,
+                    notification_obstacle: gh_platform_windows::notification_obstacle,
+                    notification_settings: gh_platform_windows::open_notification_settings,
                     tray: Some(TrayStart {
                         events,
                         background,

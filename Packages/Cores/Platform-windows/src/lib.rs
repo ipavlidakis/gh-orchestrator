@@ -6,11 +6,13 @@
 mod autostart;
 mod instance;
 mod native;
+mod notifications;
 mod storage;
 mod tray;
 
 pub use instance::claim_instance;
 pub use native::show_start_failure;
+pub use notifications::{notification_obstacle, open_notification_settings};
 pub use storage::{FileStorage, config_home};
 pub use tray::{TrayEvent, hide_dashboard, remove_icon, show_dashboard, show_icon};
 

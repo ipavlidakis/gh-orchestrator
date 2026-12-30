@@ -2,6 +2,7 @@
 
 use gh_backend::{public_pictures::PictureSource, public_releases::ReleaseSource};
 use gh_design_system::{IconSource, MenuPort};
+use gh_platform::NotificationObstacle;
 use gpui::{
     AnyElement, App, Bounds, NativeView, Pixels, Rgba, SharedString, Window, WindowOptions,
 };
@@ -123,6 +124,15 @@ pub trait ShellHost {
     fn markup_probe(&self) -> fn() -> bool {
         || false
     }
+
+    /// What stops the notices of this system. It can block, so it is asked off the UI
+    /// thread.
+    fn notification_probe(&self) -> fn() -> Option<NotificationObstacle> {
+        || None
+    }
+
+    /// Opens the notification settings of a system that has them.
+    fn open_notification_settings(&self) {}
 
     /// Only a system with a glass material implements these.
     fn has_glass(&self) -> bool {
