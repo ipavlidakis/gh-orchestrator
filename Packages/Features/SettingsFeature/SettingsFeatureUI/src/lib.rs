@@ -387,24 +387,49 @@ pub fn diagnostics(
                     group.child(table(
                         "github-request-history",
                         ["Method", "Request", "Status", "Calls left"].map(Into::into),
-                        history.iter().rev().map(|record| {
-                            let request = record.operation.as_ref().unwrap_or(&record.endpoint);
-                            let mut status = record
-                                .status
-                                .map_or_else(|| "No HTTP response".into(), |code| code.to_string());
-                            if let Some(error) = &record.error_message {
-                                status.push_str(": ");
-                                status.push_str(error);
-                            }
-                            let remaining = record.rate_limit.as_ref().map_or_else(
-                                || "—".into(),
-                                |quota| format!("{} · {}", quota.remaining, quota.resource),
-                            );
-                            [record.method.clone(), request.clone(), status, remaining]
-                                .map(Into::into)
-                        }),
+                        history_rows(history).map(|row| row.map(Into::into)),
                         p,
                     ))
                 }),
         )
+}
+
+/// One table row for each request. The host lists the newest first.
+fn history_rows(history: &[Diagnostic]) -> impl Iterator<Item = [String; 4]> {
+    history.iter().map(|record| {
+        let request = record.operation.as_ref().unwrap_or(&record.endpoint);
+        let mut status = record
+            .status
+            .map_or_else(|| "No HTTP response".into(), |code| code.to_string());
+        if let Some(error) = &record.error_message {
+            status.push_str(": ");
+            status.push_str(error);
+        }
+        let remaining = record.rate_limit.as_ref().map_or_else(
+            || "—".into(),
+            |quota| format!("{} · {}", quota.remaining, quota.resource),
+        );
+        [record.method.clone(), request.clone(), status, remaining]
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_request_is_the_first_row() {
+        let record = |endpoint: &str| Diagnostic {
+            id: endpoint.into(),
+            method: "GET".into(),
+            endpoint: endpoint.into(),
+            status: None,
+            operation: None,
+            error_message: None,
+            rate_limit: None,
+        };
+        let history = [record("newest"), record("oldest")];
+        let requests: Vec<_> = history_rows(&history).map(|row| row[1].clone()).collect();
+        assert_eq!(requests, ["newest", "oldest"]);
+    }
 }
