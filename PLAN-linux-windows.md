@@ -324,3 +324,6 @@
   - There is no editor for workflow filters, job filters or rules. Saved rules are kept, and the host gets none, because it refuses a subscription.
   - The drawn field steps by `char`. Grapheme boundaries need a dependency that the owner has not approved.
   - A screen reader has not read the window.
+  - The test of the drawn view runs on Linux and Windows only. A macOS test cannot link the view, because the app has the Swift symbols.
+- verification:
+  - macOS render fixture, `0d80d1e` against this change, light and dark: the captures of General, GitHub, Notifications and Diagnostics are byte-identical (820x620). The captures do not include the native sidebar.
