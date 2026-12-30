@@ -525,6 +525,18 @@ try {
                 }
                 Start-Sleep -Seconds 2
                 Save-Window $viewer "$Out/viewer-threads-end-windows-$scheme.png"
+                # The picker of reactions, the menu of a comment and the question before a delete.
+                Invoke-Click $viewer 232 557
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-reaction-picker-windows-$scheme.png"
+                Send-Keys $viewer '{ESC}'
+                Invoke-Click $viewer 639 497
+                Start-Sleep -Seconds 2
+                Save-Screen "$Out/viewer-comment-menu-windows-$scheme.png"
+                Send-Keys $viewer '{DOWN}{DOWN}{ENTER}'
+                Start-Sleep -Seconds 2
+                Save-Window $viewer "$Out/viewer-delete-question-windows-$scheme.png"
+                Send-Keys $viewer '{ESC}'
             } elseif ($failure -in 'comment', 'silent') {
                 # The row under the Conversation opens the sheet.
                 Invoke-Click $viewer 70 668

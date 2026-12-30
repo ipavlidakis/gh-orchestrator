@@ -377,7 +377,7 @@
 - scope:
   - Reply and Resolve or Unresolve at the end of a thread; reactions below a comment, with a picker of eight. GitHub's `viewerCan…` fields decide what is offered.
   - The host switch `Writes::react` offers reactions.
-- remaining: the Comments tab as on macOS, the comment menu (copy link, delete with a question), reactions in Files changed.
+- follow-on (second PR): the "…" menu with "Copy link" and "Delete" after a question, reactions on the cards of Files changed, and a reaction no longer loses a read on its way. Reactions on the description remain: its read lacks `viewerCanReact` and `reactionGroups`.
 - verification:
   - On macOS: workspace tests, Clippy, architecture check. A test names the controls with and without the rights.
   - Unproven: a Linux or Windows window.

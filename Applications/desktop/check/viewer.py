@@ -177,7 +177,8 @@ def threads(mode=None):
               for content, mine, count in [("THUMBS_UP", True, 2), ("EYES", False, 1)]]
     reply = comment(4, "fixture-author", "Yes, `store` replaces it.",
                     bodyHTML="<p>Yes, <code>store</code> replaces it.</p>",
-                    viewerCanReact=True, reactionGroups=groups)
+                    viewerCanReact=True, reactionGroups=groups,
+                    viewerDidAuthor=True, viewerCanDelete=True)
     done = {"id": "done", "path": FILES[0][0], "line": 9, "diffSide": "RIGHT", "isResolved": True,
             "viewerCanResolve": False, "viewerCanUnresolve": True, "isOutdated": False,
             "comments": {"nodes": [comment(7, "reviewer", "This lookup can be a constant.", **under)],
