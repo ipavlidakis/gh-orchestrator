@@ -1,4 +1,5 @@
 use super::*;
+use crate::review::Target;
 use gh_design_system::Sidebar as SidebarSurface;
 
 impl Viewer {
@@ -45,12 +46,24 @@ impl Viewer {
         // The row stays under the list, so a long Conversation needs no scrolling to it.
         if self.host.drawn && self.host.writes.discuss && self.state.summary.is_some() {
             controls.push(match self.state.comment_block() {
-                None => gh_design_system::control(
-                    "viewer-add-comment",
-                    "Add a comment…",
-                    p,
-                    move |cx| update(id, cx, |view| view.state.open_comment()),
-                ),
+                None => {
+                    // Another change holds the composer back until GitHub settles it.
+                    let pending = self.state.writes.pending_target();
+                    let enabled = matches!(pending, None | Some(Target::Comment));
+                    let open = move |_: &mut Window, cx: &mut App| {
+                        cx.defer(move |cx| update(id, cx, |view| view.state.open_comment()));
+                    };
+                    div()
+                        .id("viewer-comment-entry")
+                        .child(gh_design_system::button(
+                            "viewer-add-comment",
+                            "Add a comment…",
+                            gh_design_system::ButtonStyle::Regular,
+                            enabled,
+                            p,
+                            open,
+                        ))
+                }
                 Some(reason) => div()
                     .id("viewer-comment-blocked")
                     .role(Role::Label)

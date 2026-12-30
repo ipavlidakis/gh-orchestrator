@@ -5,23 +5,47 @@
 use super::composer::{SHEET, SheetCancel, dialog, step};
 use super::*;
 use gh_design_system::{ButtonStyle, Press, button, column, typography};
-use gpui::{AnyWindowHandle, WindowHandle};
+use gpui::{AnyWindowHandle, ClipboardItem, WindowHandle};
+use pull_request_feature_core::review::Phase;
 
 pub(super) struct Question {
     /// The answer yes quits the app, and does not only close the window.
     quit: bool,
     focus: FocusHandle,
     previous: Option<FocusHandle>,
+    /// The drafts that go away with the answer yes.
+    texts: Vec<String>,
+    /// GitHub did not say whether it received one of them.
+    uncertain: bool,
+}
+
+/// What a window loses when it goes away.
+#[derive(Default)]
+struct Loses {
+    texts: Vec<String>,
+    uncertain: bool,
 }
 
 impl Viewer {
-    /// Whether the window holds text that was not sent.
-    fn drafting(&mut self, cx: &App) -> bool {
+    /// The text of the window that was not sent.
+    fn drafting(&mut self, cx: &App) -> Loses {
         self.flush_sheet(cx);
-        self.state.writes.unsent()
+        let writes = &self.state.writes;
+        let texts: Vec<_> = writes.drafts().into_iter().map(str::to_owned).collect();
+        let pending = matches!(writes.phase(), Some(Phase::Uncertain | Phase::Checking));
+        Loses {
+            uncertain: pending && !texts.is_empty(),
+            texts,
+        }
     }
 
-    fn ask_to_discard(&mut self, quit: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_to_discard(
+        &mut self,
+        quit: bool,
+        loses: Loses,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let previous = match self.question.take() {
             Some(question) => question.previous,
             None => window.focused(cx),
@@ -33,6 +57,8 @@ impl Viewer {
             quit,
             focus,
             previous,
+            texts: loses.texts,
+            uncertain: loses.uncertain,
         });
         cx.notify();
     }
@@ -51,12 +77,33 @@ impl Viewer {
     ) -> Option<Stateful<Div>> {
         let question = self.question.as_ref()?;
         let (quit, focus) = (question.quit, question.focus.clone());
-        let title = if quit {
-            "Quit and discard your comment draft?"
-        } else {
-            "Discard your comment draft?"
+        let count = question.texts.len();
+        let drafts = match count {
+            1 => "your comment draft".to_owned(),
+            count => format!("{count} comment drafts"),
         };
-        let detail = "The comment that you wrote was not sent.";
+        let title = match quit {
+            true => format!("Quit and discard {drafts}?"),
+            false => format!("Discard {drafts}?"),
+        };
+        let detail = match (question.uncertain, count) {
+            (true, _) => "GitHub may not have received your comment.",
+            (false, 1) => "The comment that you wrote was not sent.",
+            (false, _) => "The comments that you wrote were not sent.",
+        };
+        // The person may not be able to open a draft again, so its text is here to copy.
+        let copied = question.texts.join("\n\n");
+        let texts = column()
+            .id("viewer-discard-texts")
+            .role(Role::Label)
+            .aria_label(copied.clone())
+            .max_h(px(160.))
+            .overflow_y_scroll()
+            .p_2()
+            .gap_2()
+            .border_1()
+            .border_color(p.border)
+            .children(question.texts.iter().map(|text| div().child(text.clone())));
         let viewer = cx.entity().downgrade();
         let keep = move |window: &mut Window, cx: &mut App| {
             viewer
@@ -66,6 +113,15 @@ impl Viewer {
         let actions = gh_design_system::row()
             .justify_end()
             .gap_2()
+            .child(button(
+                "viewer-discard-copy",
+                "Copy text",
+                ButtonStyle::Regular,
+                true,
+                p,
+                move |_, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())),
+            ))
+            .child(div().flex_1())
             .child(button(
                 "viewer-discard-keep",
                 "Keep editing",
@@ -107,6 +163,7 @@ impl Viewer {
             .capture_action(move |_: &BackTab, window, cx| step(&focus, true, window, cx))
             .child(div().text_size(px(typography::PAGE_TITLE)).child(title))
             .child(div().text_color(p.secondary).child(detail))
+            .child(texts)
             .child(actions);
         Some(dialog("viewer-discard-question", card, 420., p))
     }
@@ -133,11 +190,17 @@ pub fn close_window(handle: AnyWindowHandle, cx: &mut App) {
 /// Quits, after a yes if one of these windows holds a draft. True means that the app
 /// quits now.
 pub fn quit_unless_drafting(windows: Vec<WindowHandle<Viewer>>, cx: &mut App) -> bool {
-    let holder = windows.into_iter().find(|handle| {
-        handle
-            .update(cx, |viewer, _, cx| viewer.drafting(cx))
-            .unwrap_or(false)
-    });
+    // One question names the drafts of every window.
+    let (mut holder, mut all) = (None, Loses::default());
+    for handle in windows {
+        let loses = handle.update(cx, |viewer, _, cx| viewer.drafting(cx));
+        let Ok(loses) = loses else { continue };
+        if !loses.texts.is_empty() {
+            holder.get_or_insert(handle);
+        }
+        all.texts.extend(loses.texts);
+        all.uncertain |= loses.uncertain;
+    }
     let Some(holder) = holder else {
         cx.quit();
         return true;
@@ -146,7 +209,7 @@ pub fn quit_unless_drafting(windows: Vec<WindowHandle<Viewer>>, cx: &mut App) ->
         holder
             .update(cx, |viewer, window, cx| {
                 window.activate_window();
-                viewer.ask_to_discard(true, window, cx);
+                viewer.ask_to_discard(true, all, window, cx);
             })
             .ok();
     });
@@ -159,9 +222,10 @@ fn holds_back(window: &mut Window, cx: &mut App) -> bool {
         return false;
     };
     viewer.update(cx, |viewer, cx| {
-        let drafting = viewer.drafting(cx);
+        let loses = viewer.drafting(cx);
+        let drafting = !loses.texts.is_empty();
         if drafting {
-            viewer.ask_to_discard(false, window, cx);
+            viewer.ask_to_discard(false, loses, window, cx);
         }
         drafting
     })

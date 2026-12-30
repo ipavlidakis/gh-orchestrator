@@ -26,11 +26,23 @@ pub struct Writes {
 impl Writes {
     /// Whether closing the window would lose text that the person wrote.
     pub fn unsent(&self) -> bool {
-        let written = |body: &String| !body.trim().is_empty();
-        written(&self.comment)
-            || self.replies.values().any(written)
-            || self.lines.values().any(written)
-            || !self.formal.is_empty()
+        !self.drafts().is_empty()
+    }
+
+    /// Every text that the person wrote and GitHub did not confirm.
+    pub fn drafts(&self) -> Vec<&str> {
+        let notes = self
+            .formal
+            .annotations
+            .iter()
+            .map(|note| note.body.as_str());
+        std::iter::once(self.comment.as_str())
+            .chain(sorted(self.replies.values()))
+            .chain(sorted(self.lines.values()))
+            .chain(std::iter::once(self.formal.body.as_str()))
+            .chain(notes)
+            .filter(|text| !text.trim().is_empty())
+            .collect()
     }
 
     pub fn phase(&self) -> Option<Phase> {
@@ -332,4 +344,11 @@ impl Writes {
             | Confirmed::Metadata(_) => (None, None),
         };
     }
+}
+
+/// The texts of a map, which has no order of its own, so they do not move between looks.
+fn sorted<'a>(texts: impl Iterator<Item = &'a String>) -> Vec<&'a str> {
+    let mut texts: Vec<_> = texts.map(String::as_str).collect();
+    texts.sort_unstable();
+    texts
 }

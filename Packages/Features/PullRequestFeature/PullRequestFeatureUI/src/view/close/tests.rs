@@ -64,9 +64,13 @@ fn closing_a_window_with_a_draft_asks_first(cx: &mut TestAppContext) {
         keys(window, key, cx);
         assert!(!asks(window, cx), "{key}");
     }
-    // Tab goes to "Keep editing", then to "Discard".
+    // Tab goes to "Copy text", "Keep editing" and then "Discard".
     cx.update(|cx| close_window(window.into(), cx));
     assert!(asks(window, cx));
+    keys(window, "tab", cx);
+    keys(window, "enter", cx);
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("Keep me"));
     keys(window, "tab", cx);
     keys(window, "tab", cx);
     cx.simulate_keystrokes(window.into(), "enter");
@@ -108,4 +112,22 @@ fn closing_right_after_the_first_letter_asks(cx: &mut TestAppContext) {
         close_window(window.window_handle(), cx);
     });
     assert!(asks(window, cx));
+}
+
+#[gpui::test]
+fn one_quit_question_names_the_drafts_of_two_windows(cx: &mut TestAppContext) {
+    let [first, second] = ["First draft", "Second draft"].map(|draft| open(draft, cx));
+    assert!(!cx.update(|cx| quit_unless_drafting(vec![first, second], cx)));
+    assert!(asks(first, cx) && !asks(second, cx));
+    let tree = first
+        .update(cx, |viewer, _, _| {
+            viewer.question.as_ref().unwrap().texts.clone()
+        })
+        .unwrap();
+    assert_eq!(tree, ["First draft", "Second draft"]);
+    let mut visual = VisualTestContext::from_window(first.into(), cx);
+    visual.simulate_accessibility_activation();
+    visual.run_until_parked();
+    let tree = visual.update(|window, _| window.debug_a11y_tree_json().unwrap());
+    assert!(tree.contains("Quit and discard 2 comment drafts?"));
 }

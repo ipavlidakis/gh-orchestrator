@@ -5,7 +5,10 @@ use crate::{commands::Commands, host::drawn_host, view::native_diff::tests::test
 use gh_design_system::{Press, bind_text_field_keys};
 use gh_presentation::{Link, Section};
 use gpui::{KeyBinding, TestAppContext, VisualTestContext, WindowHandle};
-use pull_request_feature_core::{fixture, review::Attempt};
+use pull_request_feature_core::{
+    fixture,
+    review::{Attempt, Phase},
+};
 use std::{cell::RefCell, rc::Rc};
 
 const SUBMIT: &str = if cfg!(target_os = "macos") {
@@ -52,6 +55,7 @@ impl<'a> Test<'a> {
                                 .edit_body(value["body"].as_str().unwrap().into()),
                             "submit" => log.borrow_mut().extend(state.submit_review_draft()),
                             "dismiss" => state.writes.dismiss(),
+                            "check" => log.borrow_mut().extend(state.writes.check()),
                             _ => {}
                         }
                     });
@@ -173,6 +177,21 @@ fn escape_keeps_the_draft_and_failures_keep_the_text(cx: &mut TestAppContext) {
     assert!(tree.contains("GitHub may have posted this comment."));
     assert!(tree.contains("Check on GitHub…"));
     assert_eq!(test.draft(), "Keep me");
+    // "Close", then "Check on GitHub…". The check asks about the change that was sent.
+    test.keys("tab tab enter");
+    assert_eq!(test.sent.borrow().len(), 3);
+    assert_eq!(test.sent.borrow()[2].id, id);
+    assert!(test.view.read_with(test.cx, |view, _| {
+        view.state.writes.phase() == Some(Phase::Checking)
+    }));
+    // The question does not say that this comment was not sent.
+    test.cx
+        .update(|window, cx| crate::view::close::close_window(window.window_handle(), cx));
+    test.cx.run_until_parked();
+    assert!(
+        test.tree()
+            .contains("GitHub may not have received your comment.")
+    );
 }
 
 #[gpui::test]
