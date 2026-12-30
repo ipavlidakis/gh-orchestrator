@@ -1,29 +1,11 @@
-//! Loads the profile pictures of the drawn viewer, a few at a time, and keeps
-//! them in memory for its windows.
+//! Loads the profile pictures of the drawn viewer and hands them to its windows.
 
 use super::super::update;
+use gh_backend::public_pictures::PictureCache;
 use gpui::{App, Global};
-use std::collections::{HashMap, VecDeque};
-
-/// The requests that run at one time.
-const PARALLEL: usize = 4;
-/// ponytail: the whole cache is dropped when it is full. An entry is a few
-/// kilobytes, so use a least recently used order only if the limit is met.
-const KEPT: usize = 512;
-
-enum Entry {
-    /// The windows that wait.
-    Loading(Vec<u64>),
-    /// `None` leaves the initial. It is not asked again.
-    Done(Option<Vec<u8>>),
-}
 
 #[derive(Default)]
-struct Pictures {
-    entries: HashMap<String, Entry>,
-    queue: VecDeque<String>,
-    running: usize,
-}
+struct Pictures(PictureCache);
 
 impl Global for Pictures {}
 
@@ -31,24 +13,12 @@ impl Global for Pictures {}
 pub(super) fn load(id: u64, address: &str) {
     let address = address.to_owned();
     // The viewer asks while it draws itself, so the answer waits.
-    crate::platform::update(move |cx| {
-        let pictures = cx.default_global::<Pictures>();
-        match pictures.entries.get_mut(&address) {
-            Some(Entry::Loading(waiting)) => waiting.push(id),
-            Some(Entry::Done(png)) => {
-                if let Some(png) = png.clone() {
-                    deliver(id, address, png, cx);
-                }
-            }
-            None => {
-                pictures
-                    .entries
-                    .insert(address.clone(), Entry::Loading(vec![id]));
-                pictures.queue.push_back(address);
-                start(cx);
-            }
-        }
-    });
+    crate::platform::update(
+        move |cx| match cx.default_global::<Pictures>().0.want(id, &address) {
+            Some(png) => deliver(id, address, png, cx),
+            None => start(cx),
+        },
+    );
 }
 
 fn deliver(id: u64, address: String, png: Vec<u8>, cx: &mut App) {
@@ -59,15 +29,7 @@ fn start(cx: &mut App) {
     let Some(source) = crate::platform::shell().pictures() else {
         return;
     };
-    loop {
-        let pictures = cx.default_global::<Pictures>();
-        if pictures.running >= PARALLEL {
-            return;
-        }
-        let Some(address) = pictures.queue.pop_front() else {
-            return;
-        };
-        pictures.running += 1;
+    while let Some(address) = cx.default_global::<Pictures>().0.start() {
         let (source, wanted) = (source.clone(), address.clone());
         let read = cx
             .background_executor()
@@ -81,17 +43,11 @@ fn start(cx: &mut App) {
 }
 
 fn finish(address: String, png: Option<Vec<u8>>, cx: &mut App) {
-    let pictures = cx.default_global::<Pictures>();
-    pictures.running -= 1;
-    if pictures.entries.len() > KEPT {
-        pictures
-            .entries
-            .retain(|_, entry| matches!(entry, Entry::Loading(_)));
-    }
-    let done = Entry::Done(png.clone());
-    if let Some(Entry::Loading(waiting)) = pictures.entries.insert(address.clone(), done)
-        && let Some(png) = png
-    {
+    let waiting = cx
+        .default_global::<Pictures>()
+        .0
+        .finish(&address, png.as_deref());
+    if let Some(png) = png {
         for id in waiting {
             deliver(id, address.clone(), png.clone(), cx);
         }
