@@ -107,13 +107,18 @@ def pixels(path):
 
 def shot(name):
     path = f"{out}/{name}-{scheme}.png"
-    subprocess.run(
-        ["gst-launch-1.0", "-q", "pipewiresrc", f"path={node[0]}", "num-buffers=1", "always-copy=true",
-         "!", "videoconvert", "!", "video/x-raw,format=RGB", "!", "pngenc", "snapshot=true",
-         "!", "filesink", f"location={path}"],
-        check=True,
-        timeout=30,
-    )
+    command = ["gst-launch-1.0", "-q", "pipewiresrc", f"path={node[0]}", "num-buffers=1", "always-copy=true",
+               "!", "videoconvert", "!", "video/x-raw,format=RGB", "!", "pngenc", "snapshot=true",
+               "!", "filesink", f"location={path}"]
+    # Mutter sends a frame when something changes, so a capture of a still screen
+    # can wait for nothing. A new reader tries again.
+    for attempt in range(4):
+        try:
+            subprocess.run(command, check=True, timeout=10)
+            break
+        except subprocess.TimeoutExpired:
+            print(f"{name}: no frame, try {attempt + 1}")
+            assert attempt < 3, f"no frame for {name}"
     return pixels(path)
 
 
