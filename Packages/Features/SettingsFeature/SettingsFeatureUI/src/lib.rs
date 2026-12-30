@@ -5,7 +5,7 @@ use gh_design_system::*;
 use gh_settings::{OpenDestination, QueryLimit, Settings, SettingsChange};
 use gpui::{
     AccessibleAction, AnyElement, App, Div, FocusHandle, KeyDownEvent, Role, ScrollHandle,
-    Stateful, Window, prelude::*, px,
+    Stateful, Window, prelude::*, px, rgb,
 };
 use settings_feature_core::Pane;
 
@@ -78,8 +78,20 @@ pub fn sidebar(
                 select.clone(),
             );
             let handles = focus.clone();
+            let chosen = pane == selected;
+            // The symbols of the macOS sidebar.
+            let tint = if chosen { rgb(0xffffff) } else { p.accent };
+            let symbol = match pane {
+                Pane::General => icon("gearshape", tint),
+                Pane::Account => icon("person.crop.circle", tint),
+                Pane::Notifications => icon("bell", tint),
+                Pane::Diagnostics => icon("waveform.path", tint),
+            };
             gpui::div()
                 .id(pane.title())
+                .flex()
+                .items_center()
+                .gap(px(8.))
                 // The sidebar is one Tab stop, at the selected tab.
                 .track_focus(&focus[index].clone().tab_stop(pane == selected))
                 .role(Role::Tab)
@@ -91,8 +103,11 @@ pub fn sidebar(
                 .border_1()
                 .border_color(gpui::transparent_black())
                 .focus(move |style| style.border_color(p.accent))
-                .when(pane == selected, |row| row.bg(p.accent.opacity(0.16)))
+                .when(chosen, |row| {
+                    row.bg(primary_fill()).text_color(rgb(0xffffff))
+                })
                 .cursor_pointer()
+                .child(symbol)
                 .child(pane.title())
                 .on_click(move |_, _, cx| click(pane, cx))
                 .on_action(move |_: &Press, _, cx| {
@@ -112,6 +127,28 @@ pub fn sidebar(
                     arrows(Pane::ALL[next], cx);
                 })
         }))
+}
+
+/// The name and version of the app, below the drawn pane list.
+pub fn sidebar_footer(version: &str, p: Palette) -> Div {
+    row()
+        .flex_none()
+        .pl(px(18.))
+        .pb(px(12.))
+        .gap(px(8.))
+        .text_size(px(typography::CAPTION))
+        .child(
+            gpui::div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(20.))
+                .rounded(px(5.))
+                .bg(primary_fill())
+                .child(icon("arrow.triangle.branch", rgb(0xffffff)).points(13)),
+        )
+        .child(label("GHOrchestrator", typography::CAPTION, p.foreground))
+        .child(label(version.to_owned(), typography::CAPTION, p.secondary))
 }
 
 pub fn layout(

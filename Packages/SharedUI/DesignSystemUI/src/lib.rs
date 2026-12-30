@@ -32,7 +32,7 @@ pub use palette::*;
 pub use standard::{
     ButtonStyle, IconButtonKind, Pill, Segment, SegmentSelection, SegmentSize, StatusTone, Step,
     TOOLBAR_LEADING_TARGET, badge, button, button_with_accessible_name, checkbox, disclosure,
-    icon_button, icon_button_with_kind, pill_button, pop_up_button, progress_bar,
+    icon_button, icon_button_with_kind, pill_button, pop_up_button, primary_fill, progress_bar,
     segmented_control, spinner, status_chip, stepper_arrows, toggle_switch, toolbar_icon_button,
     toolbar_pop_up_button, toolbar_status_button, tooltip,
 };

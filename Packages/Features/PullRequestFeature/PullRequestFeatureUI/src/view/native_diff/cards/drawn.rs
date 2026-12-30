@@ -213,6 +213,10 @@ impl NativeDiff {
                 let resource = Resource::FileReplies(thread.clone());
                 update(viewer, cx, |view| view.state.next(resource));
             });
+            // Filled and with no border, as the button of the macOS card is.
+            let more = more
+                .bg(p.foreground.opacity(0.07))
+                .border_color(p.foreground.opacity(0.));
             body = body.child(row().px_3().pt_2().child(more));
         }
         body.children(error.map(note))

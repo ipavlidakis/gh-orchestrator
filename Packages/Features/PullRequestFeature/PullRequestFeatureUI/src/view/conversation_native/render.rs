@@ -123,6 +123,16 @@ pub(super) struct Painter<'a, 'b> {
 }
 
 impl Painter<'_, '_> {
+    /// The text size. A thread in a card of Files changed or Comments is as
+    /// small as on macOS.
+    pub(super) fn size(&self) -> f32 {
+        if self.view.flow {
+            typography::TOOLBAR_TITLE
+        } else {
+            SIZE
+        }
+    }
+
     /// `block` is a code block, which has one background behind all of it.
     pub(super) fn text(&self, index: usize, heading: Option<u8>, block: bool) -> Selectable {
         let text = &self.body.texts[index];
@@ -200,13 +210,13 @@ impl Painter<'_, '_> {
         match node {
             Node::Text(index, kind, align) => {
                 let (size, line, heading) = match kind {
-                    Kind::Paragraph => (SIZE, 1.5, None),
+                    Kind::Paragraph => (self.size(), 1.5, None),
                     Kind::Heading(level) => (
                         match level {
                             1 => 24.,
                             2 => 20.,
                             3 => 17.,
-                            _ => SIZE,
+                            _ => self.size(),
                         },
                         1.3,
                         Some(*level),

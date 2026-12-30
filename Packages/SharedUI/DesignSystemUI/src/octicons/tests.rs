@@ -175,3 +175,20 @@ fn each_icon_draws_at_each_scale_in_its_tint() {
     assert!(Octicons.symbol("unknown", 0, 14, 14).is_none());
     assert!(Octicons.symbol("checkmark", 0, 14, 0).is_none());
 }
+
+#[test]
+fn a_glyph_has_the_size_that_macos_draws() {
+    let widest = |name| {
+        let image = Octicons.symbol(name, 0, 16, 160).unwrap();
+        let pixels = image.as_bytes(0).unwrap().as_chunks::<4>().0;
+        let columns = pixels
+            .iter()
+            .enumerate()
+            .filter(|(_, pixel)| pixel[3] > 40)
+            .map(|(index, _)| index % 160);
+        columns.clone().max().unwrap() - columns.min().unwrap() + 1
+    };
+    // Of 160 pixels: a status circle is smaller than its Octicon, a chevron larger.
+    assert!((120..=128).contains(&widest("checkmark.circle")));
+    assert!((65..=75).contains(&widest("chevron.right")));
+}

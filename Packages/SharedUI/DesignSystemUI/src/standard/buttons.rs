@@ -419,7 +419,8 @@ pub fn disclosure(
     Availability::new(tooltip(view, title, p), enabled)
 }
 
-pub(super) fn primary_fill() -> gpui::Rgba {
+/// The accent of a filled control, dark enough for white text.
+pub fn primary_fill() -> gpui::Rgba {
     rgb(0x3b2f88)
 }
 
