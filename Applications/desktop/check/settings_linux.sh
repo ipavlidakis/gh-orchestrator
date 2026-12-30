@@ -91,23 +91,25 @@ capture() {
     if [[ $backend == x11 ]]; then
         import -window "$window" "png24:$out/settings-$1-$backend.png"
     else
-        grim "$out/settings-$1-$backend.png"
+        # Only the window: the empty screen around it is black.
+        grim -g "$(window_bounds 'GHOrchestrator Settings' | awk '{print $1","$2" "$3"x"$4}')" \
+            "$out/settings-$1-$backend.png"
     fi
     python3 "$here/painted.py" "$out/settings-$1-$backend.png"
 }
 
-# The top left corner of the dashboard and its width on the Wayland screen.
-dashboard_bounds() {
+# The position and size of the window with this title on the Wayland screen.
+window_bounds() {
     swaymsg -t get_tree | python3 -c '
 import json, sys
 nodes = [json.load(sys.stdin)]
 while nodes:
     node = nodes.pop()
-    if node.get("name") == "GHOrchestrator":
-        print(node["rect"]["x"], node["rect"]["y"], node["rect"]["width"])
+    if node.get("name") == sys.argv[1]:
+        print(*(node["rect"][key] for key in ("x", "y", "width", "height")))
         break
     nodes += node.get("nodes", []) + node.get("floating_nodes", [])
-'
+' "$1"
 }
 
 # Start the app and open Settings from the More menu of the dashboard.
@@ -120,7 +122,7 @@ open_settings() {
         window=$(timeout 30 xdotool search --sync --name '^GHOrchestrator$' | head -n 1)
         xdotool windowfocus "$window" mousemove --window "$window" 402 29 click 1
     else
-        read -r x y width < <(dashboard_bounds)
+        read -r x y width _ < <(window_bounds GHOrchestrator)
         swaymsg "seat - cursor set $((x + width - 38)) $((y + 29))" > /dev/null
         swaymsg 'seat - cursor press button1' > /dev/null
         swaymsg 'seat - cursor release button1' > /dev/null
