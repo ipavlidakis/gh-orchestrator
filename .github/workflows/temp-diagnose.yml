@@ -17,8 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [openbox, trace, vkcube, gl]
-    container: ubuntu:22.04
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12']
+        variant: [trace, vkcube]
+    container: ${{ matrix.image }}
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
@@ -27,8 +28,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             libwayland-client0 libxcb1 libxkbcommon0 libxkbcommon-x11-0 libvulkan1 \
-            mesa-vulkan-drivers fonts-dejavu-core libegl1 libgl1-mesa-dri libegl-mesa0 \
-            ca-certificates git python3 xvfb xauth xdotool imagemagick openbox vulkan-tools xtrace procps
+            mesa-vulkan-drivers fonts-dejavu-core ca-certificates git python3 xvfb xauth xdotool imagemagick vulkan-tools xtrace procps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -49,5 +49,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: diag-${{ matrix.variant }}
+          name: diag-${{ strategy.job-index }}-${{ matrix.variant }}
           path: diag
