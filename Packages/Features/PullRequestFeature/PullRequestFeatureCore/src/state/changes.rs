@@ -313,12 +313,11 @@ impl State {
         self.restart(Resource::Summary);
         // Load the timeline event now, or when Conversation is next shown.
         if self.section == Section::Conversation {
-            self.activity.begin_refresh();
-            self.restart(Resource::Activity);
+            self.refresh_activity();
         } else {
             self.active.remove(&Resource::Activity);
             self.activity.fail();
-            self.activity.paging.loaded = false;
+            self.activity_stale = self.activity.paging.loaded;
         }
     }
 }

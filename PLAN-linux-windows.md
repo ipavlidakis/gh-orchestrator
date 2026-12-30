@@ -404,6 +404,7 @@
   - The host switch `Writes::lifecycle` offers the changes. Core decides which ones are permitted and which ones ask first.
   - The questions of the drawn viewer (delete, discard review, discard draft, close, archive) share one card, `view/question.rs`. Return and Escape on it say no.
   - Merge and auto-merge are part B.
+  - Follow-up: the question card sets its detail in the body size, and a change made outside Conversation keeps the tab's count until Conversation reads the timeline again. Captures of the card wait for a Portable run.
 - verification:
   - On macOS: workspace tests, Clippy, architecture check. Tests: which changes ask, one send for two Returns, a question whose change went away, no change while one is uncertain.
   - Unproven until the Portable run: the close capture on Linux and Windows against the fixture server.

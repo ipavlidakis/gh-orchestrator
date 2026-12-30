@@ -85,7 +85,8 @@ impl State {
         self.refreshing = self.refreshing();
     }
 
-    fn refresh_activity(&mut self) {
+    pub(super) fn refresh_activity(&mut self) {
+        self.activity_stale = false;
         self.activity.begin_refresh();
         self.restart(Resource::Activity);
         self.restart(Resource::ReviewRequests);

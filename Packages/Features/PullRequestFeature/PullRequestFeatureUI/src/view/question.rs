@@ -53,6 +53,7 @@ impl<No: Fn(&mut Window, &mut App) + Clone + 'static> Card<'_, No> {
             .child(self.yes);
         let card = column()
             .id(self.ids[1])
+            .text_size(px(typography::BODY))
             .role(Role::AlertDialog)
             .aria_label(format!("{title} {detail}"))
             .key_context(SHEET)
