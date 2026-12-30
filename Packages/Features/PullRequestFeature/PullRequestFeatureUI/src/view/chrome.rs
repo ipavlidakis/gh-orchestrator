@@ -189,7 +189,7 @@ impl Viewer {
             );
         }
         if files
-            && self.host.writes.comment
+            && self.host.writes.review
             && (self.state.writes.formal.revision.is_some()
                 || (self.state.review_revision().is_some()
                     && self.state.review_allowed(crate::review::Event::Comment)))

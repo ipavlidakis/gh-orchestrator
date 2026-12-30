@@ -383,6 +383,18 @@
   - On macOS: workspace tests, Clippy, architecture check. A test names the controls with and without the rights.
   - Unproven: a Linux or Windows window.
 
+### P4g: Review Sheet of the Drawn Viewer (slice A3a)
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4e`
+- goal: a person on Linux or Windows finishes a review from Files changed.
+- scope:
+  - "Review…" opens the drawn sheet: text, outcome, "Refresh revision" and "Use current revision", "Check on GitHub…", "Discard review" after a question. The words and rules are those of core `sheet.rs`.
+  - The host switch `Writes::review` offers it. Comments on lines, and the list of pending comments, are slice A3b.
+- verification:
+  - On macOS: workspace tests, Clippy, architecture check. Tests: one submit for two keys, a changed head, failures, discard, own pull request.
+  - Unproven: a Linux or Windows window, and a submit to the fixture server.
+
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)
 - owner: `ipavlidakis`

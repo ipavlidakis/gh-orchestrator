@@ -368,7 +368,7 @@ impl gpui::Render for Viewer {
         }
         let page = body
             .relative()
-            .children(self.sheet_overlay(p))
+            .children(self.sheet_overlay(p, cx))
             .children(self.delete_overlay(p, cx))
             .children(self.rename_overlay(p))
             .children(self.question_overlay(p, cx))

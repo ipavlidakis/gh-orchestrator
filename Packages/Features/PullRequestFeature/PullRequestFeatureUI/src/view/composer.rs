@@ -11,6 +11,8 @@ use gh_design_system::{
 use gpui::{Entity, Focusable, SharedString, rgba};
 use serde_json::{Value, json};
 
+mod review;
+
 gpui::actions!(gh_viewer_sheet, [SheetCancel]);
 
 /// The key context of the sheet.
@@ -21,6 +23,8 @@ pub(super) struct Sheet {
     editable: bool,
     field: Entity<TextField>,
     focus: FocusHandle,
+    /// The question before the review is dropped.
+    pub(super) discarding: bool,
     /// Where the keyboard was before.
     previous: Option<FocusHandle>,
 }
@@ -29,7 +33,11 @@ impl Viewer {
     /// Opens, updates and closes the sheet as the draft in the state says.
     pub(super) fn sync_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.state.writes.composer.clone();
-        let shown = self.host.drawn && matches!(target, Some(Target::Comment | Target::Reply(_)));
+        let shown = self.host.drawn
+            && matches!(
+                target,
+                Some(Target::Comment | Target::Reply(_) | Target::Review)
+            );
         let Some(target) = target.filter(|_| shown) else {
             if let Some(focus) = self.sheet.take().and_then(|sheet| sheet.previous) {
                 window.defer(cx, move |window, cx| window.focus(&focus, cx));
@@ -47,7 +55,8 @@ impl Viewer {
                 None => window.focused(cx),
             };
             let value = self.state.writes.body(&target).to_owned();
-            let sheet = self.new_sheet(generation, value, previous, cx);
+            let review = target == Target::Review;
+            let sheet = self.new_sheet(generation, value, review, previous, cx);
             let field = sheet.field.focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&field, cx));
             self.sheet = Some(sheet);
@@ -67,6 +76,7 @@ impl Viewer {
         &self,
         generation: u64,
         value: String,
+        review: bool,
         previous: Option<FocusHandle>,
         cx: &mut Context<Self>,
     ) -> Sheet {
@@ -77,8 +87,13 @@ impl Viewer {
         let submit = send.clone();
         let model = TextFieldModel {
             kind: TextFieldKind::Text,
-            label: "Comment".into(),
-            placeholder: "Write a comment".into(),
+            label: if review { "Leave a comment" } else { "Comment" }.into(),
+            placeholder: if review {
+                "Leave a comment"
+            } else {
+                "Write a comment"
+            }
+            .into(),
             value,
         };
         let field = cx.new(|cx| {
@@ -97,6 +112,7 @@ impl Viewer {
             editable: true,
             field,
             focus: cx.focus_handle(),
+            discarding: false,
             previous,
         }
     }
@@ -111,9 +127,17 @@ impl Viewer {
         }
     }
 
-    pub(super) fn sheet_overlay(&self, p: Palette) -> Option<Stateful<Div>> {
+    pub(super) fn sheet_overlay(
+        &self,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let sheet = self.sheet.as_ref()?;
         let model = crate::sheet::sheet(&self.state);
+        let formal = self.state.writes.composer == Some(Target::Review);
+        if formal && sheet.discarding {
+            return Some(self.discard_question(sheet, p, cx));
+        }
         let text = |key: &str| {
             model[key]
                 .as_str()
@@ -157,9 +181,18 @@ impl Viewer {
         let actions = gh_design_system::row()
             .justify_end()
             .gap_2()
-            .children(
-                on("working").then(|| spinner("viewer-sheet-progress", "Sending the comment", p)),
-            )
+            .children(on("working").then(|| {
+                spinner(
+                    "viewer-sheet-progress",
+                    if formal {
+                        "Submitting the review"
+                    } else {
+                        "Sending the comment"
+                    },
+                    p,
+                )
+            }))
+            .children(self.discard_button(&model, formal, p, cx))
             .child(
                 div()
                     .id("viewer-sheet-markdown")
@@ -217,8 +250,14 @@ impl Viewer {
             })
             .child(div().text_size(px(typography::PAGE_TITLE)).child(title))
             .children(text("context").map(|context| div().text_color(p.secondary).child(context)))
-            .child(div().h(px(220.)).child(sheet.field.clone()))
+            .child(
+                div()
+                    .h(px(if formal { 140. } else { 220. }))
+                    .child(sheet.field.clone()),
+            )
+            .children(formal.then(|| review::outcome(&model, id, generation, p)))
             .children(message)
+            .children(review::revision_buttons(&model, p, &send))
             .child(actions);
         Some(dialog("viewer-sheet", card, 560., p))
     }

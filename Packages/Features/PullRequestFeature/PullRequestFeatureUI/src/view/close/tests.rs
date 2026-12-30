@@ -135,11 +135,15 @@ fn one_quit_question_names_the_drafts_of_two_windows(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_question_does_not_call_a_thread_change_a_comment(cx: &mut TestAppContext) {
     let window = open("Keep me", cx);
+    let change = "GitHub has yet to confirm this thread change.";
     window
         .update(cx, |viewer, _, cx| {
             crate::view::native_diff::tests::answer(&mut viewer.state, "h1", None);
             let thread = viewer.state.threads.rows[0].id.clone();
             let attempt = viewer.state.resolve_thread(thread).expect("a change");
+            // Also while it is on its way, the draft was not sent.
+            let loses = viewer.drafting(cx);
+            assert_eq!((loses.uncertain, loses.other), (false, Some(change)));
             viewer.state.writes.uncertain(attempt.id);
             cx.notify();
         })
@@ -152,6 +156,5 @@ fn the_question_does_not_call_a_thread_change_a_comment(cx: &mut TestAppContext)
             (loses.uncertain, loses.other)
         })
         .unwrap();
-    let change = "GitHub has yet to confirm this thread change.";
     assert_eq!(detail, (false, Some(change)));
 }
