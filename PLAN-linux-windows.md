@@ -285,6 +285,19 @@
   - The Linux and Windows applications call `set_icon_source(&Octicons)` when they exist.
   - `ellipsis.circle`, `eye.fill` and both filter names have no exact Octicon. An active filter draws our `filter-badge`, the `filter` Octicon with a dot.
 
+### P4: Read-Only Pull Request Viewer on Linux and Windows
+- status: `in_progress` (PR A; the backend reads and PR B follow)
+- owner: `ipavlidakis`
+- goal: open a pull request in a GPUI window on Linux and Windows, to read it.
+- scope: `viewer/` compiles on each system. [`drawn_host`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/host.rs) replaces the macOS services, and [`drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/drawn.rs) draws the Conversation and the thread comments. There is no write control, and one "Open in GitHub" button.
+- A link keeps opening the browser until the backend host has the reads, in this order: the pull request scope, `summary`, `activity`, `threads`, `replies`, `files`, `patchPage`, `checks`, Actions details, `reviewRequests`, `projectItems`.
+- gates before the viewer replaces the browser for users:
+  - Conversation has no timeline events, status card or review threads. Threads are readable in Comments, as Markdown text.
+  - Files changed has no inline threads, and the file list has no search or extension filter.
+  - No avatars. A link to a line of a diff opens the browser.
+  - No screen reader or real Linux or Windows window test.
+- follow-on notes: call the S7b title bar wrapper at the end of `Viewer::render`, through a `Commands` hook, when that branch is in the base. The measured code advance is only used on Linux and Windows; macOS keeps the SF Mono value.
+
 ### P3a: GPUI Menu
 - status: `in_progress` (second part of P3a; local branch on top of the text field)
 - owner: `ipavlidakis`

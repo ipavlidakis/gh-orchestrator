@@ -127,6 +127,8 @@ impl ConversationView {
             .filter_map(|(card, details)| Some((moved_to(card)?, details)))
             .collect();
 
+        let top = self.list.logical_scroll_top();
+        let at_top = top.item_ix == 0 && top.offset_in_item == px(0.);
         // The rows of the cards between the unchanged ends.
         let replaced = self.rows(first).start..self.rows(self.keys.len() - last).start;
         let mut kept: HashMap<_, (u64, Body)> = self
@@ -149,6 +151,11 @@ impl ConversationView {
             .map(rows::count)
             .sum();
         self.list.splice(replaced, added);
+        // The list moves its position past rows that are added before it. A reader at
+        // the start, also of an empty view, stays at the start.
+        if at_top {
+            self.list.scroll_to(ListOffset::default());
+        }
         self.keys = keys;
         self.authors = sources.iter().map(|source| source.author.clone()).collect();
         self.registry.borrow_mut().clear();
