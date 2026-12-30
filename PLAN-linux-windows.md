@@ -350,10 +350,10 @@
 - status: `in_progress` (PR A; the backend reads and PR B follow)
 - owner: `ipavlidakis`
 - goal: open a pull request in a GPUI window on Linux and Windows, to read it.
-- scope: `viewer/` compiles on each system. [`drawn_host`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/host.rs) replaces the macOS services, and [`drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/drawn.rs) draws the Conversation and the thread comments. Thread comments use the Markdown view of the Conversation, in Comments and in the cards of Files changed, which [`cards/drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/native_diff/cards/drawn.rs) draws at the line of the thread with the Resolved or Outdated state. There is no write control, and one "Open in GitHub" button.
+- scope: `viewer/` compiles on each system. [`drawn_host`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/host.rs) replaces the macOS services, and [`drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/drawn.rs) draws the Conversation and the thread comments. Thread comments use the Markdown view of the Conversation, in Comments and in the cards of Files changed, which [`cards/drawn.rs`](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/native_diff/cards/drawn.rs) draws at the line of the thread with the Resolved or Outdated state. The Merge status section is the macOS one without its merge, auto-merge, bypass and lifecycle controls. There is no write control, and one "Open in GitHub" button.
 - A link keeps opening the browser until the backend host has the reads, in this order: the pull request scope, `summary`, `activity`, `threads`, `replies`, `files`, `patchPage`, `checks`, Actions details, `reviewRequests`, `projectItems`.
 - gates before the viewer replaces the browser for users:
-  - Conversation has no timeline events, status card or review threads.
+  - Conversation has no timeline events or review threads.
   - The file list of Files changed has no search or extension filter.
   - No avatars. A link to a line of a diff opens the browser.
   - The excerpt of a thread in Comments is raw Markdown. macOS shows plain text there. The cards of Files changed have no result for reach, fold and load replies by keyboard.
