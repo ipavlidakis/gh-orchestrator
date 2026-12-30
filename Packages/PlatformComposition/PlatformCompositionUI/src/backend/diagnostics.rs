@@ -40,6 +40,11 @@ fn sync_diagnostics(
                         && let Ok(records) = serde_json::from_value(records.clone())
                     {
                         shell.diagnostics = records;
+                        // The Settings check of the fixture app reads this line.
+                        if cfg!(debug_assertions) && std::env::var_os("GHO_FIXTURE_PORT").is_some()
+                        {
+                            eprintln!("diagnostics: {} requests", shell.diagnostics.len());
+                        }
                         cx.refresh_windows();
                     }
                     drop(shell);

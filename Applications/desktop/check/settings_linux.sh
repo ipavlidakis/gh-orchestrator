@@ -176,6 +176,8 @@ press Down Down
 capture notifications-restarted
 press Down
 capture diagnostics
+grep -Eq '^diagnostics: [1-9][0-9]* requests' "$out/app-$backend-settings.log" ||
+    { echo 'Diagnostics has no request history.' >&2; exit 1; }
 # A tiled or maximised window is larger than its content, and must be painted to its edges.
 if [[ $backend == x11 ]]; then
     xdotool windowmove "$window" 0 0 windowsize "$window" 1024 768

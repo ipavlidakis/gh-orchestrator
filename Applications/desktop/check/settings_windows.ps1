@@ -137,6 +137,9 @@ try {
     Capture 'notifications-restarted'
     Press '{DOWN}'
     Capture 'diagnostics'
+    if (-not (Select-String -Path "$Out/app-settings-*.log" -Pattern '^diagnostics: [1-9][0-9]* requests' -Quiet)) {
+        throw 'Diagnostics has no request history.'
+    }
     Assert-Saved
 } finally {
     Remove-ItemProperty $run -Name GHOrchestrator -ErrorAction SilentlyContinue

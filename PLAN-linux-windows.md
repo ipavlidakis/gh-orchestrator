@@ -323,6 +323,8 @@
 - follow-on notes:
   - There is no editor for workflow filters, job filters or rules. Saved rules are kept, and the host gets none, because it refuses a subscription.
   - The drawn field steps by `char`. Grapheme boundaries need a dependency that the owner has not approved.
+  - Request history is the newest 100 requests of the session, in memory. As the Swift host, it holds host and path (with repository and login names), no query, header, body or variable, and the saved report keeps only categories. The account check and cancelled requests are not listed, and a reconnect or account change clears it.
+  - A pointer click is not proven on Wayland. The headless compositor has no pointer device and the runner has no tool that makes one, so the Wayland check opens More by keyboard.
   - A screen reader has not read the window.
   - The test of the drawn view runs on Linux and Windows only. A macOS test cannot link the view, because the app has the Swift symbols.
 - verification:
