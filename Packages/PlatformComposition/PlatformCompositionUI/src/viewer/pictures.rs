@@ -2,10 +2,24 @@
 
 use gh_backend::public_pictures::PictureCache;
 use gpui::{App, Global};
-use pull_request_feature_ui::commands::update;
+use pull_request_feature_ui::commands::{handle, update};
+use std::collections::VecDeque;
 
 #[derive(Default)]
 struct Pictures(PictureCache);
+
+/// The pictures of bodies that wait, and how many are being read. They are
+/// kept by their viewer only.
+#[derive(Default)]
+struct Bodies {
+    queue: VecDeque<(u64, String)>,
+    running: usize,
+}
+
+impl Global for Bodies {}
+
+/// The requests that run at one time.
+const PARALLEL: usize = 4;
 
 impl Global for Pictures {}
 
@@ -53,6 +67,56 @@ fn finish(address: String, png: Option<Vec<u8>>, cx: &mut App) {
         }
     }
     start(cx);
+}
+
+pub(super) fn load_image(id: u64, address: &str) {
+    let address = address.to_owned();
+    crate::platform::later(move |cx| {
+        cx.default_global::<Bodies>().queue.push_back((id, address));
+        start_images(cx);
+    });
+}
+
+fn start_images(cx: &mut App) {
+    let Some(source) = crate::platform::shell().pictures() else {
+        return;
+    };
+    loop {
+        let bodies = cx.default_global::<Bodies>();
+        if bodies.running >= PARALLEL {
+            return;
+        }
+        let Some((id, address)) = bodies.queue.pop_front() else {
+            return;
+        };
+        // A closed window wants nothing.
+        if handle(id, cx).is_none() {
+            continue;
+        }
+        cx.default_global::<Bodies>().running += 1;
+        let (source, wanted) = (source.clone(), address.clone());
+        let read = cx
+            .background_executor()
+            .spawn(async move { source.image(&wanted) });
+        cx.spawn(async move |cx| {
+            let picture = read.await;
+            cx.update(|cx| {
+                cx.default_global::<Bodies>().running -= 1;
+                let (mut dropped, mut reread) = (Vec::new(), false);
+                update(id, cx, |viewer| {
+                    (dropped, reread) = viewer.set_image(&address, picture);
+                });
+                for image in dropped {
+                    image.remove_asset(cx);
+                }
+                if reread {
+                    update(id, cx, pull_request_feature_ui::Viewer::refresh);
+                }
+                start_images(cx);
+            });
+        })
+        .detach();
+    }
 }
 
 #[cfg(test)]

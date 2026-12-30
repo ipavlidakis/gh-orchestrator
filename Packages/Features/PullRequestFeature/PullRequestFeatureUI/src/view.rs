@@ -78,6 +78,10 @@ pub struct Viewer {
     comments_scroll: ScrollHandle,
     /// The requested pictures of accounts.
     avatars: pictures::Pictures,
+    /// The pictures of the bodies.
+    shots: std::rc::Rc<pictures::Shots>,
+    /// A refused picture has made the viewer read once again.
+    reread: bool,
     style: &'static str,
     pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
 }
@@ -119,6 +123,8 @@ impl Viewer {
             thread_bodies: Default::default(),
             comments_scroll: ScrollHandle::new(),
             avatars: Default::default(),
+            shots: std::rc::Rc::new(pictures::Shots::new(id, host.load_image)),
+            reread: false,
             style: "unified",
             native_diff: None,
         }

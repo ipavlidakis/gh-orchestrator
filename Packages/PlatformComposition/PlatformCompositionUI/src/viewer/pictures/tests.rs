@@ -1,9 +1,9 @@
 //! A viewer asks for pictures while it draws. The loader must not borrow the
 //! app at that time.
 
-use super::load;
+use super::{load, load_image};
 use crate::{AppWindow, platform, shell::ShellHost};
-use gh_backend::public_pictures::PictureSource;
+use gh_backend::public_pictures::{NoPicture, Picture, PictureSource};
 use gh_design_system::{GpuiMenus, IconSource, MenuPort, octicons::Octicons};
 use gpui::{App, Global, TestAppContext, Window, WindowHandle};
 use platform_composition_core::viewer::Link;
@@ -20,6 +20,9 @@ const FACE: &str = "https://avatars.githubusercontent.com/u/1";
 struct Faces;
 
 impl PictureSource for Faces {
+    fn image(&self, _: &str) -> Result<Picture, NoPicture> {
+        Err(NoPicture::Failed)
+    }
     fn avatar(&self, _: &str) -> Option<Vec<u8>> {
         // One transparent pixel.
         Some(
@@ -129,6 +132,7 @@ fn show(id: u64, host: NativeHost, cx: &mut TestAppContext) {
 fn a_viewer_can_ask_for_a_picture_while_it_draws(cx: &mut TestAppContext) {
     let host = NativeHost {
         load_avatar: load,
+        load_image,
         ..drawn_host()
     };
     cx.update(|cx| {
@@ -150,4 +154,7 @@ fn a_viewer_can_ask_for_a_picture_while_it_draws(cx: &mut TestAppContext) {
         });
         assert!(shown, "viewer {id}");
     }
+    // A row asks for the picture of a body while it draws.
+    cx.update(|_| load_image(1, "https://camo.githubusercontent.com/a"));
+    cx.run_until_parked();
 }

@@ -67,7 +67,9 @@ fn line(content: &[Inline]) -> String {
             Inline::Text(text) => text.clone(),
             Inline::Styled { style, content } => format!("<{style:?}:{}>", line(content)),
             Inline::Link { url, content } => format!("[{}]({url})", line(content)),
-            Inline::Image { alt, url, emoji } => {
+            Inline::Image {
+                alt, url, emoji, ..
+            } => {
                 let kind = if *emoji { "emoji" } else { "img" };
                 format!("{kind}({alt},{url:?})")
             }

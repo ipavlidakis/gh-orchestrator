@@ -60,6 +60,8 @@ pub(super) fn append(
             alt: element.attribute("alt").unwrap_or_default().into(),
             url: element.attribute("src").and_then(url),
             emoji: element.has_class("emoji"),
+            width: side(element.attribute("width")),
+            height: side(element.attribute("height")),
         }),
         "video" | "audio" => out.push(Inline::Media {
             url: element.attribute("src").and_then(url),
@@ -155,6 +157,15 @@ fn clean(raw: &str) -> String {
 }
 
 /// Returns a link that is safe to open, or nothing.
+/// A plain number of points. Percentages and other units are not a size here.
+fn side(value: Option<&str>) -> Option<u32> {
+    value?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|side| (1..=8192).contains(side))
+}
+
 pub(super) fn url(raw: &str) -> Option<String> {
     let value = clean(raw);
     if value.chars().any(char::is_control) {

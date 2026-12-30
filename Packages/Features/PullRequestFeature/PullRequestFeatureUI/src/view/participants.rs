@@ -3,6 +3,7 @@ use super::activity::{row_list, section};
 use super::*;
 use crate::picker::Mark;
 use crate::review::{LifecycleChange, Phase, Target};
+use gh_backend::public_pictures::{NoPicture, Picture};
 use gh_design_system::{icon, label, row_control, spinner, typography};
 use gpui::{Image, ImageFormat, PromptButton, PromptLevel};
 use std::sync::Arc;
@@ -89,6 +90,18 @@ impl Viewer {
     /// Whether a picture has arrived, for the test of a loader.
     pub fn shows_picture(&self, address: &str) -> bool {
         matches!(self.avatars.borrow().get(address), Some(Some(_)))
+    }
+
+    /// Takes a picture of a body. Returns the images to free, and whether to
+    /// read again: a signed address of a private picture expires.
+    pub fn set_image(
+        &mut self,
+        address: &str,
+        picture: Result<Picture, NoPicture>,
+    ) -> (Vec<Arc<Image>>, bool) {
+        let reread = picture == Err(NoPicture::Refused) && !self.reread;
+        self.reread |= reread;
+        (self.shots.set(address, picture.ok()), reread)
     }
 
     /// A round profile image, or the initial until the image arrives.

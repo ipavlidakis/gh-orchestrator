@@ -26,8 +26,6 @@ pub(super) struct Selectable {
     pub inner: StyledText,
     pub plain: String,
     pub links: Vec<Range<usize>>,
-    /// The placeholders of images.
-    pub images: Vec<Range<usize>>,
     pub heading: Option<u8>,
     /// Set on the summary of a `details`.
     pub expanded: Option<bool>,
@@ -61,7 +59,6 @@ impl Selectable {
             },
             plain: plain.to_owned(),
             links: Vec::new(),
-            images: Vec::new(),
             heading: None,
             expanded: None,
             registry,
@@ -74,8 +71,8 @@ impl Selectable {
 
 impl Element for Selectable {
     type RequestLayoutState = ();
-    /// The bounds of each link and image, in window points, and the display scale.
-    type PrepaintState = (Vec<Bounds<Pixels>>, Vec<Bounds<Pixels>>, f32);
+    /// The bounds of each link, in window points, and the display scale.
+    type PrepaintState = (Vec<Bounds<Pixels>>, f32);
 
     fn id(&self) -> Option<ElementId> {
         let number = super::render::key(self.card, self.text);
@@ -110,7 +107,7 @@ impl Element for Selectable {
 
     fn a11y_synthetic_children(
         &mut self,
-        (links, images, scale): &mut Self::PrepaintState,
+        (links, scale): &mut Self::PrepaintState,
         builder: &mut gpui::A11ySubtreeBuilder,
     ) {
         let scaled = |bounds: &Bounds<Pixels>| accesskit::Rect {
@@ -127,13 +124,6 @@ impl Element for Selectable {
             let id = builder.synthetic_node_id(("link", index));
             self.nodes.push(id);
             builder.push_child(id, node);
-        }
-        for (index, (range, bounds)) in self.images.iter().zip(images.iter()).enumerate() {
-            let mut node = accesskit::Node::new(Role::Image);
-            let shown = self.plain[range.clone()].trim_matches(['[', ']']);
-            node.set_label(shown.strip_prefix("image: ").unwrap_or(shown).to_owned());
-            node.set_bounds(scaled(bounds));
-            builder.push_child(builder.synthetic_node_id(("image", index)), node);
         }
     }
 
@@ -167,8 +157,8 @@ impl Element for Selectable {
                 .collect()
         };
         // Only assistive technology reads these, and each costs a scan.
-        let (links, images) = if window.is_a11y_active() {
-            (around(&self.links), around(&self.images))
+        let links = if window.is_a11y_active() {
+            around(&self.links)
         } else {
             Default::default()
         };
@@ -184,7 +174,7 @@ impl Element for Selectable {
             let top = at.map_or(bounds.top(), |at| at.y);
             cx.defer(move |cx| reveal(top, cx));
         }
-        (links, images, window.scale_factor())
+        (links, window.scale_factor())
     }
 
     fn paint(

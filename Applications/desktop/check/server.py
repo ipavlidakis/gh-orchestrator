@@ -66,6 +66,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("content-length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif path.startswith("/images/"):
+            # The pictures of bodies are read without a token too.
+            if self.headers.get("authorization"):
+                self.send_error(400)
+                return
+            kind, body = viewer.body_picture(path)
+            self.send_response(200)
+            self.send_header("content-type", kind)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif not self.authorized():
             return
         elif path.endswith("/pulls/1/files"):

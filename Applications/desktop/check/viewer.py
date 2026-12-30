@@ -55,23 +55,50 @@ def picture_of(login):
     return f"https://avatars.githubusercontent.com/{login}?v=4"
 
 
+def png(width, height, pixel):
+    rows = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(width)) for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 def picture(name):
     """A synthetic picture: a head and shoulders on a colour of the name."""
     hue = [(sum(name.encode()) * factor) % 160 + 60 for factor in (7, 13, 29)]
-    side = 64
 
     def pixel(x, y):
         head = (x - 32) ** 2 + (y - 24) ** 2 < 14 ** 2
         shoulders = (x - 32) ** 2 + (y - 68) ** 2 < 28 ** 2
         return bytes([240] * 3 if head or shoulders else hue)
 
-    rows = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(side)) for y in range(side))
+    return png(64, 64, pixel)
 
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
-    header = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+def body_picture(path):
+    """A synthetic picture of a body: a badge as SVG, else a screen of stripes."""
+    if path.endswith(".svg"):
+        return "image/svg+xml", (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="92" height="20">'
+            '<rect width="92" height="20" rx="3" fill="#555"/><rect x="44" width="48" height="20" rx="3" fill="#3a3"/>'
+            '<text x="8" y="14" font-family="sans-serif" font-size="11" fill="#fff">build</text>'
+            '<text x="52" y="14" font-family="sans-serif" font-size="11" fill="#fff">passing</text></svg>').encode()
+
+    def pixel(x, y):
+        return bytes([40, 90, 160] if y < 40 else [225, 228, 232] if (y // 24) % 2 else [246, 248, 250])
+
+    return "image/png", png(960, 360, pixel)
+
+
+# Pictures of the hosts of GitHub, and one of another host, which the app does not ask for.
+PICTURES = (
+    '<p><a href="https://github.com/fixture/project/actions"><img alt="build passing" '
+    'src="https://camo.githubusercontent.com/fixture/build.svg"></a> '
+    '<img alt="from another host" src="https://example.com/tracker.png"></p>'
+    '<p><img alt="Screenshot of the cache" width="960" height="360" '
+    'src="https://private-user-images.githubusercontent.com/fixture/screen.png"></p>')
 
 
 def actor(login):
@@ -107,7 +134,7 @@ def activity():
         "author": {"name": "Fixture Author", "avatarUrl": None, "user": None}}}
     pushed = {"__typename": "HeadRefForcePushedEvent", "id": "pushed", "createdAt": AT,
               "actor": actor("fixture-author"), "beforeCommit": {"oid": "1" * 40}, "afterCommit": {"oid": HEAD}}
-    return {"nodes": [commit, pushed, comment(1, "reviewer", LONG, __typename="IssueComment"), review], "pageInfo": PAGE}
+    return {"nodes": [commit, pushed, comment(1, "reviewer", LONG, __typename="IssueComment", bodyHTML=f"{PICTURES}<p>{LONG}</p>"), review], "pageInfo": PAGE}
 
 
 def threads():

@@ -97,6 +97,8 @@ pub struct NativeHost {
     pub drop_card: fn(u64, &str),
     /// Loads one public profile image and reports it as an `avatar` event.
     pub load_avatar: fn(u64, &str),
+    /// Loads one picture of a body, and answers with `Viewer::set_image`.
+    pub load_image: fn(u64, &str),
     /// Puts the window of a system that draws no title bar around the viewer.
     pub frame: fn(AnyElement, SharedString, &mut Window) -> AnyElement,
 }
@@ -136,6 +138,7 @@ pub const fn drawn_host() -> NativeHost {
         drop_card: |_, _| {},
         // ponytail: faces stay as initials. A portable image read is a later step.
         load_avatar: |_, _| {},
+        load_image: |_, _| {},
         frame: |content, _, _| content,
     }
 }
