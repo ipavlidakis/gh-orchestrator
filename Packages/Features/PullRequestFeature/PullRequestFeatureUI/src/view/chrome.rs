@@ -52,7 +52,7 @@ impl Viewer {
             // Keeps the title in place in the sections without a sidebar.
             div().flex_none().w(px(TOOLBAR_LEADING_TARGET))
         };
-        let toolbar = Toolbar::row(p)
+        let toolbar = Toolbar::row(p, !self.host.drawn)
             .when(compact, |row| row.gap_1())
             .child(leading);
         let summary = self.state.summary.as_ref();
