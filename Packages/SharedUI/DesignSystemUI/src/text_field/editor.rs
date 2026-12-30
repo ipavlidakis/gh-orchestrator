@@ -65,9 +65,10 @@ impl Editor {
     /// A value from the owner replaces the text and its history. The same value
     /// keeps the caret.
     pub fn set_value(&mut self, value: &str) {
+        let value = one_line(value);
         if value != self.text {
             *self = Self {
-                text: value.to_owned(),
+                text: value.clone(),
                 anchor: value.len(),
                 head: value.len(),
                 ..Self::default()
@@ -143,12 +144,7 @@ impl Editor {
     /// Puts typed or pasted text in `range`, or in place of the composed text or
     /// the selection. A field has one line.
     pub fn replace(&mut self, range: Option<Range<usize>>, new: &str) {
-        let new: String = new
-            .replace("\r\n", " ")
-            .chars()
-            .map(|c| if c == '\n' || c == '\t' { ' ' } else { c })
-            .filter(|c| !c.is_control())
-            .collect();
+        let new = one_line(new);
         let range = range
             .or_else(|| self.marked.clone())
             .unwrap_or_else(|| self.selection());
@@ -179,6 +175,7 @@ impl Editor {
         if self.marked.is_none() {
             self.remember();
         }
+        let new = &one_line(new);
         let start = range.start;
         self.splice(range, new);
         self.marked = (!new.is_empty()).then(|| start..start + new.len());
@@ -229,6 +226,19 @@ impl Editor {
     pub fn redo(&mut self) {
         self.step(false);
     }
+}
+
+/// A field has one line, and GPUI cannot shape a line break. Breaks and tabs
+/// become spaces, and other control characters go.
+fn one_line(text: &str) -> String {
+    text.replace("\r\n", " ")
+        .chars()
+        .map(|c| match c {
+            '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}' => ' ',
+            c => c,
+        })
+        .filter(|c| !c.is_control())
+        .collect()
 }
 
 /// The byte offset of a UTF-16 offset, which the platform input methods use.
@@ -296,8 +306,10 @@ mod tests {
     #[test]
     fn a_paste_stays_on_one_line() {
         let mut editor = Editor::default();
-        editor.replace(None, "a\r\nb\nc\u{7}");
-        assert_eq!(editor.text(), "a b c");
+        editor.replace(None, "a\r\nb\nc\rd\u{2028}e\u{2029}f\u{7}");
+        assert_eq!(editor.text(), "a b c d e f");
+        editor.set_value("from\nthe owner");
+        assert_eq!(editor.text(), "from the owner");
     }
 
     #[test]

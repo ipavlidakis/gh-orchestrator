@@ -130,11 +130,15 @@
   - The window proof holds the field and takes real input on X11 and Windows.
 - blocker: grapheme and word boundaries wait for the owner to approve a dependency. `text_field/boundaries.rs` is a placeholder that steps by `char` and splits words at white space. The draft PR exists to run the runners. It must not merge before that decision.
 - follow-on:
+  - Files changed uses the fixed SF Mono advance (`native_diff/columns.rs`). Measure the advance before that view ships on Linux or Windows.
+  - The app must call `family::choose` at start. Only the window proof calls it.
+  - A pending `set_value` shows only after the parent redraws.
+  - Production key bindings, a real input method and a screen reader run are open.
   - The Octicons step adds the search icon of a search field on all systems.
   - Primary-selection paste (middle click) on Linux.
   - Caret blink. The caret is solid.
 - verification:
-  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (244 passed, 1 ignored) pass.
+  - On macOS: formatting, Clippy with all features, the architecture check and the workspace tests (246 passed, 1 ignored) pass.
   - `cargo check --all-targets` from macOS passes for the design system and the Pull Request UI on Linux and Windows.
   - In a test window the reviewer picker's Up, Down, Return, Ctrl-Return and Escape arrive through GPUI key dispatch while the field has the focus. The test focuses the field itself, because a test window draws no next frame.
   - An off-screen render on macOS showed the field, its focus ring, caret and selection, and equal widths for `i` and `W`.

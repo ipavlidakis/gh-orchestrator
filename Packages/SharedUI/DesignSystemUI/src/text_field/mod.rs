@@ -128,7 +128,7 @@ impl TextField {
     fn apply_pending(&mut self) {
         if let Some(value) = self.pending.borrow_mut().take() {
             self.editor.set_value(&value);
-            self.reported = value;
+            self.reported = self.editor.text().to_owned();
         }
     }
 
@@ -200,11 +200,9 @@ impl TextField {
     }
 
     fn drag(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selecting {
-            let index = self.index_at(position);
-            self.editor.move_to(index, true);
-            self.changed(window, cx);
-        }
+        let index = self.index_at(position);
+        self.editor.move_to(index, true);
+        self.changed(window, cx);
     }
 }
 
@@ -219,6 +217,8 @@ impl Render for TextField {
         self.apply_pending();
         let p = Palette::for_window(window.appearance(), true);
         let focused = self.focus.is_focused(window) && self.enabled;
+        // A drag ends when the focus leaves the field.
+        self.selecting &= focused;
         let role = match self.kind {
             TextFieldKind::Text => Role::TextInput,
             TextFieldKind::Search => Role::SearchInput,

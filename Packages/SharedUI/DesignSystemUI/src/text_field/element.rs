@@ -115,7 +115,7 @@ impl Element for Line {
         cx: &mut App,
     ) {
         let field = self.0.read(cx);
-        let (focus, enabled, selecting) = (field.focus.clone(), field.enabled, field.selecting);
+        let (focus, enabled) = (field.focus.clone(), field.enabled);
         let (selection, head) = (field.editor.selection(), field.editor.head());
         let empty = field.editor.text().is_empty();
         let p = Palette::for_window(window.appearance(), true);
@@ -154,25 +154,28 @@ impl Element for Line {
                 window.paint_quad(fill(caret, p.foreground));
             }
         });
-        // A drag goes on outside the field.
-        if selecting {
-            let entity = self.0.clone();
-            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                if phase.bubble() {
-                    let position = event.position;
-                    entity.update(cx, |field, cx| field.drag(position, window, cx));
-                }
-            });
-            let entity = self.0.clone();
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                if phase.bubble() && event.button == MouseButton::Left {
-                    entity.update(cx, |field, cx| {
+        // A drag goes on outside the field. Both listeners exist on every
+        // frame, because a press and release can come between two frames.
+        let entity = self.0.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase.bubble() && entity.read(cx).selecting {
+                let held = event.pressed_button == Some(MouseButton::Left);
+                let position = event.position;
+                entity.update(cx, |field, cx| {
+                    if held {
+                        field.drag(position, window, cx);
+                    } else {
                         field.selecting = false;
-                        cx.notify();
-                    });
-                }
-            });
-        }
+                    }
+                });
+            }
+        });
+        let entity = self.0.clone();
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            if phase.bubble() && event.button == MouseButton::Left {
+                entity.update(cx, |field, _| field.selecting = false);
+            }
+        });
         let line = prepared.line.clone();
         let scroll = prepared.scroll;
         self.0.update(cx, |field, _| {

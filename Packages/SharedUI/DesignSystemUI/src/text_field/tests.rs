@@ -1,7 +1,8 @@
 //! A field in a window without a screen.
 use super::*;
 use gpui::{
-    EntityInputHandler, Modifiers, MouseUpEvent, TestAppContext, VisualTestContext, point, size,
+    EntityInputHandler, InputEvent, Modifiers, MouseUpEvent, TestAppContext, VisualTestContext,
+    point, size,
 };
 
 fn field<'a>(
@@ -71,6 +72,51 @@ fn the_mouse_places_the_caret_and_selects(cx: &mut TestAppContext) {
         });
         assert_eq!(selected(&field, cx), expected);
     }
+}
+
+#[gpui::test]
+fn a_click_between_two_frames_ends_the_drag(cx: &mut TestAppContext) {
+    let (field, _, cx) = field(cx, "one two");
+    let (start, after) = (at(&field, 1, cx), at(&field, 7, cx));
+    // One update holds the press and the release, so no frame comes between.
+    cx.update(|window, cx| {
+        let down = MouseDownEvent {
+            position: start,
+            click_count: 1,
+            ..Default::default()
+        };
+        window.dispatch_event(down.to_platform_input(), cx);
+        let up = MouseUpEvent {
+            position: start,
+            click_count: 1,
+            ..Default::default()
+        };
+        window.dispatch_event(up.to_platform_input(), cx);
+    });
+    assert!(!field.read_with(cx, |field, _| field.selecting));
+    cx.simulate_mouse_move(after, None, Modifiers::default());
+    assert_eq!(selected(&field, cx), "");
+
+    // A release that never arrives, and a focus that leaves, also end it.
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(after, None, Modifiers::default());
+    assert_eq!(selected(&field, cx), "");
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.update(|window, cx| window.blur(cx));
+    cx.run_until_parked();
+    assert!(!field.read_with(cx, |field, _| field.selecting));
+}
+
+#[gpui::test]
+fn a_line_break_in_the_value_is_a_space(cx: &mut TestAppContext) {
+    let (field, reported, cx) = field(cx, "a\nb");
+    assert_eq!(
+        field.read_with(cx, |field, _| field.value().to_owned()),
+        "a b"
+    );
+    cx.simulate_keystrokes("home");
+    cx.run_until_parked();
+    assert!(reported.borrow().is_empty());
 }
 
 #[gpui::test]
