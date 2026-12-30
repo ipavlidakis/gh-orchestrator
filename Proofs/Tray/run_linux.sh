@@ -8,11 +8,14 @@ backend=${1:-}
 binary=${2:?proof binary}
 out=${3:?output directory}
 mkdir -p "$out"
+name=$backend
 case $backend in
     x11) form=Placed ;;
     sway) form=Layer ;;
+    # The same compositor, with the window form that a desktop without layer-shell gets.
+    sway-normal) backend=sway form=Normal; export GHO_TRAY_FORM=normal ;;
     mutter) form=Normal ;;
-    *) echo "Usage: $0 x11|sway|mutter <proof binary> <output directory>" >&2; exit 2 ;;
+    *) echo "Usage: $0 x11|sway|sway-normal|mutter <proof binary> <output directory>" >&2; exit 2 ;;
 esac
 
 if [[ -z "${GHO_PROOF_SESSION:-}" ]]; then
@@ -56,7 +59,7 @@ seen() {
     done
 }
 expect() { seen "$@" || { echo "FAIL $backend: '$2' x${3:-1} not in $1" >&2; exit 1; }; }
-result() { echo "RESULT $backend $1=$2" | tee -a "$out/results.txt"; }
+result() { echo "RESULT $name $1=$2" | tee -a "$out/results.txt"; }
 observe() {
     local name=$1
     shift
@@ -231,12 +234,14 @@ after_focus_change() {
     (( $(deactivations) > before )) || activate 900 10
 }
 if [[ $backend != mutter ]]; then
-    # 6. A click on the empty desktop.
-    opens=$(count "$app_log" '^opened')
-    open_window
-    before=$(deactivations)
-    click_desktop
-    after_focus_change closes-for-desktop-click 3
+    # 6. A click on the empty desktop. Sway tiles a normal window over all of it.
+    if [[ $backend != sway || $form == Layer ]]; then
+        opens=$(count "$app_log" '^opened')
+        open_window
+        before=$(deactivations)
+        click_desktop
+        after_focus_change closes-for-desktop-click 3
+    fi
     # 7. Another app takes the focus, then the click that follows at once.
     opens=$(count "$app_log" '^opened')
     open_window
@@ -275,7 +280,7 @@ if [[ $backend != mutter ]]; then
         after_focus_change "closes-for-click-on-window$1" 3
     }
     if open_over ''; then click_other ''; fi
-    if [[ $backend == sway ]]; then
+    if [[ $backend == sway && $form == Layer ]]; then
         # A real click leaves the pointer on the panel, not over the window.
         swaymsg seat seat0 cursor set 900 4 > /dev/null
         if open_over -pointer-at-panel; then click_other -pointer-at-panel; fi
