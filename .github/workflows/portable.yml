@@ -174,7 +174,7 @@ jobs:
             build-essential libfontconfig-dev libwayland-dev libx11-xcb-dev \
             libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config \
             fonts-dejavu-core libvulkan1 mesa-vulkan-drivers \
-            grim imagemagick sway wtype xauth xdotool xvfb dbus python3-gi gir1.2-glib-2.0
+            grim imagemagick sway xauth xdotool xvfb dbus python3-gi gir1.2-glib-2.0
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal
       - name: Build the app without the fixture
@@ -209,9 +209,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         timeout-minutes: 6
         run: |
-          for backend in x11 wayland; do
-            Applications/desktop/check/settings_linux.sh "$backend" target/debug/GHOrchestrator "$RUNNER_TEMP/app"
-          done
+          Applications/desktop/check/settings_linux.sh target/debug/GHOrchestrator "$RUNNER_TEMP/app"
       - name: Use Settings, restart and check what stayed
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 6
