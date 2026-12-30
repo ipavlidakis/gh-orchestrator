@@ -41,6 +41,8 @@ pub trait TextFieldPort {
 
 pub trait TextFieldHandle {
     /// Paint in a sized GPUI region. Content covering it must be transparent.
+    /// Returns a new element for one frame: call this on each render, and do
+    /// not paint the field twice in one frame.
     fn view(&self) -> AnyElement;
 
     /// The OS view behind the field, for a caller that must reserve keys from

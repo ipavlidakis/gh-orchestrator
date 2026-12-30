@@ -74,3 +74,5 @@
 - follow-on for P1b:
   - On Linux and Windows `native_view` returns `None`. The field that GPUI draws must prove that the picker's Up, Down, Return, Command-Return and Escape arrive through GPUI key dispatch.
   - The architecture check fails when a crate outside the platform folders is gated to macOS and is not in `MACOS_ONLY`.
+- follow-on for the app work (P4):
+  - The first `-linux` or `-windows` crate must also be built and tested on its own OS in the portable workflow. The architecture check leaves platform crates out of the portable list, so nothing enforces this.
