@@ -164,13 +164,20 @@ def threads():
             '<tr><td class="blob-num"></td><td class="blob-code-inner blob-code-deletion">entries[branch] = entry</td></tr>'
             '<tr><td class="blob-num"></td><td class="blob-code-inner blob-code-addition">entries[branch.head] = entry</td></tr>'
             "</tbody></table>")
-    first = comment(3, "reviewer", question, bodyHTML=html)
+    # Both threads stand below the review.
+    under = {"pullRequestReview": {"id": "comment-2"}}
+    first = comment(3, "reviewer", question, bodyHTML=html, **under)
     reply = comment(4, "fixture-author", "Yes, `store` replaces it.",
                     bodyHTML="<p>Yes, <code>store</code> replaces it.</p>")
+    done = {"id": "done", "path": FILES[0][0], "line": 9, "diffSide": "RIGHT", "isResolved": True,
+            "viewerCanResolve": False, "viewerCanUnresolve": True, "isOutdated": False,
+            "comments": {"nodes": [comment(7, "reviewer", "This lookup can be a constant.", **under)],
+                         "pageInfo": PAGE}}
     return {"pageInfo": PAGE, "nodes": [{
         "id": "thread", "path": FILES[0][0], "line": 2, "diffSide": "RIGHT", "isResolved": "resolved" in DONE,
         "viewerCanResolve": "resolved" not in DONE, "viewerCanUnresolve": "resolved" in DONE,
-        "isOutdated": False, "viewerCanReply": True, "comments": {"nodes": [first, reply, *REPLIED], "pageInfo": PAGE}}]}
+        "isOutdated": False, "viewerCanReply": True,
+        "comments": {"nodes": [first, reply, *REPLIED], "pageInfo": PAGE}}, done]}
 
 
 def checks():
