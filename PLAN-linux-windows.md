@@ -104,6 +104,7 @@
   - No icon and no version resource on Windows. They need `embed-resource` as a direct dependency, which the owner has to approve.
   - On Windows the app check replaces the opener, so `ShellExecuteW` does not run there.
   - Settings cannot change panes (S8). No tray (P3c).
+  - No title bar on a Wayland desktop without server decorations, such as GNOME: no close button and no way to move the window. S7b draws one. It is a gate before any Linux release.
 
 ### P2: Shared Rust Backend Host
 - status: `in_progress`

@@ -59,7 +59,9 @@ try {
         $bitmap.Save("$Out/$name-windows.png", [System.Drawing.Imaging.ImageFormat]::Png)
         $graphics.Dispose()
         $bitmap.Dispose()
-        python "$PSScriptRoot/../../../Proofs/PortableWindow/check_window.py" "$Out/$name-windows.png"
+        # The window without `gh` holds one short message.
+        $limit = if ($name -eq 'missing-gh') { 30 } else { 50 }
+        python "$PSScriptRoot/../../../Proofs/PortableWindow/check_window.py" "$Out/$name-windows.png" $limit
         if ($LASTEXITCODE -ne 0) { throw "The capture does not show the app ($name)." }
         if ($name -eq 'list') {
             # A click on the first title opens its pull request. The link is only as wide as its text.
