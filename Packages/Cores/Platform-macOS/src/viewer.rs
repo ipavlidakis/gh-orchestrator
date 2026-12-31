@@ -10,20 +10,10 @@ unsafe extern "C" {
         callback: unsafe extern "C" fn(u64, i32, u64, *const c_char),
     );
     fn gh_viewer_retire(view: *mut c_void, id: u64);
-    fn gh_viewer_layout(view: *mut c_void, id: u64, section: i32, x: f64, y: f64, w: f64, h: f64);
-    fn gh_viewer_document(
-        view: *mut c_void,
-        id: u64,
-        section: i32,
-        generation: u64,
-        json: *const c_char,
-    );
-    fn gh_viewer_focus(view: *mut c_void, id: u64, section: i32, backwards: bool) -> bool;
     fn gh_viewer_layout_footer(id: u64, x: f64, y: f64, w: f64, h: f64, json: *const c_char);
     fn gh_viewer_hide_footer(id: u64);
     fn gh_viewer_focus_footer(id: u64, backwards: bool);
     fn gh_viewer_focus_native(view: *mut c_void);
-    fn gh_viewer_web_conversation() -> bool;
     fn gh_viewer_digest(text: *const c_char, out: *mut u8);
     fn gh_viewer_relative_time(seconds: f64, out: *mut u8, capacity: usize);
     fn gh_viewer_thread_title(text: *const c_char, out: *mut u8, capacity: usize);
@@ -95,29 +85,6 @@ pub fn announce(message: &str) {
     }
 }
 
-pub fn layout(
-    window: &impl HasWindowHandle,
-    id: u64,
-    section: i32,
-    [x, y, width, height]: [f64; 4],
-) {
-    unsafe {
-        gh_viewer_layout(view(window), id, section, x, y, width, height);
-    }
-}
-
-pub fn document(
-    window: &impl HasWindowHandle,
-    id: u64,
-    section: i32,
-    generation: u64,
-    value: &str,
-) {
-    if let Ok(payload) = CString::new(value) {
-        unsafe { gh_viewer_document(view(window), id, section, generation, payload.as_ptr()) };
-    }
-}
-
 pub fn review_sheet(id: u64, payload: &str) {
     unsafe extern "C" {
         fn gh_viewer_review_sheet(id: u64, payload: *const c_char);
@@ -186,17 +153,6 @@ pub fn drop_card(viewer: u64, id: &str) {
     if let Ok(id) = CString::new(id) {
         unsafe { gh_viewer_drop_card(viewer, id.as_ptr()) };
     }
-}
-
-pub fn focus(window: &impl HasWindowHandle, id: u64, section: i32, backwards: bool) -> bool {
-    unsafe { gh_viewer_focus(view(window), id, section, backwards) }
-}
-
-/// Whether the person asked for the web page of the Conversation with
-/// `defaults write com.ipavlidakis.GHOrchestrator ConversationPage web`.
-pub fn web_conversation() -> bool {
-    // SAFETY: Reads one user default. The callers are on the main thread.
-    unsafe { gh_viewer_web_conversation() }
 }
 
 pub fn focus_native(window: &impl HasWindowHandle) {

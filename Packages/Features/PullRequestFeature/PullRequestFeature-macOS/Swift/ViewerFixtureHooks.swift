@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 
 #if FRONTEND_RENDER_FIXTURE
 @_cdecl("gh_viewer_fixture_click")
@@ -110,12 +109,12 @@ private func fixtureDescribe(_ element: Any, depth: Int) {
 }
 
 /// Drives review controls: `menu <comment>`, `delete <comment>`,
-/// `key tab|back-tab|space|return|down`, `accessibility`, `page <script>`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
+/// `key tab|back-tab|space|return|down`, `accessibility`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
 @_cdecl("gh_viewer_fixture_review")
 func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
         guard let mount = ViewerMount.mounts[id] else { return }
-        // Sends the real key event, so the window's key handling runs, also in a section without a page.
+        // Sends the real key event, so the window's key handling runs, in every section.
         if String(cString: command) == "command-r", let window = mount.root?.window {
             if let event = NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: .command,
@@ -127,8 +126,7 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
         }
         let parts = String(cString: command).split(separator: " ", maxSplits: 1).map(String.init)
         let value = parts.count == 2 ? parts[1] : ""
-        if mount.visible == -1 { ViewerNativeCards.of(id).fixture(parts[0], value) }
-        let document = mount.documents[mount.visible]
+        ViewerNativeCards.of(id).fixture(parts[0], value)
         switch parts[0] {
         case "discard": (mount.reviewSheet as? ViewerFinishReviewSheet)?.fixtureDiscard()
         case "sheet-key":
@@ -168,11 +166,6 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
             window.collectionBehavior.insert(.canJoinAllApplications)
             window.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - 12, y: screen.visibleFrame.minY))
             window.orderFrontRegardless()
-        case "page":
-            document?.web?.evaluateJavaScript(value) { answer, error in
-                let text = "viewer page=\(answer ?? error?.localizedDescription ?? "none")\n"
-                try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
-            }
         default: return
         }
     }
@@ -224,15 +217,6 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
             }
             for line in ViewerNativeCards.of(mount.id).fixtureAccessibility {
                 try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
-            }
-            guard let document = mount.documents[mount.visible], let web = document.web else { return }
-            let role = web.accessibilityRole()?.rawValue ?? "none"
-            let children = web.accessibilityChildren()?.count ?? 0
-            let accessibility = "viewer AX WebKit role=\(role) children=\(children)\n"
-            try? FileHandle.standardError.write(contentsOf: Data(accessibility.utf8))
-            web.evaluateJavaScript("document.activeElement?.tagName + ':' + (document.activeElement?.id || document.activeElement?.getAttribute('aria-label') || '').slice(0, 60)") { answer, _ in
-                let focus = "viewer DOM focus=\(answer as? String ?? "none")\n"
-                try? FileHandle.standardError.write(contentsOf: Data(focus.utf8))
             }
         }
     }

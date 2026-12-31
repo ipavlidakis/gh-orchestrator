@@ -215,8 +215,8 @@ fn the_task_box_of_a_review_sends_the_task(cx: &mut TestAppContext) {
     review.viewer_can_update = Some(true);
     let id = review.id.clone();
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.run_until_parked();
     let view = viewer.read_with(cx, |viewer, _| {

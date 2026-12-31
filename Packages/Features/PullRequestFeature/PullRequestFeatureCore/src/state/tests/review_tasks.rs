@@ -6,13 +6,6 @@ use super::*;
 fn a_review_body_offers_its_task_boxes_and_no_delete() {
     let mut state = loaded("");
     let body = "- [ ] **Start the next round now**";
-    let review = |state: &State| {
-        let value = document::conversation(state, false, |_| String::new());
-        let rows = value["rows"].as_array().unwrap().clone();
-        rows.into_iter()
-            .find(|row| row["id"] == "review-7")
-            .unwrap()
-    };
     let row = state
         .activity
         .rows
@@ -22,14 +15,15 @@ fn a_review_body_offers_its_task_boxes_and_no_delete() {
     row.body = body.into();
     row.viewer_did_author = Some(true);
     row.viewer_can_delete = Some(true);
-    assert_eq!(review(&state)["canEditTasks"], false);
+    assert!(!state.can_edit_tasks("review-7"));
     assert!(state.set_task("review-7", 2, true, body).is_none());
     state
         .activity
         .rows
         .iter_mut()
         .for_each(|row| row.viewer_can_update = Some(true));
-    assert_eq!(review(&state)["canDelete"], false);
+    assert!(state.can_edit_tasks("review-7"));
+    assert!(!state.can_delete("review-7"));
 
     let attempt = state
         .set_task_number("review-7", 0, true, &[false])
@@ -55,6 +49,7 @@ fn a_review_body_offers_its_task_boxes_and_no_delete() {
         json!({"id":"review-7","body":updated,"bodyHTML":null,"url":"https://github.com/r",
             "createdAt":1.0,"lastEditedAt":9.0}),
     );
-    assert_eq!(review(&state)["tasks"][0]["checked"], true);
+    let mut rows = state.activity.rows.iter();
+    assert!(rows.any(|row| row.id == "review-7" && row.body == updated));
     assert_eq!(state.pending_task("review-7"), None);
 }

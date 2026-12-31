@@ -46,8 +46,8 @@ fn the_status_card_merges_and_chooses_the_method(cx: &mut TestAppContext) {
         .unwrap(),
     );
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(820.)));
     cx.simulate_accessibility_activation();

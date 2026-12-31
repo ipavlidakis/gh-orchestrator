@@ -11,11 +11,8 @@ use status_header::status_card_event;
 use std::rc::Rc;
 
 impl Viewer {
-    /// The document of the Conversation section.
+    /// The Conversation section.
     pub(super) fn conversation_body(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        if !self.host.pages {
-            return self.doc_panel(p).into_any_element();
-        }
         div()
             .flex_1()
             .min_w_0()
@@ -25,8 +22,8 @@ impl Viewer {
             .into_any_element()
     }
 
-    /// The keys that scroll the Conversation also work before it has the focus,
-    /// as on macOS. The Conversation takes them itself when it has it.
+    /// The keys that scroll the Conversation also work before it has the focus.
+    /// The Conversation takes them itself when it has it.
     pub(super) fn scroll_keys(
         &mut self,
         event: &KeyDownEvent,

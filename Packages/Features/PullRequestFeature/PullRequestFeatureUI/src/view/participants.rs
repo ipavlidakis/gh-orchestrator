@@ -47,11 +47,8 @@ impl Viewer {
         self.request_drawn_avatars();
     }
 
-    /// The authors of what a drawn view shows. A document loads its own.
+    /// The authors of what a drawn view shows.
     pub(super) fn request_drawn_avatars(&mut self) {
-        if !self.host.pages {
-            return;
-        }
         let state = &self.state;
         let summary = state.summary.iter().filter_map(|row| row.author.as_ref());
         let rows = state.activity.rows.iter();

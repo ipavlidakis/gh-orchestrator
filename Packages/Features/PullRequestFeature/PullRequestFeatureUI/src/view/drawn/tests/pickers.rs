@@ -40,8 +40,8 @@ fn without_the_project_scope_only_the_projects_gear_is_missing(cx: &mut TestAppC
         "GitHub CLI cannot use projects.".into(),
     );
     let (_, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [(); 3].map(|()| cx.focus_handle());
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [(); 2].map(|()| cx.focus_handle());
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(2000.)));
     cx.simulate_accessibility_activation();
