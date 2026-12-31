@@ -41,6 +41,8 @@ pub(super) struct Cards {
     anchors: BTreeMap<String, Vec<Anchor>>,
     contents: BTreeMap<SharedString, Value>,
     heights: BTreeMap<SharedString, f32>,
+    /// A pending comment whose line is hidden goes below the header, and not away.
+    pub keep_lines: bool,
     drawn: drawn::Drawn,
     folds: BTreeMap<SharedString, Fold>,
     /// The comment that a jump goes to, until its card is here.
@@ -128,7 +130,7 @@ impl Cards {
                         .map(|line| layout.top(line) + LINE_HEIGHT),
                     _ => None,
                 };
-                (below.is_some() || !anchor.line_only).then(|| Slot {
+                (below.is_some() || !anchor.line_only || self.keep_lines).then(|| Slot {
                     id: anchor.id.clone(),
                     at: below.unwrap_or(0.),
                     shift: 0.,

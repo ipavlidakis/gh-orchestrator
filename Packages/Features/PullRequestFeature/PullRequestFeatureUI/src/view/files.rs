@@ -163,24 +163,20 @@ impl Viewer {
     pub(super) fn file_tree(&mut self, p: Palette, width: f32) -> impl IntoElement {
         let layout = self.host.layout_file_footer;
         let id = self.id;
+        // The counts of the pull request are in the bar above the diff.
+        let filtered = (self.sidebar.filtered_out > 0).then(|| {
+            let total = self.sidebar.paths.len() + self.sidebar.filtered_out;
+            format!("{} of {total} files match", self.sidebar.paths.len())
+        });
         let heading = gh_design_system::row()
             .px_4()
             .py_1()
             .min_h(px(34.))
             .flex_none()
             .flex_wrap()
-            .justify_between()
             .gap_x_2()
-            .child(label(
-                format!(
-                    "{} of {} files · {} viewed",
-                    self.sidebar.paths.len(),
-                    self.state.changed_files,
-                    self.sidebar.viewed
-                ),
-                typography::METADATA,
-                p.secondary,
-            ))
+            .children(filtered.map(|text| label(text, typography::METADATA, p.secondary)))
+            .child(div().flex_1())
             .children(self.state.summary.as_ref().map(|summary| {
                 gh_design_system::row()
                     .flex_none()
@@ -217,7 +213,11 @@ impl Viewer {
             .children(rows.into_iter().map(|(_, row)| row));
         if self.sidebar.paths.is_empty() && !self.state.files.rows.is_empty() {
             sidebar = sidebar.child(label(
-                "No matching files",
+                if self.sidebar.filtered_out > 0 {
+                    "No matching files"
+                } else {
+                    "All files are hidden"
+                },
                 typography::METADATA,
                 p.secondary,
             ));

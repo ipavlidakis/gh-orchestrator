@@ -533,7 +533,7 @@ try {
                 Invoke-Click $viewer 661 25
                 Start-Sleep -Seconds 8
                 # The status line of a change without an answer moves the files down.
-                Invoke-Click $viewer 950 $(if ($failure -eq 'uncertain') { 113 } else { 77 })
+                Invoke-Click $viewer 950 $(if ($failure -eq 'uncertain') { 147 } else { 111 })
                 Start-Sleep -Seconds 3
                 Save-Window $viewer "$Out/viewer-$failure-viewed-windows.png"
                 foreach ($mutation in 'PRResolve', 'PRFileViewed') {
@@ -629,9 +629,9 @@ try {
                 Invoke-Click $viewer 661 25
                 Start-Sleep -Seconds 8
                 # The "+" at the end of the gutter, which shows on the line under the pointer.
-                Invoke-Click $viewer 297 154
+                Invoke-Click $viewer 297 188
                 Start-Sleep -Seconds 1
-                Invoke-Click $viewer 310 154
+                Invoke-Click $viewer 310 188
                 Start-Sleep -Seconds 2
                 Send-Keys $viewer 'Name the branch.'
                 Save-Window $viewer "$Out/viewer-line-sheet-windows-$scheme.png"

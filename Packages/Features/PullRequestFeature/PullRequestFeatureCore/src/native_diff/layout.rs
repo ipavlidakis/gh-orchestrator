@@ -46,7 +46,7 @@ impl Layout {
             height += lines.len() as f32 * LINE_HEIGHT;
             bands.push(Band { lines, top });
         }
-        let trailing = (diff.hidden_below > 0).then(|| {
+        let trailing = diff.trailing.map(|_| {
             let top = height + GAP;
             height = top + SEPARATOR_HEIGHT;
             top

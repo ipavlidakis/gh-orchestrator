@@ -193,7 +193,7 @@ impl NativeDiff {
 mod tests {
     use super::*;
     use Side::{Left, Right};
-    use pull_request_feature_core::native_diff::{Reveals, Toward};
+    use pull_request_feature_core::native_diff::{Gap, Reveals, Toward, reveal};
 
     #[test]
     fn a_selection_goes_from_the_first_line_to_the_last_one() {
@@ -223,8 +223,13 @@ mod tests {
     fn a_comment_does_not_include_lines_from_outside_the_patch() {
         let base = FileDiff::parse("@@ -2,2 +2,2 @@\n b\n-c\n+C").unwrap();
         let mut reveals = Reveals::new();
-        reveals.entry(0).or_default().grow(Toward::All);
-        let diff = base.expanded("a\nb\nC\n", &reveals).unwrap();
+        let above = Gap {
+            index: 0,
+            start: 1,
+            size: 1,
+        };
+        reveal(&mut reveals, above, Toward::All);
+        let diff = base.expanded(Some("a\nb\nC\n"), &reveals).unwrap();
         for split in [false, true] {
             let layout = Layout::new(&diff, split);
             let line = layout.line_of(&diff, Right, 3).unwrap();

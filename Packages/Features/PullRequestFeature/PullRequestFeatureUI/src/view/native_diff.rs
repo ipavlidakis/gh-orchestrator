@@ -117,6 +117,7 @@ pub struct NativeDiff {
     stamp: Option<Stamp>,
     /// Shows the old file beside the new one.
     split: bool,
+    hide_whitespace: bool,
     allows_viewed: bool,
     allows_comments: bool,
     /// The changes of the host.
@@ -152,7 +153,7 @@ impl Viewer {
             .get_or_insert_with(|| cx.new(|cx| NativeDiff::new(id, cx)))
             .clone();
         view.update(cx, |view, cx| {
-            view.set_split(self.style == "split");
+            view.set_layout(self.style == "split", self.hide_whitespace);
             view.writes = self.host.writes;
             view.set_pictures(pictures, shots);
             view.sync(&self.state, &self.sidebar.paths, self.sidebar.epoch(), cx);
@@ -178,6 +179,7 @@ impl NativeDiff {
             failed: false,
             stamp: None,
             split: false,
+            hide_whitespace: false,
             allows_viewed: false,
             allows_comments: false,
             writes: crate::host::Writes::ALL,
@@ -270,6 +272,11 @@ impl NativeDiff {
         cx.notify();
     }
 
+    /// The person chose a change of the files, so the diff no longer looks for its start.
+    pub(super) fn keep_place(&mut self) {
+        self.touched = true;
+    }
+
     /// Changes the files, and keeps the same code at the top of the view.
     fn arrange(&mut self, change: impl FnOnce(&mut Self)) {
         let anchor = (self.scroll > 0.)
@@ -296,6 +303,10 @@ impl NativeDiff {
                     diff: Some((diff, layout)),
                     ..
                 }) => Body::Diff(diff.clone(), layout.clone()),
+                // A text without a shown diff has only whitespace changes.
+                Some(Parsed { base: Some(_), .. }) => {
+                    Body::Message("Only whitespace changes, which are hidden".into())
+                }
                 Some(parsed) => {
                     Body::Message(parsed.unavailable.clone().unwrap_or(file.empty.clone()))
                 }

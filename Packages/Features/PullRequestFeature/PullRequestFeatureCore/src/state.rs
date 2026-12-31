@@ -5,6 +5,7 @@ pub use discuss::ENDED;
 mod expand;
 mod failure_text;
 mod fields;
+mod folding;
 mod links;
 mod merge;
 mod patch;

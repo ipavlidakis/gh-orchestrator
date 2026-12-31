@@ -1,4 +1,4 @@
-use super::wire::File;
+use super::{test_files::is_test_path, wire::File};
 use serde::Serialize;
 use std::{
     cmp::Ordering,
@@ -18,6 +18,13 @@ pub struct Sidebar {
     pub tree: Vec<Node>,
     available_extensions: BTreeSet<String>,
     pub viewed: usize,
+    hide_tests: bool,
+    /// Test files that a link led to. They stay although tests are hidden.
+    revealed: BTreeSet<String>,
+    /// The files that "Hide test files" takes out, and those that the search or the extension
+    /// filter takes out.
+    pub tests_hidden: usize,
+    pub filtered_out: usize,
     pub visible_file: Option<String>,
 }
 
@@ -56,6 +63,18 @@ impl Sidebar {
         }
     }
 
+    pub fn hides_tests(&self) -> bool {
+        self.hide_tests
+    }
+
+    pub fn set_hide_tests(&mut self, hide: bool) {
+        if self.hide_tests != hide {
+            self.hide_tests = hide;
+            self.revealed.clear();
+            self.epoch += 1;
+        }
+    }
+
     pub fn search(&mut self, query: String) {
         if self.query != query {
             self.query = query;
@@ -83,6 +102,9 @@ impl Sidebar {
         if !matches(path, &self.query.trim().to_lowercase(), &self.extensions) {
             self.search(String::new());
             self.filter(None);
+        }
+        if is_test_path(path) && self.revealed.insert(path.to_owned()) {
+            self.epoch += 1;
         }
         self.reveal_ancestors(path);
     }
@@ -143,8 +165,16 @@ impl Sidebar {
         self.projection = Some(projection);
         let query = self.query.trim().to_lowercase();
         let mut root = Directory::default();
+        // A search looks in every file.
+        let hide_tests = self.hide_tests && query.is_empty();
+        (self.tests_hidden, self.filtered_out) = (0, 0);
         for (index, file) in files.iter().enumerate() {
-            if matches(&file.path, &query, &self.extensions) {
+            if !matches(&file.path, &query, &self.extensions) {
+                self.filtered_out += 1;
+            } else if hide_tests && is_test_path(&file.path) && !self.revealed.contains(&file.path)
+            {
+                self.tests_hidden += 1;
+            } else {
                 root.insert(&file.path, index);
             }
         }
@@ -317,6 +347,29 @@ mod tests {
             sidebar.paths,
             ["App/Docs/Guide.md", "App/Sources/One.swift"]
         );
+    }
+
+    #[test]
+    fn hidden_tests_leave_the_tree_but_a_search_and_a_link_reach_them() {
+        let files = [file("Tests/A.swift", true), file("B.swift", false)];
+        let mut sidebar = Sidebar::default();
+        sidebar.set_hide_tests(true);
+        sidebar.refresh(&files, 1, str::cmp);
+        assert_eq!(sidebar.paths, ["B.swift"]);
+        // "Viewed" describes the whole pull request.
+        assert_eq!((sidebar.tests_hidden, sidebar.viewed), (1, 1));
+        sidebar.search("a.sw".into());
+        sidebar.refresh(&files, 1, str::cmp);
+        assert_eq!(sidebar.paths, ["Tests/A.swift"]);
+        assert_eq!((sidebar.tests_hidden, sidebar.filtered_out), (0, 1));
+        sidebar.search(String::new());
+        sidebar.reveal_link("Tests/A.swift");
+        sidebar.refresh(&files, 1, str::cmp);
+        assert_eq!(sidebar.paths.len(), 2);
+        sidebar.set_hide_tests(false);
+        sidebar.set_hide_tests(true);
+        sidebar.refresh(&files, 1, str::cmp);
+        assert_eq!(sidebar.paths, ["B.swift"]);
     }
 
     #[test]

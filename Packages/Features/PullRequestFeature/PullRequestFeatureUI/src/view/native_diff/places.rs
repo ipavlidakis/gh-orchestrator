@@ -1,21 +1,20 @@
 //! The place of the document in the view: links, and the change between one and two columns.
 
-use super::{Body, File, HEADER, NativeDiff, cards, lines};
+use super::{Body, File, HEADER, NativeDiff, cards, lines, separators::Opened};
 use crate::{
     commands::update,
     state::{FileFocus, State},
 };
 use gpui::Context;
-use pull_request_feature_core::{native_diff::Layout, review::Side};
-use std::sync::Arc;
+use pull_request_feature_core::review::Side;
 
 /// The space between the header and a linked line.
 const LINK_SPACE: f64 = 12.;
 
 impl NativeDiff {
     /// Puts the lines in one or two columns, and keeps the line at the top of the view.
-    pub(super) fn set_split(&mut self, split: bool) {
-        if self.split == split {
+    pub(super) fn set_layout(&mut self, split: bool, hide_whitespace: bool) {
+        if (self.split, self.hide_whitespace) == (split, hide_whitespace) {
             return;
         }
         let top = self.file_at(self.scroll).and_then(|index| {
@@ -31,14 +30,20 @@ impl NativeDiff {
                 .or(layout.address(diff, line, 1))?;
             Some((index, address, y - f64::from(layout.top(line))))
         });
+        // Hidden whitespace changes move the rows, so nothing that counts them stays.
+        if self.hide_whitespace != hide_whitespace {
+            self.hide_whitespace = hide_whitespace;
+            self.cards.keep_lines = hide_whitespace;
+            self.styles = Default::default();
+            self.lines = None;
+        }
         self.split = split;
         self.text = None;
         self.arrange(|view| {
-            for parsed in view.parsed.values_mut() {
+            for (path, parsed) in &mut view.parsed {
                 parsed.left = 0.;
-                if let Some((diff, layout)) = &mut parsed.diff {
-                    *layout = Arc::new(Layout::new(diff, split));
-                }
+                let opened = view.opened.get(path).and_then(Opened::lines);
+                parsed.lay_out(split, hide_whitespace, opened);
             }
         });
         if let Some((index, (side, number), rest)) = top
