@@ -47,8 +47,8 @@ fn the_status_card_merges_and_chooses_the_method(cx: &mut TestAppContext) {
         .unwrap(),
     );
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(820.)));
     cx.simulate_accessibility_activation();
@@ -96,8 +96,8 @@ fn a_draft_with_conflicts_has_two_buttons(cx: &mut TestAppContext) {
     summary.is_draft = true;
     summary.viewer_did_author = Some(true);
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     // The narrowest window of the viewer.
     cx.simulate_resize(size(px(860.), px(600.)));

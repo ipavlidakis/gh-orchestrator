@@ -1,9 +1,8 @@
-//! Sends the status card to the Conversation document and routes its controls.
+//! Routes the controls of the status card.
 use super::*;
 use crate::review::MergeMethod;
 use gpui::Rgba;
-use pull_request_feature_core::document::{StatusAction, status, status_action, status_section};
-use serde_json::{Value, json};
+use pull_request_feature_core::document::{StatusAction, status_action, status_section};
 
 /// The colour of a tone that the core names.
 pub(super) fn tone(name: &str, p: Palette) -> Rgba {
@@ -17,20 +16,6 @@ pub(super) fn tone(name: &str, p: Palette) -> Rgba {
 }
 
 impl Viewer {
-    /// The card uses the colours of the Merge status section.
-    pub(super) fn status_card(&self, p: Palette) -> Value {
-        let mut card = status(&self.state, self.merge.method, self.merge.bypass);
-        if card.is_null() {
-            return card;
-        }
-        let hex = |color: Rgba| format!("#{:06x}", u32::from(color) >> 8);
-        card["colors"] = json!({"border":hex(p.border), "panel":hex(p.card)});
-        for name in ["success", "warning", "danger", "accent", "secondary"] {
-            card["colors"][name] = hex(tone(name, p)).into();
-        }
-        card
-    }
-
     pub(super) fn choose_merge_method(&mut self, title: &str) {
         self.merge.method = self
             .state
@@ -41,7 +26,7 @@ impl Viewer {
 }
 
 /// Handles a control of the card. `value` is its section, method or button title.
-pub fn status_card_event(id: u64, kind: &str, value: &str, cx: &mut App) {
+pub(super) fn status_card_event(id: u64, kind: &str, value: &str, cx: &mut App) {
     match kind {
         "status-section" => {
             if let Some(section) = status_section(value) {
@@ -55,7 +40,7 @@ pub fn status_card_event(id: u64, kind: &str, value: &str, cx: &mut App) {
                 .filter(|view| view.state.writes.phase().is_none())
                 .into_iter()
                 .flat_map(|view| status_action(&view.state, view.merge.method, view.merge.bypass))
-                // The document can still show the action of an earlier state.
+                // The page can still show the action of an earlier state.
                 .find(|action| action.title() == value);
             match action {
                 Some(StatusAction::Merge(_, Some(request))) => {

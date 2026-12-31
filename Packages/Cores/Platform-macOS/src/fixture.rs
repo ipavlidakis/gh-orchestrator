@@ -1,6 +1,6 @@
 use super::view;
 use raw_window_handle::HasWindowHandle;
-use std::ffi::c_void;
+use std::ffi::{CString, c_char, c_void};
 
 unsafe extern "C" {
     fn gh_macos_fixture_status();
@@ -10,6 +10,7 @@ unsafe extern "C" {
     fn gh_macos_fixture_click(dashboard: bool, x: f64, y: f64);
     fn gh_macos_fixture_focus();
     fn gh_macos_fixture_order_out(view: *mut c_void);
+    fn gh_macos_fixture_windows(choose: *const c_char);
     fn gh_macos_fixture_control(operation: i32);
 }
 
@@ -43,4 +44,14 @@ pub fn order_out(window: &impl HasWindowHandle) {
 
 pub fn control(operation: i32) {
     unsafe { gh_macos_fixture_control(operation) };
+}
+
+/// Reports the items of the windows menu. With text, it then chooses the items that
+/// contain it.
+pub fn windows_menu(choose: Option<&str>) {
+    let choose = choose.and_then(|text| CString::new(text).ok());
+    let text = choose
+        .as_ref()
+        .map_or(std::ptr::null(), |text| text.as_ptr());
+    unsafe { gh_macos_fixture_windows(text) };
 }

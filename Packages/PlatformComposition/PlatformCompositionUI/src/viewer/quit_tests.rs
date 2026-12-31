@@ -87,8 +87,8 @@ fn open_drafting(draft: &str, cx: &mut TestAppContext) -> (Composition, WindowHa
     state.writes.dismiss();
     cx.update(|cx| cx.set_global(commands()));
     let window = cx.add_window(|_, cx| {
-        let [focus, document, footer] = [(); 3].map(|()| cx.focus_handle());
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [(); 2].map(|()| cx.focus_handle());
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.update(|cx| {
         let entry = Entry {

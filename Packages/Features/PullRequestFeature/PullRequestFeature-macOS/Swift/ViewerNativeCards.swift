@@ -166,7 +166,7 @@ final class ViewerNativeCards {
             if collapsed.remove(id) == nil { collapsed.insert(id) }
             emit(["kind": "card-resized", "id": id])
         case .open(let raw):
-            if let url = ViewerDocument.safeURL(raw) { emit(["kind": "browser", "url": url]) }
+            if let url = ViewerCommentActions.safeURL(raw) { emit(["kind": "browser", "url": url]) }
         case .loadMore: thread(review, "file-replies")
         case .reply: thread(review, "reply")
         case .resolve: thread(review, "resolve")
@@ -181,11 +181,11 @@ final class ViewerNativeCards {
     }
 
     private func emit(_ body: [String: Any]) {
-        ViewerMount.mounts[viewer]?.emitNative(body, generation: generation)
+        ViewerMount.mounts[viewer]?.emit(body, section: 1, generation: generation)
     }
 
 #if FRONTEND_RENDER_FIXTURE
-    /// The fixture commands of the web document that also apply to native cards.
+    /// The fixture commands of the native cards.
     func fixture(_ command: String, _ value: String) {
         switch command {
         case "collapse": perform(.toggle, on: value)
@@ -204,21 +204,11 @@ final class ViewerNativeCards {
 }
 
 extension ViewerMount {
-    /// The native diff has no web document, so Rust alone checks the generation.
-    func emitNative(_ body: [String: Any], generation: UInt64) {
-        guard let data = try? JSONSerialization.data(withJSONObject: body),
-              let json = String(data: data, encoding: .utf8) else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, Self.mounts[id] === self else { return }
-            json.withCString { self.callback(self.id, 1, generation, $0) }
-        }
-    }
-
     func scrollDiff(_ event: NSEvent, card: String) {
         let unit: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 20
-        emitNative(["kind": "card-scroll", "id": card,
-                    "x": event.scrollingDeltaX * unit, "y": event.scrollingDeltaY * unit],
-                   generation: 0)
+        emit(["kind": "card-scroll", "id": card,
+              "x": event.scrollingDeltaX * unit, "y": event.scrollingDeltaY * unit],
+             section: 1, generation: 0)
     }
 }
 

@@ -296,10 +296,10 @@ fn open(composition: &crate::Composition, link: Link, cx: &mut App) {
                 state,
                 cx.focus_handle(),
                 cx.focus_handle().tab_stop(true),
-                cx.focus_handle().tab_stop(true),
                 host,
             );
             viewer.install_focus(window, cx);
+            native::keep_title(window, cx);
             viewer
         })
     });

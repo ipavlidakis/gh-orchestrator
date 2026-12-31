@@ -2,8 +2,11 @@
 
 use crate::AppWindow;
 use gh_design_system::{GpuiControls, TextFieldHandle, TextFieldModel, TextFieldPort};
-use gpui::{App, Window};
-use pull_request_feature_ui::host::{NativeHost, drawn_host};
+use gpui::{App, Context, Window};
+use pull_request_feature_ui::{
+    Viewer,
+    host::{NativeHost, drawn_host},
+};
 
 pub(super) fn host() -> NativeHost {
     NativeHost {
@@ -35,6 +38,9 @@ pub(super) fn mount_text_field(
 pub(super) fn install(_: &crate::Composition, _: &Window, _: u64) {}
 
 pub(super) fn retire(_: &Window, _: u64) {}
+
+/// The drawn frame titles its window as it draws.
+pub(super) fn keep_title(_: &mut Window, _: &mut Context<Viewer>) {}
 
 pub(super) fn show(window: &Window) {
     window.activate_window();

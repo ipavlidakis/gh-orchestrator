@@ -238,30 +238,6 @@ impl Viewer {
         }))
     }
 
-    pub(super) fn doc_panel(&self, p: Palette) -> Div {
-        let layout = self.host.layout;
-        let id = self.id;
-        let section = self.section_number();
-        div().flex_1().min_w_0().min_h_0().bg(p.content).child(
-            div()
-                .id("viewer-document")
-                .track_focus(&self.document_focus)
-                .tab_stop(true)
-                .role(Role::Group)
-                .aria_label("Pull request summary and activity")
-                .size_full()
-                .child(
-                    canvas(
-                        |_, _, _| {},
-                        move |bounds, (), window, _| {
-                            layout(window, id, section, bounds);
-                        },
-                    )
-                    .size_full(),
-                ),
-        )
-    }
-
     pub(super) fn status(&self, p: Palette) -> Div {
         let resources = match self.state.section {
             Section::Conversation => &[
@@ -331,14 +307,6 @@ impl Viewer {
             }
         }
         statuses.extend(self.try_again(resources, p));
-        if let Some(error) = &self.state.renderer_error {
-            statuses.push(gh_design_system::alert_line(
-                "viewer-status-renderer",
-                error.clone(),
-                typography::METADATA,
-                p.danger,
-            ));
-        }
         statuses.extend(self.state.ended.then(|| super::close::ended_status(p)));
         if !self.state.ended && self.state.writes.composer.is_none() {
             if let Some(message) = &self.state.writes.message {

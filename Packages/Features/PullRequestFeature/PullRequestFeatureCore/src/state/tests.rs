@@ -486,3 +486,13 @@ fn a_refresh_of_shown_checks_is_told_apart_from_the_first_load() {
     assert!(!state.drain().is_empty());
     assert!(state.loading(&Resource::Checks) && state.has_data(&Resource::Checks));
 }
+
+#[test]
+fn the_listed_title_follows_the_pull_request_title() {
+    let mut state = open("");
+    assert_eq!(state.listed_title(), "octo-labs/workbench #42");
+    next_batch(&mut state);
+    let summary = state.summary.as_mut().unwrap();
+    summary.title = "Renamed".into();
+    assert_eq!(state.listed_title(), "Renamed · octo-labs/workbench #42");
+}

@@ -33,8 +33,8 @@ fn the_drawn_conversation_offers_the_answers_github_allows(cx: &mut TestAppConte
         {"content": "EYES", "reactors": {"totalCount": 0}, "viewerHasReacted": false},
     ]));
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(2000.)));
     cx.simulate_accessibility_activation();

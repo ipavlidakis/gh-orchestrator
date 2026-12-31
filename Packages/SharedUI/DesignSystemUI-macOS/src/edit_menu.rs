@@ -19,5 +19,8 @@ pub fn install_menus(menus: impl IntoIterator<Item = Menu>, cx: &mut App) {
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
         ]),
     ];
-    cx.set_menus(standard.into_iter().chain(menus));
+    // GPUI makes the menu named "Window" the AppKit windows menu. AppKit then lists
+    // the open windows there and in the Dock menu.
+    let windows = Menu::new("Window");
+    cx.set_menus(standard.into_iter().chain(menus).chain([windows]));
 }
