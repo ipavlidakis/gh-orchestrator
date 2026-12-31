@@ -293,6 +293,15 @@ impl State {
         )
     }
 
+    /// The window title where the system lists open windows, such as the Dock menu.
+    pub fn listed_title(&self) -> String {
+        let number = self.window_title();
+        match &self.summary {
+            Some(summary) => format!("{} · {number}", summary.title),
+            None => number,
+        }
+    }
+
     pub fn new(link: Link) -> Self {
         let section = link.section;
         let pending = link.anchor.clone();

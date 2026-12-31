@@ -103,6 +103,11 @@ fn drive(composition: &crate::Composition, command: &str, cx: &mut App) {
         );
         return;
     }
+    if let Some(choose) = command.strip_prefix("windows-menu") {
+        let choose = choose.trim();
+        native::windows_menu((!choose.is_empty()).then_some(choose));
+        return;
+    }
     let fields = command.split_whitespace().collect::<Vec<_>>();
     if synthetic
         && let ["graphql-quota", remaining] = fields.as_slice()

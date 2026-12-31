@@ -300,6 +300,7 @@ fn open(composition: &crate::Composition, link: Link, cx: &mut App) {
                 host,
             );
             viewer.install_focus(window, cx);
+            native::keep_title(window, cx);
             viewer
         })
     });

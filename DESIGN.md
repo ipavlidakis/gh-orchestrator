@@ -93,6 +93,8 @@ The [viewer](Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view)
 
 ## App and Dock icons
 
+AppKit lists the open windows in the Window menu and in the Dock menu: each PR viewer as "title · owner/repo #number", and Settings. The dashboard panel is not listed.
+
 Generate the app, Dock and menu bar variants from [generate_icon_assets.swift](script/generate_icon_assets.swift). Build its executable into a task-owned scratch directory and run it from the repository root. Check the preview and both appearances.
 
 - The app icon is an indigo squircle with a white branch graph, a green check dot and an orange dot. The Dock adapts to appearance and the menu bar uses the template glyph.

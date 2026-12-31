@@ -169,6 +169,7 @@ void gh_macos_watch(void *view, bool dashboard) {
         [panel standardWindowButton:NSWindowCloseButton].hidden = YES;
         panel.becomesKeyOnlyIfNeeded = NO;
         panel.hidesOnDeactivate = NO;
+        panel.excludedFromWindowsMenu = YES;
         panel.movable = NO;
         panel.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
     } else {
@@ -474,6 +475,21 @@ void gh_macos_fixture_click(bool dashboard, double x, double y) {
             timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber context:nil
             eventNumber:0 clickCount:1 pressure:1.0];
         [NSApp postEvent:event atStart:NO];
+    }
+}
+
+// The items of the windows menu, which AppKit also shows in the Dock menu. With `choose`,
+// it also performs the item whose title contains that text, as a click does.
+void gh_macos_fixture_windows(const char *choose) {
+    NSMenu *menu = NSApp.windowsMenu;
+    fprintf(stderr, "windows menu items=%ld\n", (long)menu.numberOfItems);
+    for (NSInteger index = 0; index < menu.numberOfItems; index++) {
+        NSMenuItem *item = menu.itemArray[index];
+        NSWindow *window = [item.target isKindOfClass:NSWindow.class] ? item.target : nil;
+        fprintf(stderr, "windows menu title=\"%s\" action=%s target=%ld visible=%d miniaturized=%d key=%d\n",
+            item.title.UTF8String, item.action ? sel_getName(item.action) : "none", (long)window.windowNumber,
+            window.isVisible, window.isMiniaturized, window && window == NSApp.keyWindow);
+        if (choose && [item.title containsString:@(choose)]) [menu performActionForItemAtIndex:index];
     }
 }
 
