@@ -51,8 +51,12 @@ impl Notice {
             }
             "workflowJobCompleted" => {
                 let job = trimmed("job").unwrap_or("Workflow job");
-                let (mark, end) = match trimmed("jobConclusion") {
-                    Some(end) if end.eq_ignore_ascii_case("success") => ("✅", "succeed"),
+                let conclusion = trimmed("jobConclusion").map(str::to_ascii_lowercase);
+                let (mark, end) = match conclusion.as_deref() {
+                    Some("success") => ("✅", "succeed"),
+                    Some("skipped") => ("⏭️", "skipped"),
+                    Some("cancelled") => ("🚫", "cancelled"),
+                    Some("neutral") => ("⚪", "neutral"),
                     _ => ("❌", "fail"),
                 };
                 let title = title.trim();
@@ -125,12 +129,17 @@ mod tests {
         for (value, expected) in cases {
             assert_eq!(body(value), ("owner/name".into(), expected.into()));
         }
-        let job =
-            json!({"trigger": "workflowJobCompleted", "job": "test", "jobConclusion": "success"});
-        assert_eq!(
-            body(job),
-            ("name".into(), "✅ test succeed - A title".into())
-        );
+        for (conclusion, expected) in [
+            ("success", "✅ test succeed - A title"),
+            ("SKIPPED", "⏭️ test skipped - A title"),
+            ("cancelled", "🚫 test cancelled - A title"),
+            ("neutral", "⚪ test neutral - A title"),
+            ("failure", "❌ test fail - A title"),
+            ("timed_out", "❌ test fail - A title"),
+        ] {
+            let job = json!({"trigger": "workflowJobCompleted", "job": "test", "jobConclusion": conclusion});
+            assert_eq!(body(job), ("name".into(), expected.into()));
+        }
     }
 
     #[test]
