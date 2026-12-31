@@ -243,10 +243,16 @@ enum LocalNotificationContentFormatter {
         let rawJobName = event.workflowJobName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let jobName = rawJobName.flatMap { $0.isEmpty ? nil : $0 } ?? "Workflow job"
         let conclusion = event.workflowJobConclusion?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isSuccess = conclusion?.caseInsensitiveCompare("success") == .orderedSame
+        let (mark, end) = switch conclusion?.lowercased() {
+        case "success": ("✅", "succeed")
+        case "skipped": ("⏭️", "skipped")
+        case "cancelled": ("🚫", "cancelled")
+        case "neutral": ("⚪", "neutral")
+        default: ("❌", "fail")
+        }
         let rawPullRequestTitle = event.pullRequestTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let pullRequestSuffix = rawPullRequestTitle.isEmpty ? "" : " - \(rawPullRequestTitle)"
 
-        return "\(isSuccess ? "✅" : "❌") \(jobName) \(isSuccess ? "succeed" : "fail")\(pullRequestSuffix)"
+        return "\(mark) \(jobName) \(end)\(pullRequestSuffix)"
     }
 }

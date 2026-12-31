@@ -48,6 +48,17 @@ final class LocalNotificationContentFormatterTests: XCTestCase {
         )
     }
 
+    func testWorkflowJobWithoutAVerdictIsNotShownAsAFailure() {
+        for (conclusion, body) in [
+            ("skipped", "⏭️ lint skipped - Add notifications"),
+            ("cancelled", "🚫 lint cancelled - Add notifications"),
+            ("neutral", "⚪ lint neutral - Add notifications")
+        ] {
+            let event = workflowJobEvent(jobName: "lint", conclusion: conclusion)
+            XCTAssertEqual(LocalNotificationContentFormatter.body(for: event), body)
+        }
+    }
+
     private func workflowJobEvent(
         jobName: String,
         conclusion: String
