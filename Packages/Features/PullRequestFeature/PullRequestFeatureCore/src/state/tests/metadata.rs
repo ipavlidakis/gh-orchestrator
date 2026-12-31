@@ -2,7 +2,7 @@ use super::*;
 use crate::wire::metadata::MissingScope;
 use crate::{
     activity_filter::ActivityFilter,
-    document, fixture,
+    fixture,
     review::{Attempt, Field, Phase},
     reviewers::ReviewStatus,
 };
@@ -22,10 +22,6 @@ fn loaded() -> State {
     summary.viewer_can_update = Some(true);
     summary.repository = repository(Some("TRIAGE".into()));
     state
-}
-
-fn rows(state: &State) -> Value {
-    document::conversation(state, false, |_| String::new())
 }
 
 fn search(state: &mut State, query: &str) {
@@ -64,7 +60,6 @@ fn a_filter_hides_other_rows_until_a_jump_needs_one_of_them() {
     let hidden = state.hidden_activity();
     assert!(!hidden.contains(&"commit-1") && hidden.contains(&"push-1"));
     assert!(hidden.contains(&"thread-root"));
-    assert_eq!(rows(&state)["filter"], "Commits");
 
     state.set_activity_filter(Some(ActivityFilter::BranchChanges));
     assert!(!state.hidden_activity().contains(&"push-1"));
@@ -99,7 +94,6 @@ fn edit_controls_need_the_rights_for_their_field() {
     state.summary.as_mut().unwrap().viewer_can_update = Some(false);
     assert!(!state.can_edit(Field::Title));
     assert!(state.edit_title("New", "Old").is_none());
-    assert_eq!(rows(&state)["rows"][0]["canEditTitle"], false);
 }
 
 fn without_teams(state: &mut State) {
@@ -208,14 +202,14 @@ fn a_title_edit_uses_the_title_that_the_viewer_saw() {
     let (tag, fields, _) = attempt.operation();
     assert_eq!((tag, &fields["title"]), ("updateText", &json!("Renamed")));
     assert_eq!(fields["expectedTitle"], old);
-    assert_eq!(rows(&state)["rows"][0]["titlePhase"], "sending");
+    assert_eq!(state.edit_phase(Field::Title, None), Some(Phase::Sending));
     let receipt = |title: &str| json!({"id":"PR_viewer_fixture","title":title,"body":"Body","bodyHTML":"<p>Body</p>"});
     assert!(attempt.left_unchanged(&receipt(&old)));
     assert!(attempt.outcome(receipt("Other")).is_none());
     let outcome = attempt.outcome(receipt("Renamed")).unwrap();
     state.apply_review_receipt(&attempt, outcome);
     assert_eq!(state.summary.as_ref().unwrap().title, "Renamed");
-    assert_eq!(rows(&state)["rows"][0]["titlePhase"], Value::Null);
+    assert_eq!(state.edit_phase(Field::Title, None), None);
 }
 
 #[test]
@@ -481,8 +475,8 @@ fn ref_changes_name_their_branches_and_commits() {
     push.after = Some("4f2c9d7be1a3".into());
     state.activity.rows = vec![change, push];
     state.threads.rows.clear();
-    let document = rows(&state);
-    let text = |index: usize| document["rows"][index]["subtitle"].clone();
+    let (rows, _) = crate::document::page_rows(&state, |_| String::new());
+    let text = |index: usize| rows[index].subtitle.as_str();
     assert_eq!(text(1), "force-pushed the head branch to 4f2c9d7");
     assert_eq!(text(2), "changed the base branch from develop to main");
 }

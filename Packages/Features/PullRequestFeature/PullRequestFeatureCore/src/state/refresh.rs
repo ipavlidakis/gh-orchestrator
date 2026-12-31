@@ -19,7 +19,6 @@ impl State {
 
     /// Reloads the summary and the current section.
     pub fn refresh(&mut self) {
-        self.renderer_error = None;
         self.restart(Resource::Summary);
         if self.section != Section::Files {
             self.refresh_checks();
@@ -38,7 +37,6 @@ impl State {
     /// Reloads the current section and every other section that already has data.
     /// Does nothing while an earlier call still runs.
     pub fn refresh_window(&mut self) {
-        self.renderer_error = None;
         if self.refreshing() {
             return;
         }

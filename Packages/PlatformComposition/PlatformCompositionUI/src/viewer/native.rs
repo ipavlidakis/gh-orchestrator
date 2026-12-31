@@ -1,16 +1,16 @@
-use super::{handle, open_browser, route, state::Resource, update};
+use super::{handle, open_browser, state::Resource, update};
 use crate::{platform, sync_settings_visibility};
 use gh_design_system::{TextFieldHandle, TextFieldModel};
 use gpui::{App, Window};
 use serde_json::Value;
 
-pub(super) use pull_request_feature_macos::{digest, focus_native, retire};
 #[cfg(feature = "render-fixture")]
 pub(super) use pull_request_feature_macos::{
     fixture_accessibility, fixture_arm_footer_menu, fixture_click, fixture_close, fixture_copy,
     fixture_drag, fixture_footer, fixture_press_link, fixture_report, fixture_review,
     fixture_space,
 };
+pub(super) use pull_request_feature_macos::{focus_native, retire};
 
 fn relative_time(seconds: f64) -> String {
     gh_platform_macos::viewer::relative_time(seconds)
@@ -85,7 +85,7 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             super::review_flow::sheet_action(composition, id, generation, &value, cx);
             return;
         }
-        // The alert of a drawn page answers with no document.
+        // The delete alert answers for the window, not for a revision of the diff.
         if section == -1 && kind == "delete-comment" {
             super::review_flow::document_action(composition, id, kind, &value, cx);
             return;
@@ -114,34 +114,15 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             return;
         }
         match kind {
-            "reply" | "resolve" | "delete-comment" if section == 0 || section == 1 => {
+            "reply" | "resolve" | "delete-comment" if section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
-            }
-            "task" | "title" if section == 0 => {
-                super::review_flow::document_action(composition, id, kind, &value, cx);
-            }
-            "status-section" | "status-method" | "status-action" if section == 0 => {
-                if let Some(choice) = value["value"].as_str() {
-                    pull_request_feature_ui::status_card_event(id, kind, choice, cx);
-                }
             }
             "remove-inline-annotation" if section == 1 => {
                 super::review_flow::document_action(composition, id, kind, &value, cx);
             }
-            "link" | "browser" => {
+            "browser" => {
                 if let Some(url) = value["url"].as_str() {
-                    if kind == "browser" {
-                        open_browser(composition, url, cx);
-                    } else {
-                        route(composition, url, cx);
-                    }
-                }
-            }
-            "replies" => {
-                if let Some(thread) = value["id"].as_str() {
-                    update(id, cx, |viewer| {
-                        viewer.state.next(Resource::Replies(thread.to_owned()))
-                    });
+                    open_browser(composition, url, cx);
                 }
             }
             "file-replies" => {
@@ -149,18 +130,6 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
                     update(id, cx, |viewer| {
                         viewer.state.next(Resource::FileReplies(thread.to_owned()));
                     });
-                }
-            }
-            "diff-thread" => {
-                let Some(thread) = value["id"].as_str() else {
-                    return;
-                };
-                let url = window
-                    .update(cx, |viewer, _, _| viewer.state.thread_url(thread, digest))
-                    .ok()
-                    .flatten();
-                if let Some(url) = url {
-                    route(composition, &url, cx);
                 }
             }
             "file-search" if section == -2 => {
@@ -181,18 +150,14 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
                     })
                     .ok();
             }
-            "focus-back" | "focus-forward" => {
+            "focus-back" | "focus-forward" if section == -2 => {
                 window
                     .update(cx, |viewer, window, cx| {
                         focus_native(window);
-                        viewer.return_focus(kind == "focus-back", section == -2, window, cx);
+                        viewer.return_focus(kind == "focus-back", window, cx);
                     })
                     .ok();
             }
-            "renderer-error" => update(id, cx, |viewer| {
-                viewer.state.renderer_error =
-                    Some("The document renderer stopped. Press Command-R to try again.".into());
-            }),
             _ => {}
         }
     });

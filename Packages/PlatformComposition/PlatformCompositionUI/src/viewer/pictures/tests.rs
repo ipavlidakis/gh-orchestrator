@@ -119,7 +119,6 @@ fn show(id: u64, host: NativeHost, cx: &mut TestAppContext) {
             state(),
             cx.focus_handle(),
             cx.focus_handle().tab_stop(true),
-            cx.focus_handle().tab_stop(true),
             host,
         );
         viewer.install_focus(window, cx);

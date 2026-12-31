@@ -21,17 +21,13 @@ const NEXT: &str = "Tests/BranchCache/Fixtures/BranchCacheTests.swift";
 pub(crate) fn test_commands() -> Commands {
     let native_host = NativeHost {
         drawn: false,
-        pages: false,
         writes: crate::host::Writes::ALL,
         supports_toolbar_glass: |_| false,
         layout_toolbar_glass: |_, _, _, _| {},
         draw_toolbar_outline: |_, _, _, _| {},
-        layout: |_, _, _, _| {},
-        document: |_, _, _, _, _| {},
         review_sheet: |_, _| {},
         ask_delete: |_, _| {},
         layout_file_footer: |_, _, _| {},
-        focus: |_, _, _, _| false,
         focus_footer: |_, _| {},
         focus_native: |_| {},
         hide_file_footer: |_| {},

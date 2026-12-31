@@ -41,8 +41,8 @@ fn open(cx: &mut TestAppContext) -> WindowHandle<Viewer> {
     summary.repository =
         Some(serde_json::from_value(serde_json::json!({"viewerPermission": "WRITE"})).unwrap());
     let window = cx.add_window(|_, cx| {
-        let [focus, document, footer] = [(); 3].map(|()| cx.focus_handle());
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [(); 2].map(|()| cx.focus_handle());
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.run_until_parked();
     window

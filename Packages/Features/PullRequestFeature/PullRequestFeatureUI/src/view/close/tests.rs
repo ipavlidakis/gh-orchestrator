@@ -29,8 +29,8 @@ fn open(draft: &str, cx: &mut TestAppContext) -> WindowHandle<Viewer> {
     state.writes.dismiss();
     let window = cx.add_window(|window, cx| {
         guard_window(window, cx);
-        let [focus, document, footer] = [(); 3].map(|()| cx.focus_handle());
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [(); 2].map(|()| cx.focus_handle());
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.run_until_parked();
     window

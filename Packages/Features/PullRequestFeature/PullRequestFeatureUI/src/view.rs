@@ -9,7 +9,6 @@ mod conversation;
 pub mod conversation_native;
 mod delete;
 mod diff_settings;
-mod documents;
 mod drawn;
 mod excerpts;
 mod files;
@@ -35,7 +34,6 @@ pub use picker::{
 pub use close::{close_window, guard_window, quit_unless_drafting};
 pub use composer::{SHEET, SheetCancel, SheetSubmit};
 pub use rename::{RENAME, RenameSubmit};
-pub use status_header::status_card_event;
 
 gpui::actions!(gh_viewer, [RefreshPullRequest]);
 
@@ -64,15 +62,12 @@ pub struct Viewer {
     pub state: State,
     host: NativeHost,
     focus: FocusHandle,
-    document_focus: FocusHandle,
     footer_focus: FocusHandle,
-    conversation_document: u64,
     backwards: bool,
     returning: bool,
     announced_refresh: bool,
     /// The last spoken message of a drawn viewer, which says it with a live region.
     announcement: &'static str,
-    conversation_sent: Option<((u64, u64, bool), serde_json::Value)>,
     /// The Conversation that the viewer draws itself, and the version that it shows.
     conversation_view: Option<ShownConversation>,
     pub sidebar: Sidebar,
@@ -109,7 +104,6 @@ impl Viewer {
         id: u64,
         state: State,
         focus: FocusHandle,
-        document_focus: FocusHandle,
         footer_focus: FocusHandle,
         host: NativeHost,
     ) -> Self {
@@ -118,14 +112,11 @@ impl Viewer {
             state,
             host,
             focus,
-            document_focus,
             footer_focus,
-            conversation_document: 1,
             backwards: false,
             returning: false,
             announced_refresh: false,
             announcement: "",
-            conversation_sent: None,
             conversation_view: None,
             sidebar: Sidebar::default(),
             sidebar_scroll: ScrollHandle::new(),
@@ -157,12 +148,6 @@ impl Viewer {
     pub fn install_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         // GPUI keeps a decoded picture until it is removed.
         cx.on_release(|view, cx| view.shots.release(cx)).detach();
-        cx.on_focus(&self.document_focus, window, |view, window, _| {
-            if !view.returning {
-                (view.host.focus)(window, view.id, view.section_number(), view.backwards);
-            }
-        })
-        .detach();
         cx.on_focus(&self.footer_focus, window, |view, _, _| {
             if !view.returning {
                 (view.host.focus_footer)(view.id, view.backwards);
@@ -176,21 +161,11 @@ impl Viewer {
         gh_design_system::focus_first(&self.focus, window, cx);
     }
 
-    pub fn return_focus(
-        &mut self,
-        backwards: bool,
-        footer: bool,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
+    /// Takes the focus back from the native footer of the file tree.
+    pub fn return_focus(&mut self, backwards: bool, window: &mut Window, cx: &mut App) {
         self.returning = true;
         self.backwards = backwards;
-        let focus = if footer {
-            &self.footer_focus
-        } else {
-            &self.document_focus
-        };
-        window.focus(focus, cx);
+        window.focus(&self.footer_focus, cx);
         if backwards {
             window.focus_prev(cx);
         } else {
@@ -229,29 +204,14 @@ impl Viewer {
         self.state.section == Section::Files && self.show_sidebar
     }
 
+    /// Whether a comment card of the diff belongs to the revision that shows.
     pub fn accepts(&self, section: i32, generation: u64) -> bool {
-        self.section_number() == section
-            && match section {
-                0 => self.conversation_document == generation,
-                1 => self.state.file_document == generation,
-                _ => false,
-            }
-    }
-
-    fn section_number(&self) -> i32 {
-        match self.state.section {
-            Section::Conversation => 0,
-            Section::Files => 1,
-            Section::Checks | Section::Comments | Section::Merge => -1,
-        }
+        section == 1
+            && self.state.section == Section::Files
+            && self.state.file_document == generation
     }
 
     pub fn refresh(&mut self) {
-        if self.state.renderer_error.is_some() {
-            // The page can be the one that stopped behind another section.
-            self.conversation_document += 1;
-            self.conversation_sent = None;
-        }
         self.state.refresh_window();
     }
 }
@@ -273,10 +233,6 @@ impl gpui::Render for Viewer {
             self.file_sidebar_drag_offset = None;
             (self.host.hide_file_footer)(self.id);
         }
-        let dark = matches!(
-            window.appearance(),
-            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
-        );
         self.follow_picker(window, cx);
         let refreshing = self.state.refreshing();
         if refreshing != self.announced_refresh {
@@ -289,9 +245,6 @@ impl gpui::Render for Viewer {
                 "Pull request refreshed"
             };
             (self.host.announce)(self.announcement);
-        }
-        if !self.host.pages {
-            self.send_documents(window, dark, p);
         }
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
         self.sync_sheet(window, cx);
@@ -306,10 +259,6 @@ impl gpui::Render for Viewer {
             .child(gh_design_system::menu_layer());
         match self.state.section {
             Section::Conversation => {
-                // A drawn page covers no native document of another section.
-                if self.host.pages {
-                    (self.host.layout)(window, self.id, -1, Default::default());
-                }
                 self.request_avatars();
                 self.tint_picker(p);
                 let conversation = self.conversation_body(p, cx);
@@ -328,7 +277,6 @@ impl gpui::Render for Viewer {
                 body = body.child(split);
             }
             Section::Checks => {
-                (self.host.layout)(window, self.id, -1, Default::default());
                 let mut split = div()
                     .flex()
                     .flex_1()
@@ -340,7 +288,6 @@ impl gpui::Render for Viewer {
                 body = body.child(split);
             }
             Section::Comments | Section::Merge => {
-                (self.host.layout)(window, self.id, -1, Default::default());
                 let panel = if self.state.section == Section::Merge {
                     self.merge_panel(p, cx).into_any_element()
                 } else {
@@ -358,7 +305,6 @@ impl gpui::Render for Viewer {
                         .child(self.file_tree(p, width))
                         .child(self.file_divider(p, width, cx));
                 }
-                (self.host.layout)(window, self.id, -1, Default::default());
                 let diff = self.native_document(cx);
                 split = split.child(div().flex_1().min_w_0().min_h_0().child(diff));
                 body = body.child(split);
