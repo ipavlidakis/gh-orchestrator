@@ -1,7 +1,8 @@
 use super::{handle, open_browser, route, state::Resource, update};
 use crate::{platform, sync_settings_visibility};
 use gh_design_system::{TextFieldHandle, TextFieldModel};
-use gpui::{App, Window};
+use gpui::{App, Context, Window};
+use pull_request_feature_ui::Viewer;
 use serde_json::Value;
 
 pub(super) use pull_request_feature_macos::{digest, focus_native, retire};
@@ -45,6 +46,17 @@ pub(super) fn install(composition: &crate::Composition, window: &Window, id: u64
             event(&composition, id, section, generation, payload);
         }
     });
+}
+
+/// AppKit lists windows by title. An observer also reaches a window that does not draw.
+pub(super) fn keep_title(window: &mut Window, cx: &mut Context<Viewer>) {
+    cx.observe_in(&cx.entity(), window, |viewer, _, window, _| {
+        let title = viewer.state.listed_title();
+        if window.window_title() != title {
+            window.set_window_title(&title);
+        }
+    })
+    .detach();
 }
 
 pub(super) fn show(window: &Window) {
