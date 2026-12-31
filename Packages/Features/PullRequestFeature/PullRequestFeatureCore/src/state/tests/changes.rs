@@ -46,6 +46,12 @@ fn finish(state: &mut State, attempt: &Attempt, value: Value) {
     state.apply_review_receipt(attempt, outcome);
 }
 
+/// The ids of the Conversation, in the order that it shows them.
+fn rows(state: &State) -> impl Iterator<Item = String> {
+    let (rows, _) = document::page_rows(state, |_| String::new());
+    rows.into_iter().map(|row| row.id)
+}
+
 #[test]
 fn deleting_needs_authorship_and_permission_from_github() {
     let mut state = loaded("");
@@ -73,12 +79,8 @@ fn a_deleted_comment_leaves_after_confirmation_and_stays_after_a_failure() {
     // One write at a time, including a repeated Delete.
     assert!(state.delete_comment("issue-99").is_none());
     assert!(state.is_deleting("issue-99"));
-    let row = |state: &State| {
-        let value = document::conversation(state, false, |_| String::new());
-        let rows = value["rows"].as_array().unwrap().clone();
-        rows.into_iter().find(|row| row["id"] == "issue-99")
-    };
-    assert_eq!(row(&state).unwrap()["isDeleting"], true);
+    let shown = |state: &State| rows(state).any(|id| id == "issue-99");
+    assert!(shown(&state));
 
     state
         .writes
@@ -88,11 +90,11 @@ fn a_deleted_comment_leaves_after_confirmation_and_stays_after_a_failure() {
         state.writes.message.as_deref(),
         Some("Couldn’t delete the comment. GitHub denied this change.")
     );
-    assert_eq!(row(&state).unwrap()["isDeleting"], false);
+    assert!(shown(&state) && !state.is_deleting("issue-99"));
 
     let attempt = state.delete_comment("issue-99").unwrap();
     finish(&mut state, &attempt, Value::Null);
-    assert!(row(&state).is_none());
+    assert!(!shown(&state));
     assert_eq!(state.writes.phase(), None);
 }
 
@@ -289,19 +291,11 @@ fn locking_and_archiving_confirm_their_own_flags() {
 fn a_task_change_needs_edit_permission_and_the_shown_text() {
     let mut state = loaded("");
     let body = "Intro\n\n- [ ] one\n- [x] two";
-    let row = |state: &State, id: &str| {
-        let value = document::conversation(state, false, |_| String::new());
-        let rows = value["rows"].as_array().unwrap().clone();
-        rows.into_iter().find(|row| row["id"] == id).unwrap()
-    };
     state.summary.as_mut().unwrap().body = body.into();
     assert!(state.set_task("summary", 10, true, body).is_none());
-    assert_eq!(row(&state, "summary")["canEditTasks"], false);
+    assert!(!state.can_edit_tasks("summary"));
     state.summary.as_mut().unwrap().viewer_can_update = Some(true);
-    assert_eq!(
-        row(&state, "summary")["tasks"],
-        json!([{"offset":10,"checked":false},{"offset":20,"checked":true}])
-    );
+    assert!(state.can_edit_tasks("summary"));
     assert!(state.set_task("summary", 10, true, "Older text").is_none());
     assert!(state.set_task("summary", 10, false, body).is_none());
     // A press on a body with other states than the shown ones changes nothing.
@@ -329,9 +323,7 @@ fn a_task_change_needs_edit_permission_and_the_shown_text() {
             "description"
         )
     );
-    let pending = row(&state, "summary");
-    assert_eq!(pending["isUpdatingTasks"], true);
-    assert_eq!(pending["canEditTasks"], false);
+    assert!(state.is_updating_task("summary"));
     assert!(attempt.left_unchanged(&json!({"body":body})));
     let updated = body.replace("[ ]", "[x]");
     let value = json!({"id":"PR_viewer_fixture","body":updated,"bodyHTML":"<p>new</p>"});
@@ -368,14 +360,15 @@ fn a_task_change_needs_edit_permission_and_the_shown_text() {
     state
         .writes
         .reject(attempt.id, "GitHub denied this change.".into());
-    assert_eq!(row(&state, "issue-1")["tasks"][1]["checked"], true);
+    assert_eq!(state.pending_task("issue-1"), None);
     let attempt = state.set_task("issue-1", 20, false, body).unwrap();
     finish(
         &mut state,
         &attempt,
         json!({"id":"issue-1","body":updated,"bodyHTML":null,"lastEditedAt":9.0}),
     );
-    assert_eq!(row(&state, "issue-1")["tasks"][1]["checked"], false);
+    let comment = state.activity.rows.iter().find(|row| row.id == "issue-1");
+    assert_eq!(comment.unwrap().body, updated);
 }
 
 #[test]
@@ -385,13 +378,7 @@ fn the_conversation_loads_every_page_and_lists_the_newest_event_first() {
         next_batch(&mut state);
     }
     assert!(state.activity.paging.next.is_none());
-    let value = document::conversation(&state, false, |_| String::new());
-    let ids: Vec<_> = value["rows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| row["id"].as_str().unwrap().to_owned())
-        .collect();
+    let ids: Vec<_> = rows(&state).collect();
     assert_eq!(
         ids,
         ["summary", "issue-99", "review-7", "thread-root", "issue-1"]

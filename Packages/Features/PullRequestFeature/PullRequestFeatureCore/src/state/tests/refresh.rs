@@ -168,17 +168,6 @@ fn a_failed_read_keeps_the_data_and_reports_the_refresh_as_failed() {
 }
 
 #[test]
-fn a_press_during_a_refresh_still_clears_the_renderer_error() {
-    let mut state = visited(Section::Files);
-    state.refresh_window();
-    state.drain();
-    state.renderer_error = Some("The document renderer stopped.".into());
-    state.refresh_window();
-    assert_eq!(state.renderer_error, None);
-    assert!(state.drain().is_empty());
-}
-
-#[test]
 fn a_section_change_closes_an_open_picker_and_keeps_a_sent_one() {
     let link = |section: &str| Link::parse(&format!("{PR}{section}")).unwrap();
     let leave: [fn(&mut State, Link); 2] = [

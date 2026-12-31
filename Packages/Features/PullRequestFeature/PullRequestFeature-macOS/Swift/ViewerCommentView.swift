@@ -15,6 +15,13 @@ struct ViewerComment: Decodable, Equatable {
 /// The actions GitHub's comment menu shares with this app.
 @MainActor
 enum ViewerCommentActions {
+    static func safeURL(_ raw: String) -> String? {
+        guard let parts = URLComponents(string: raw), let scheme = parts.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), parts.host?.isEmpty == false,
+              parts.user == nil, parts.password == nil, parts.url != nil else { return nil }
+        return raw
+    }
+
     static func menu(url: String?, canDelete: Bool, target: AnyObject, copy: Selector, delete: Selector) -> NSMenu {
         let menu = NSMenu(title: "Comment actions")
         menu.autoenablesItems = false
@@ -133,7 +140,7 @@ final class ViewerCommentView: NSStackView {
             var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
             if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             // AppKit opens these itself, so only web links stay active.
-            if let link = run.link, let url = ViewerDocument.safeURL(link.absoluteString) { attributes[.link] = URL(string: url) }
+            if let link = run.link, let url = ViewerCommentActions.safeURL(link.absoluteString) { attributes[.link] = URL(string: url) }
             result.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attributes))
         }
         return result

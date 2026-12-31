@@ -345,7 +345,10 @@ let appTarget: Target = .target(
         "XPCTransportProof": "$(GH_XPC_PROOF_SWIFT_FLAG)"
     ] : [:]) { _, reference in reference }),
     sources: .sourceFilesList(globs: appSources),
-    resources: ["App/Resources/**"],
+    // Only the Swift reference app shows the web page of the Conversation.
+    resources: legacyReference
+        ? ["App/Resources/**"]
+        : [.glob(pattern: "App/Resources/**", excluding: ["App/Resources/PRConversation.html"])],
     scripts: rustFrontend && rustFrontendDirectory == nil ? [
         .pre(
             script: #""$SRCROOT/script/build_rust_frontend.sh" "$DERIVED_FILE_DIR/rust-frontend" "$CONFIGURATION" $ARCHS"#,

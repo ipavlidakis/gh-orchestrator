@@ -280,11 +280,11 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
             for id in ids {
                 if let Some(handle) = handle(id, cx) {
                     handle.update(cx, |viewer, window, _| {
-                        eprintln!("viewer state id={id} section={:?} file={:?} comment={:?} rev={} activity={} checks={} files={} errors={:?} renderer={:?}",
+                        eprintln!("viewer state id={id} section={:?} file={:?} comment={:?} rev={} activity={} checks={} files={} errors={:?}",
                             viewer.state.section, viewer.state.selected.as_ref().map(|selection| &selection.path),
                             viewer.state.comment_focus, viewer.state.file_document,
                             viewer.state.activity.rows.len(), viewer.state.checks.rows.rows.len(), viewer.state.files.rows.len(),
-                            viewer.state.errors, viewer.state.renderer_error);
+                            viewer.state.errors);
                         if viewer.state.section == Section::Files {
                             eprintln!("viewer sidebar visible={:?} matched={} viewed={}",
                                 viewer.sidebar.visible_file, viewer.sidebar.paths.len(), viewer.sidebar.viewed);

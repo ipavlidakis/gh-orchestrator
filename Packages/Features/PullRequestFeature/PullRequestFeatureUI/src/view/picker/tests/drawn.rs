@@ -58,8 +58,8 @@ fn a_gear_opens_a_picker_that_sends_one_change_from_the_keyboard(cx: &mut TestAp
     });
     let state = triaged();
     let window = cx.add_window(|_, cx| {
-        let [focus, document, footer] = [(); 3].map(|()| cx.focus_handle());
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [(); 2].map(|()| cx.focus_handle());
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.update(|cx| cx.set_global(Shown(window)));
     let view = window.root(cx).unwrap();

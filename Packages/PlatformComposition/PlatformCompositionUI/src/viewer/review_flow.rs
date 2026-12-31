@@ -54,32 +54,6 @@ pub(super) fn document_action(
                 }
             });
         }
-        "task" => {
-            let (Some(row), Some(offset), Some(checked), Some(body)) = (
-                value["id"].as_str(),
-                value["offset"]
-                    .as_str()
-                    .and_then(|offset| offset.parse().ok()),
-                value["checked"].as_str(),
-                value["body"].as_str(),
-            ) else {
-                return;
-            };
-            begin(composition, id, cx, |state| {
-                let attempt = state.set_task(row, offset, checked == "true", body);
-                // The page shows the requested state until the next rows arrive.
-                state.touch_comments();
-                attempt
-            });
-        }
-        "title" => {
-            let (Some(title), Some(previous)) =
-                (value["title"].as_str(), value["previous"].as_str())
-            else {
-                return;
-            };
-            rename(composition, id, title, previous, cx);
-        }
         "remove-inline-annotation" => {
             if let Some(annotation) = value["id"]
                 .as_str()

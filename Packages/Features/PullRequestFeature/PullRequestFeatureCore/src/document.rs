@@ -8,7 +8,6 @@ pub use page::{PageRow, page_rows};
 pub use status::{StatusAction, check_tint, status, status_action, status_section};
 
 use super::{
-    review::{Field, Phase},
     state::State,
     wire::{Activity, Actor, Summary},
 };
@@ -28,13 +27,12 @@ struct Row<'a> {
     body_html: Option<&'a str>,
     url: Option<&'a str>,
     author: Option<&'a Actor>,
-    is_summary: bool,
     default_expanded: bool,
     #[serde(flatten)]
     extra: Value,
 }
 
-pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> String) -> Value {
+fn conversation(state: &State, relative_time: impl Fn(f64) -> String) -> Value {
     let conversation_url = state
         .link
         .canonical_url(gh_presentation::Section::Conversation);
@@ -50,14 +48,8 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
             body_html: summary.body_html.as_deref(),
             url: Some(&conversation_url),
             author: summary.author.as_ref(),
-            is_summary: true,
             default_expanded: true,
-            extra: tasks(
-                state,
-                "summary",
-                &summary.body,
-                header(state, summary, &relative_time),
-            ),
+            extra: Value::Null,
         });
     }
     // The time and the place of each review, so that its threads stay below it.
@@ -105,20 +97,11 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                 body_html: row.body_html.as_deref(),
                 url: row.url.as_deref(),
                 author: row.author.as_ref(),
-                is_summary: false,
                 default_expanded: matches!(kind, "comment" | "review"),
-                extra: tasks(
-                    state,
-                    &row.id,
-                    &row.body,
-                    json!({
-                        "childCount": children,
-                        "reviewState": row.state,
-                        "reactionGroups": row.reaction_groups,
-                        "canDelete": row.can_delete(),
-                        "isDeleting": state.is_deleting(&row.id),
-                    }),
-                ),
+                extra: json!({
+                    "childCount": children,
+                    "reviewState": row.state,
+                }),
             },
         ));
     }
@@ -148,17 +131,13 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
                 title: login(row.author.as_ref()), subtitle: context.clone(),
                 time: relative_time(row.created_at),
                 body: &row.body, body_html: row.body_html.as_deref(), url: Some(&row.url), author: row.author.as_ref(),
-                is_summary: false, default_expanded: !thread.is_resolved && !thread.is_outdated,
-                extra: tasks(state, &row.id, &row.body, json!({
+                default_expanded: !thread.is_resolved && !thread.is_outdated,
+                extra: json!({
                     "parentID": if first { parent } else { Some(root.id.as_str()) },
                     "threadID": thread.id, "filePath": context, "hasMoreReplies": last && list.paging.next.is_some(),
-                    "canReply": last && state.writes.phase().is_none() && thread.viewer_can_reply == Some(true),
-                    "canResolve": last && state.writes.phase().is_none() && can_resolve(thread),
                     "isThreadEnd": last, "isResolved": thread.is_resolved, "badgeResolved": first && (thread.is_resolved || thread.is_outdated),
                     "childCount": if first { list.rows.len() - 1 } else { 0 },
-                    "canDelete": row.can_delete(), "isDeleting": state.is_deleting(&row.id),
-                    "reactionGroups": row.reaction_groups
-                })),
+                }),
             }));
         }
     }
@@ -182,11 +161,6 @@ pub fn conversation(state: &State, dark: bool, relative_time: impl Fn(f64) -> St
     json!({
         "rows":rows,
         "hidden":state.hidden_activity(),
-        "filter":state.activity_filter.map(crate::activity_filter::ActivityFilter::title),
-        "baseURL":conversation_url,
-        "focus":state.comment_focus,
-        "navigation":state.comment_navigation,
-        "dark":dark,
     })
 }
 
@@ -310,41 +284,6 @@ pub fn subtitle(
         words: words.trim().to_owned(),
         time: event.map(|row| relative_time(row.created_at)),
     }
-}
-
-/// The page header: number, state, commits, branches and the title editor.
-fn header(state: &State, summary: &Summary, relative_time: impl Fn(f64) -> String) -> Value {
-    let line = subtitle(state, summary, relative_time);
-    json!({
-        "header": {
-            "head": summary.head_ref_name,
-            "base": summary.base_ref_name,
-            "number": state.link.address.number,
-            "state": line.state,
-            "stateLabel": line.label(),
-            "actor": line.actor,
-            "words": line.words,
-            "mergedTime": line.time,
-        },
-        "canEditTitle": state.can_edit(Field::Title),
-        "isWriting": state.writes.phase().is_some(),
-        "titlePhase": state.edit_phase(Field::Title, None).map(|phase| match phase {
-            Phase::Uncertain => "uncertain",
-            Phase::Sending | Phase::Checking => "sending",
-        }),
-    })
-}
-
-/// Adds the task markers of one row, and whether the viewer may change them now.
-fn tasks(state: &State, row: &str, body: &str, mut extra: Value) -> Value {
-    let tasks = super::review::tasks(body);
-    if !tasks.is_empty() {
-        extra["tasks"] = json!(tasks);
-        extra["canEditTasks"] =
-            (state.writes.phase().is_none() && state.can_edit_tasks(row)).into();
-        extra["isUpdatingTasks"] = state.is_updating_task(row).into();
-    }
-    extra
 }
 
 fn login(actor: Option<&Actor>) -> &str {

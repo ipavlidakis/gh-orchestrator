@@ -35,8 +35,8 @@ fn the_timeline_draws_its_events_and_follows_the_filter(cx: &mut TestAppContext)
         state.activity.rows.push(row);
     }
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     viewer.update(cx, |viewer, _| {
         let sources = viewer.sources();

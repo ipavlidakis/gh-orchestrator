@@ -39,7 +39,7 @@ pub fn page_rows(
     state: &State,
     relative_time: impl Fn(f64) -> String,
 ) -> (Vec<PageRow>, HashSet<String>) {
-    let mut page = conversation(state, false, relative_time);
+    let mut page = conversation(state, relative_time);
     let hidden = serde_json::from_value(page["hidden"].take()).unwrap_or_default();
     let rows: Vec<Value> = serde_json::from_value(page["rows"].take()).unwrap_or_default();
     (read(rows), hidden)
