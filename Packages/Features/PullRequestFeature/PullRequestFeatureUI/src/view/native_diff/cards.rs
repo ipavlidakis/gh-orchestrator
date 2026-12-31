@@ -1,10 +1,13 @@
 //! The comment cards of the diff. AppKit draws a card, and GPUI places it between two lines.
 //! Without a document renderer, GPUI draws the card too.
 mod drawn;
+mod folds;
 
 use super::{Body, File, HEADER, INSET, MESSAGE, NativeDiff};
 use crate::commands::commands;
 use crate::view::answers::answers;
+use folds::Fold;
+pub(super) use folds::Jump;
 use gpui::{
     Bounds, Context, Focusable, NativeView, Pixels, RenderImage, SharedString, Task, Window, div,
     fill, img, point, prelude::*, px, size,
@@ -61,6 +64,9 @@ pub(super) struct Cards {
     /// The width of the view that the heights belong to.
     pub width: f32,
     drawn: drawn::Drawn,
+    folds: BTreeMap<SharedString, Fold>,
+    /// The comment that a jump goes to, until its card is here.
+    pub(super) jump: Option<Jump>,
 }
 
 /// The place at the top of the view, which stays there while the document changes.
@@ -124,7 +130,10 @@ impl File {
                 .slots
                 .iter()
                 .find(|slot| slot.id == *id)
-                .map_or(0., |slot| f64::from(slot.at + slot.shift) + offset),
+                // A card that folded is shorter than the place in it.
+                .map_or(0., |slot| {
+                    f64::from(slot.at + slot.shift) + offset.min(f64::from(slot.height))
+                }),
         }
     }
 }
@@ -145,7 +154,7 @@ impl Cards {
                     id: anchor.id.clone(),
                     at: below.unwrap_or(0.),
                     shift: 0.,
-                    height: *self.heights.get(&anchor.id).unwrap_or(&EXPECTED),
+                    height: self.height(&anchor.id),
                     file_level: below.is_none(),
                     column: match body {
                         Body::Diff(_, layout) if layout.is_split() => {
@@ -165,15 +174,15 @@ impl Cards {
         slots
     }
 
+    /// Measures a card again in the next frame.
+    pub fn resized(&mut self, id: &str) {
+        self.stale.insert(SharedString::from(id));
+    }
+
     pub fn name(&self, id: &str) -> String {
         let card = self.contents.get(id);
         card.map_or("", |card| card["label"].as_str().unwrap_or_default())
             .to_owned()
-    }
-
-    /// Measures a card again in the next frame.
-    pub fn resized(&mut self, id: &str) {
-        self.stale.insert(SharedString::from(id));
     }
 }
 
@@ -189,7 +198,22 @@ impl NativeDiff {
 
     pub(super) fn sync_cards(&mut self, state: &State, paths: &[String], cx: &mut Context<Self>) {
         let host = commands(cx).native_host;
-        let (anchors, contents) = document::inline_cards(state, paths, host.relative_time);
+        let (anchors, mut contents) = document::inline_cards(state, paths, host.relative_time);
+        let mut placed = BTreeMap::<String, Vec<Anchor>>::new();
+        for anchor in anchors {
+            let text = |key: &str| anchor[key].as_str().unwrap_or_default().to_owned();
+            let row = Anchor {
+                id: text("id").into(),
+                side: match anchor["side"] == "deletions" {
+                    true => Side::Left,
+                    false => Side::Right,
+                },
+                line: anchor["line"].as_u64().unwrap_or_default() as u32,
+                line_only: anchor["lineOnly"] == true,
+            };
+            placed.entry(text("path")).or_default().push(row);
+        }
+        self.cards.fold(&mut contents, &placed);
         if host.drawn {
             self.cards.drawn.sync(state, &contents, cx);
             let answers = answers(state, self.writes, self.viewer);
@@ -205,8 +229,13 @@ impl NativeDiff {
         }
         let cards = &mut self.cards;
         for (id, card) in &rows {
-            if cards.contents.get(id) != Some(card) {
+            let old = cards.contents.get(id);
+            if old != Some(card) {
                 cards.stale.insert(id.clone());
+            }
+            // The height of a folded card says nothing about the open one.
+            if old.is_some_and(|old| old["expanded"] != card["expanded"]) {
+                cards.heights.remove(id);
             }
         }
         cards.contents = rows;
@@ -214,20 +243,7 @@ impl NativeDiff {
             .heights
             .retain(|id, _| cards.contents.contains_key(id));
         cards.stale.retain(|id| cards.contents.contains_key(id));
-        cards.anchors.clear();
-        for anchor in anchors {
-            let text = |key: &str| anchor[key].as_str().unwrap_or_default().to_owned();
-            let row = Anchor {
-                id: text("id").into(),
-                side: match anchor["side"] == "deletions" {
-                    true => Side::Left,
-                    false => Side::Right,
-                },
-                line: anchor["line"].as_u64().unwrap_or_default() as u32,
-                line_only: anchor["lineOnly"] == true,
-            };
-            cards.anchors.entry(text("path")).or_default().push(row);
-        }
+        cards.anchors = placed;
     }
 
     /// Shows pictures of the cards until the document rests.

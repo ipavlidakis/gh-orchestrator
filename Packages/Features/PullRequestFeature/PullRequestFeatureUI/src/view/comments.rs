@@ -383,6 +383,7 @@ impl Viewer {
             .and_then(|url| Link::parse(&url))
         {
             self.state.present(link);
+            self.state.card_focus = Some(thread.to_owned());
         }
     }
 }

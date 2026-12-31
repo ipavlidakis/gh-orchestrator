@@ -259,6 +259,8 @@ pub struct State {
     pub comment_focus: Option<String>,
     pub navigation: u64,
     pub comment_navigation: u64,
+    /// The thread that the person opened in Files changed.
+    pub card_focus: Option<String>,
     pub file_document: u64,
     pub conversation_version: u64,
     pub files_version: u64,
@@ -326,6 +328,7 @@ impl State {
             comment_focus: None,
             navigation: 0,
             comment_navigation: 0,
+            card_focus: None,
             file_document: 1,
             conversation_version: 1,
             files_version: 1,
@@ -355,6 +358,7 @@ impl State {
 
     pub fn present(&mut self, link: Link) {
         self.anchor_replies = 0;
+        self.card_focus = None;
         self.pending = link.anchor.clone();
         if self.section != link.section {
             self.leave_section();
