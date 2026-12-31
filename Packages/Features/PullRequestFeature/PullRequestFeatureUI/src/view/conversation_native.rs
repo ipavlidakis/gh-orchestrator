@@ -13,6 +13,7 @@ mod render;
 mod rows;
 #[cfg(feature = "render-fixture")]
 pub mod samples;
+mod scroll;
 mod select;
 mod slots;
 mod tasks;
@@ -29,12 +30,12 @@ pub(super) use tasks::TASK;
 
 use super::pictures::{Pictures, Shots};
 use crate::commands::ShowMenu;
+use crate::view::scroll_bar::ScrollBar;
 use gh_design_system::{BackTab, Copy, Palette, Press, SelectAll, Tab};
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{
-    App, Bounds, Context, CursorStyle, DispatchPhase, FocusHandle, KeyDownEvent, ListAlignment,
-    ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, Window, canvas, div,
-    prelude::*, px, size,
+    App, Bounds, Context, CursorStyle, DispatchPhase, FocusHandle, ListAlignment, ListState,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Window, canvas, div, prelude::*, px, size,
 };
 use model::{Body, Shows, row::CARD};
 use render::Marks;
@@ -44,8 +45,6 @@ use text::Registry;
 
 pub type OpenLink = Rc<dyn Fn(&str, &mut App)>;
 
-/// The distance that an arrow key scrolls.
-const LINE_STEP: f32 = 40.;
 /// In place of a link number: the Tab position is the summary of a `details`,
 /// or the box of a task.
 const SUMMARY: usize = usize::MAX;
@@ -68,6 +67,7 @@ pub struct ConversationView {
     registry: Registry,
     selection: Option<Selection>,
     pointer: pointer::Pointer,
+    bar: ScrollBar,
     /// Where Tab is: a card, a text and a link of that text, or `SUMMARY`.
     keyboard: Option<(usize, usize, usize)>,
     /// The `details` that differ from their first state.
@@ -105,6 +105,7 @@ impl ConversationView {
             registry: Default::default(),
             selection: None,
             pointer: Default::default(),
+            bar: Default::default(),
             keyboard: None,
             toggled: HashSet::new(),
             reveal: None,
@@ -124,6 +125,7 @@ impl ConversationView {
         let rows = view.bodies.iter().map(rows::count).sum();
         view.list.splice(0..0, rows);
         view.arrange();
+        view.estimate_heights();
         view
     }
 
@@ -141,11 +143,6 @@ impl ConversationView {
 
     pub fn focus_handle(&self) -> &FocusHandle {
         &self.focus
-    }
-
-    pub fn scroll_by(&mut self, distance: f32, cx: &mut Context<Self>) {
-        self.list.scroll_by(px(distance));
-        cx.notify();
     }
 
     /// Where each link of the last frame is, for fixtures.
@@ -322,7 +319,7 @@ impl ConversationView {
     /// Enter and Space act on the highlighted stop, or page down.
     fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((card, text, link)) = self.keyboard else {
-            return self.page(1., cx);
+            return self.page_by(1., cx);
         };
         if link == SUMMARY {
             if let Some(&details) = self.bodies[card].summaries.get(&text) {
@@ -333,50 +330,6 @@ impl ConversationView {
         } else if let Some(url) = self.url((card, text, link)) {
             self.follow_key(card, &url, window, cx);
         }
-    }
-
-    /// Scrolls by nearly the height of the view.
-    fn page(&mut self, direction: f32, cx: &mut Context<Self>) {
-        let height = f32::from(self.list.viewport_bounds().size.height);
-        self.scroll_by(direction * (height - LINE_STEP).max(LINE_STEP), cx);
-    }
-
-    /// The keys that scroll. Space is the `Press` action of the app.
-    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let key = event.keystroke.key.as_str();
-        let modifiers = event.keystroke.modifiers;
-        if self.flow || modifiers.control || modifiers.alt || modifiers.platform {
-            return;
-        }
-        match key {
-            "up" => self.scroll_by(-LINE_STEP, cx),
-            "down" => self.scroll_by(LINE_STEP, cx),
-            "space" if modifiers.shift => self.page(-1., cx),
-            _ if self.scroll_key(key, cx) => {}
-            _ => return,
-        }
-        cx.stop_propagation();
-    }
-
-    /// Page Up, Page Down, Home and End. True means that `key` is one of them.
-    pub(super) fn scroll_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        match key {
-            "pageup" => self.page(-1., cx),
-            "pagedown" => self.page(1., cx),
-            "home" => {
-                self.list.scroll_to(ListOffset::default());
-                cx.notify();
-            }
-            "end" => {
-                self.list.scroll_to(ListOffset {
-                    item_ix: self.list.item_count(),
-                    offset_in_item: px(0.),
-                });
-                cx.notify();
-            }
-            _ => return false,
-        }
-        true
     }
 
     /// The menu of a right click, which copies the selection.
@@ -478,6 +431,7 @@ impl gpui::Render for ConversationView {
             .on_action(cx.listener(|view, _: &BackTab, window, cx| view.step(false, window, cx)))
             .on_action(cx.listener(|view, _: &Press, window, cx| view.activate(window, cx)))
             .child(cards)
+            .children((!self.flow).then(|| self.scroll_bar(cx)))
             .child(follow_pointer(cx.entity()))
     }
 }

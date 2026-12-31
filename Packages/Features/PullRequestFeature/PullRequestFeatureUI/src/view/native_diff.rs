@@ -12,7 +12,7 @@ mod paint;
 mod patches;
 mod places;
 mod pointer;
-mod scroll_bar;
+mod scrolls;
 mod styles;
 #[cfg(test)]
 pub(super) mod tests;
@@ -21,6 +21,7 @@ mod theme;
 mod viewed;
 
 use super::Viewer;
+use crate::view::scroll_bar::ScrollBar;
 use crate::{
     commands::handle,
     state::{FileFocus, State},
@@ -127,7 +128,7 @@ pub struct NativeDiff {
     bounds: Bounds<Pixels>,
     visible_file: Option<SharedString>,
     styles: Styles,
-    bar: scroll_bar::ScrollBar,
+    bar: ScrollBar,
     cards: cards::Cards,
     /// The lines that are selected for a comment.
     lines: Option<lines::Selected>,
@@ -183,7 +184,7 @@ impl NativeDiff {
             bounds: Bounds::default(),
             visible_file: None,
             styles: Styles::default(),
-            bar: scroll_bar::ScrollBar::default(),
+            bar: ScrollBar::default(),
             cards: cards::Cards::default(),
             lines: None,
             text: None,
@@ -345,7 +346,6 @@ impl NativeDiff {
         if scroll != self.scroll {
             self.scroll = scroll;
             self.pointer.hover = None;
-            self.bar.moved(cx);
             cx.notify();
             self.cards_move(cx);
         }

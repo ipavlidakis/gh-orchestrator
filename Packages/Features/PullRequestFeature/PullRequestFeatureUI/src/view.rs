@@ -24,6 +24,7 @@ mod pictures;
 mod question;
 mod rename;
 mod reviewers;
+mod scroll_bar;
 mod status_header;
 mod thread_bodies;
 
