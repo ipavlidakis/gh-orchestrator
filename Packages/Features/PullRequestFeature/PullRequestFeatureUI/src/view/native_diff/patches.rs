@@ -3,13 +3,17 @@ use super::{NativeDiff, highlight};
 use crate::state::State;
 use gh_backend::viewer::Patch;
 use gpui::{AppContext, Bounds, Context, Pixels, SharedString};
-use pull_request_feature_core::native_diff::{FileDiff, Layout};
+use pull_request_feature_core::native_diff::{FileDiff, Layout, Reveals};
 use rune_highlights::Lang;
 use std::sync::Arc;
 
 pub(super) struct Parsed {
     /// The value is absent if GitHub sent no text or the text is not a patch.
     pub diff: Option<(Arc<FileDiff>, Arc<Layout>)>,
+    /// The patch without opened lines.
+    pub base: Option<Arc<FileDiff>>,
+    /// The opened lines that `diff` has, or nothing for the patch alone.
+    pub applied: Option<Reveals>,
     /// The reason for a missing diff.
     pub unavailable: Option<SharedString>,
     pub lang: Lang,
@@ -26,11 +30,14 @@ impl Parsed {
         let diff = text.and_then(FileDiff::parse);
         let unreadable = text.is_some() && diff.is_none();
         let unavailable = patch.unavailable.as_ref().map(SharedString::from);
+        let diff = diff.map(|diff| {
+            let layout = Layout::new(&diff, split);
+            (Arc::new(diff), Arc::new(layout))
+        });
         Self {
-            diff: diff.map(|diff| {
-                let layout = Layout::new(&diff, split);
-                (Arc::new(diff), Arc::new(layout))
-            }),
+            base: diff.as_ref().map(|(diff, _)| diff.clone()),
+            applied: None,
+            diff,
             unavailable: unavailable
                 .or(unreadable.then(|| "The diff from GitHub could not be read".into())),
             lang: highlight::language(&patch.filename),
@@ -102,7 +109,11 @@ impl NativeDiff {
                     // The selection counts the lines of the old text.
                     view.text.take_if(|text| text.path == *path);
                 }
+                let paths: Vec<_> = parsed.iter().map(|(path, _)| path.clone()).collect();
                 view.arrange(|view| view.parsed.extend(parsed));
+                for path in &paths {
+                    view.expand(path);
+                }
                 view.reveal();
                 cx.notify();
             });

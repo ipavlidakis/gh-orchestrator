@@ -27,6 +27,7 @@ struct BackendXPCViewerRead: Codable, Equatable, Sendable {
         case reviewRequests
         case files(after: String?)
         case patchPage(BackendXPCViewerPatchPage, offset: Int)
+        case fileText(path: String, head: String)
         case fileViewed(path: String, after: String?, expected: PRDiffRevision)
         case confirmReview(attempt: UUID)
         case lifecycleStatus
@@ -45,7 +46,7 @@ struct BackendXPCViewerRead: Codable, Equatable, Sendable {
         case (.summary, .summary), (.activity, .activity), (.threads, .threads), (.replies, .replies),
              (.confirmComment, .confirmedComment), (.confirmLineComment, .confirmedComment), (.confirmFileComment, .confirmedComment),
              (.reviewers, .reviewers), (.labels, .labels), (.milestones, .milestones), (.projects, .projects),
-             (.teams, .teams), (.projectItems, .projectItems), (.reviewRequests, .reviewRequests), (.files, .files), (.fileViewed, .fileViewed),
+             (.teams, .teams), (.projectItems, .projectItems), (.reviewRequests, .reviewRequests), (.files, .files), (.fileViewed, .fileViewed), (.fileText, .fileText),
              (.confirmReview, .confirmedReview), (.lifecycleStatus, .lifecycleStatus), (.comment, .comment),
              (.invalidate, .invalidated):
             return true
@@ -72,10 +73,19 @@ enum BackendXPCViewerReadResult: Codable, Equatable, Sendable {
     case files(PRDiffSnapshot)
     case patchPage(BackendXPCViewerPatchChunk)
     case fileViewed(Bool)
+    case fileText(BackendXPCFileText)
     case confirmedReview(PRActivity?)
     case lifecycleStatus(PRLifecycleStatus)
     case comment(PRComment)
     case invalidated
+}
+
+/// The GraphQL `Blob` of a changed file. All of it is absent for a path that the commit does not have.
+struct BackendXPCFileText: Codable, Equatable, Sendable {
+    var text: String?
+    var isBinary: Bool?
+    var isTruncated: Bool?
+    var byteSize: Int?
 }
 
 extension BackendXPCAddress {

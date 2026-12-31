@@ -1,8 +1,10 @@
 //! The rows of one unified text patch, kept as ranges into the patch text.
 
+mod expand;
 mod layout;
 mod words;
 
+pub use expand::{EXPAND_LINES, Gap, Reveal, Reveals, Toward};
 pub use layout::{Band, Layout};
 pub use words::changed_words;
 
@@ -47,8 +49,13 @@ impl Row {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hunk {
     pub rows: Range<usize>,
-    /// Unmodified lines between the previous hunk and this one.
+    /// Unmodified lines between the previous hunk and this one that are not shown.
     pub skipped: u32,
+    /// The gap above this hunk.
+    pub gap: Gap,
+    /// The numbers that the hunk covers in the old and the new file.
+    old: Range<u32>,
+    new: Range<u32>,
 }
 
 #[derive(Debug)]
@@ -59,6 +66,12 @@ pub struct FileDiff {
     /// An upper bound for the columns of the widest line, with tabs of two columns.
     pub columns: usize,
     pub largest_number: u32,
+    /// The gap below the last hunk, when the file is known.
+    pub trailing: Option<Gap>,
+    /// The lines of that gap that are not shown.
+    pub hidden_below: u32,
+    /// The end of the patch in `text`. Inserted lines follow it.
+    patch: usize,
 }
 
 impl FileDiff {
@@ -71,6 +84,9 @@ impl FileDiff {
             hunks: Vec::new(),
             columns: 0,
             largest_number: 0,
+            trailing: None,
+            hidden_below: 0,
+            patch: text.len(),
         };
         let (mut old, mut new, mut old_left, mut new_left) = (0, 0, 0, 0);
         let mut offset = 0;
@@ -82,7 +98,17 @@ impl FileDiff {
                 let first = new_range.0 + u32::from(new_range.1 == 0);
                 let skipped = first.saturating_sub(new.max(1));
                 let rows = diff.rows.len()..diff.rows.len();
-                diff.hunks.push(Hunk { rows, skipped });
+                let old_first = old_range.0 + u32::from(old_range.1 == 0);
+                diff.hunks.push(Hunk {
+                    rows,
+                    skipped,
+                    gap: Gap {
+                        index: diff.hunks.len(),
+                        size: skipped,
+                    },
+                    old: old_first..old_first.saturating_add(old_range.1),
+                    new: first..first.saturating_add(new_range.1),
+                });
                 (old, old_left) = old_range;
                 // An empty side names the line before the hunk.
                 (new, new_left) = (first, new_range.1);
@@ -128,7 +154,12 @@ impl FileDiff {
 
     /// The patch as GitHub sent it.
     pub fn text(&self) -> &str {
-        &self.text
+        &self.text[..self.patch]
+    }
+
+    /// The line comes from the file, not from the patch. GitHub refuses a comment on it.
+    pub fn is_inserted(&self, row: Row) -> bool {
+        row.start as usize > self.patch
     }
 
     pub fn line(&self, row: Row) -> &str {

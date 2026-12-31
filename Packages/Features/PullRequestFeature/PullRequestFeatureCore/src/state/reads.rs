@@ -204,6 +204,7 @@ impl State {
                     Resource::Patch => {
                         self.patch_transfer = None;
                     }
+                    Resource::FileText(path, _) => self.expansion_changed(&path.clone()),
                     Resource::Summary
                     | Resource::ReviewRequests
                     | Resource::ProjectItems
@@ -444,6 +445,7 @@ impl State {
                 return Ok(next);
             }
             Resource::Patch => self.accept_patch(read, decode(value)?)?,
+            Resource::FileText(path, _) => self.accept_file_text(path, value)?,
         }
         Ok(None)
     }
@@ -457,7 +459,10 @@ impl State {
         self.active.retain(|resource, _| {
             !matches!(
                 resource,
-                Resource::Patch | Resource::FileThreads | Resource::FileReplies(_)
+                Resource::Patch
+                    | Resource::FileThreads
+                    | Resource::FileReplies(_)
+                    | Resource::FileText(..)
             )
         });
         self.errors.retain(|resource, _| {
@@ -465,12 +470,14 @@ impl State {
                 resource,
                 Resource::Files
                     | Resource::Patch
+                    | Resource::FileText(..)
                     | Resource::FileThreads
                     | Resource::FileReplies(_)
             )
         });
         self.patch_transfer = None;
         self.patches.clear();
+        self.expansions.clear();
         self.patch_pages = 0;
         self.patch_bytes = 0;
         self.patch_finished = false;

@@ -7,6 +7,7 @@ enum RustBackendViewerFilesCodec {
     enum Reply {
         case bind
         case files
+        case fileText
         case checks(BackendXPCAddress)
         case patch(BackendXPCViewerPatchTransfers.Key)
         case conversation(RustBackendViewerConversationCodec.Reply)
@@ -23,6 +24,14 @@ enum RustBackendViewerFilesCodec {
     private struct FilesEnvelope: Decodable {
         struct Content: Decodable {
             struct Repository: Decodable { let pullRequest: PRDiffSnapshot }
+            let repository: Repository
+        }
+        let data: Content
+    }
+
+    private struct FileTextEnvelope: Decodable {
+        struct Content: Decodable {
+            struct Repository: Decodable { let object: BackendXPCFileText? }
             let repository: Repository
         }
         let data: Content
@@ -57,6 +66,10 @@ enum RustBackendViewerFilesCodec {
                 return (UInt32(GH_BRIDGE_VIEWER_CHECKS), bytes, .checks(operation.address))
             }
             return (UInt32(GH_BRIDGE_VIEWER_CATALOG), bytes, .files)
+        case .fileText(let path, let head):
+            try append(path, to: &bytes)
+            try append(head, to: &bytes)
+            return (UInt32(GH_BRIDGE_VIEWER_FILE_TEXT), bytes, .fileText)
         case .patchPage(let page, offset: 0):
             guard let address = operation.address.viewerAddress, (1...30).contains(page.number) else {
                 throw BackendXPCFailure.invalidMessage
@@ -104,6 +117,11 @@ enum RustBackendViewerFilesCodec {
             reference = nil
         }
         return BackendXPCViewerCheckPage(headRefOid: page.headRefOid, checks: page.checks, actionsReference: reference, rollupState: page.rollupState)
+    }
+
+    static func fileText(_ bytes: Data) throws -> BackendXPCFileText {
+        try BackendXPCCodec.decode(FileTextEnvelope.self, from: bytes, limit: Int(GH_BRIDGE_MAX_LARGE_BODY))
+            .data.repository.object ?? BackendXPCFileText()
     }
 
     static func patch(_ bytes: Data) throws -> Data {

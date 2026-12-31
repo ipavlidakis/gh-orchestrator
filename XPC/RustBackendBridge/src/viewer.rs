@@ -18,6 +18,7 @@ const PATCH: u32 = 2;
 const CLEAR: u32 = 3;
 const CHECKS: u32 = 4;
 const BIND_ADDRESS: u32 = 13;
+const FILE_TEXT: u32 = 21;
 const MAX_VIEWERS: usize = 32;
 pub(super) const FRESH_READS_INSTALL_FLAG: u64 = 1024;
 
@@ -202,6 +203,11 @@ impl Bridge {
                     bound.reads.request_patch(usize::from(number))
                         .and_then(|request| request.ok_or(ViewerError::InvalidPatchPage))
                 }
+            }
+            FILE_TEXT => {
+                let (Some(path), Some(head)) = (input.text(), input.text()) else { return INVALID };
+                if !input.0.is_empty() { return INVALID; }
+                bound.reads.request_file_text(path, head)
             }
             _ => return INVALID,
         };

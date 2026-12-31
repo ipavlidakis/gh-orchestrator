@@ -40,6 +40,17 @@ impl Selected {
         Some((a.min(b)..a.max(b) + 1, columns))
     }
 
+    /// The selection contains a line, and GitHub takes a comment on it. GitHub refuses a comment
+    /// that has a line from outside the patch.
+    fn takes_comment(&self, diff: &FileDiff, layout: &Layout, line: usize) -> bool {
+        let in_patch = |line| {
+            let mut rows = layout.cells(line).into_iter().flatten();
+            rows.all(|row| !diff.is_inserted(diff.rows[row]))
+        };
+        self.drawn(diff, layout)
+            .is_some_and(|(mut lines, _)| lines.contains(&line) && lines.all(in_patch))
+    }
+
     /// The selection as GitHub reads it, from the first line to the last one.
     fn selection(&self, diff: &FileDiff, layout: &Layout) -> Selection {
         let mut ends = [self.anchor, self.head];
@@ -97,6 +108,11 @@ impl NativeDiff {
         let Body::Diff(diff, layout) = &self.files[hit.file].body else {
             return None;
         };
+        // GitHub takes a comment only on a line of the patch.
+        let row = layout.cells(hit.line)[hit.column]?;
+        if diff.is_inserted(diff.rows[row]) {
+            return None;
+        }
         let columns = self.columns(diff, layout);
         let top = self.line_y(hit.file, layout.top(hit.line)) as f32;
         let left = columns.x(hit.column) + columns.gutter - BUTTON / 2.;
@@ -122,9 +138,7 @@ impl NativeDiff {
             let one_side = selected.anchor.0 == selected.head.0;
             selected.path == file.path
                 && (!one_side || selected.anchor.0 == address.0)
-                && selected
-                    .drawn(diff, layout)
-                    .is_some_and(|(lines, _)| lines.contains(&hit.line))
+                && selected.takes_comment(diff, layout, hit.line)
         };
         let line = Selected::new(file.path.clone(), [address; 2]);
         let selected = self.lines.as_ref().filter(includes);
@@ -179,6 +193,7 @@ impl NativeDiff {
 mod tests {
     use super::*;
     use Side::{Left, Right};
+    use pull_request_feature_core::native_diff::{Reveals, Toward};
 
     #[test]
     fn a_selection_goes_from_the_first_line_to_the_last_one() {
@@ -202,5 +217,22 @@ mod tests {
         let split = Layout::new(&diff, true);
         let drawn = selected.drawn(&diff, &split);
         assert_eq!(drawn, Some((0..2, [false, true])));
+    }
+
+    #[test]
+    fn a_comment_does_not_include_lines_from_outside_the_patch() {
+        let base = FileDiff::parse("@@ -2,2 +2,2 @@\n b\n-c\n+C").unwrap();
+        let mut reveals = Reveals::new();
+        reveals.entry(0).or_default().grow(Toward::All);
+        let diff = base.expanded("a\nb\nC\n", &reveals).unwrap();
+        for split in [false, true] {
+            let layout = Layout::new(&diff, split);
+            let line = layout.line_of(&diff, Right, 3).unwrap();
+            let takes = |start| {
+                let selected = Selected::new("a".into(), [(Right, start), (Right, 3)]);
+                selected.takes_comment(&diff, &layout, line)
+            };
+            assert_eq!([takes(1), takes(2)], [false, true]);
+        }
     }
 }

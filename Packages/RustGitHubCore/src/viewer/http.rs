@@ -119,7 +119,10 @@ impl ViewerReads {
     }
 
     fn check_pending_files_read(&self, request: &ViewerRequest) -> Result<(), ViewerError> {
-        if request.matches(self.files_pending.as_ref()) || self.patches.awaits(request) {
+        if request.matches(self.files_pending.as_ref())
+            || self.patches.awaits(request)
+            || self.texts_pending.iter().any(|pending| request.matches(Some(pending)))
+        {
             Ok(())
         } else {
             Err(ViewerError::UnexpectedReply)
@@ -138,6 +141,12 @@ impl ViewerReads {
             }
             ViewerRead::DiffRevision => {
                 self.confirm_patches(request, &pull_request(bytes, revision)?)?
+            }
+            ViewerRead::FileText { .. } => {
+                let head = graphql_data(bytes, |data| {
+                    field(pull_request_node(data)?, "headRefOid", string)
+                })?;
+                self.accept_file_text(request, &head)?
             }
             ViewerRead::Conversation => return Err(ViewerError::UnexpectedReply.into()),
         }
@@ -185,9 +194,35 @@ impl ViewerEndpoints {
             )
             .with_header("accept", "application/json")
             .with_maximum_response_bytes(PATCH_RESPONSE_BYTES),
+            ViewerRead::FileText { path, head } => self.file_text_request(address, path, head),
             ViewerRead::Conversation => return Err(ViewerError::UnexpectedReply),
         };
         Ok(request)
+    }
+
+    /// GraphQL `Repository.object` with a `commit:path` expression gives the `Blob` of the
+    /// file. The base repository also has the head commits of forks.
+    fn file_text_request(
+        &self,
+        address: &DashboardAddress,
+        path: &str,
+        head: &str,
+    ) -> ReadRequest {
+        let query = "query PRViewer($owner: String!, $name: String!, $number: Int!, \
+             $expression: String!) {\n  repository(owner: $owner, name: $name) { \
+             pullRequest(number: $number) { headRefOid } \
+             object(expression: $expression) { ... on Blob { byteSize isBinary isTruncated text } } }\n}";
+        self.graphql_with_cursor("pullRequestDiffFileText", query, None, |body| {
+            body.push_str("\"expression\":");
+            append_json_string(body, &format!("{head}:{path}"));
+            body.push_str(",\"name\":");
+            append_json_string(body, &address.repository);
+            body.push_str(",\"number\":");
+            body.push_str(&address.number.to_string());
+            body.push_str(",\"owner\":");
+            append_json_string(body, &address.owner);
+        })
+        .with_maximum_response_bytes(LARGE_RESPONSE_BYTES)
     }
 
     pub(super) fn catalog_request(

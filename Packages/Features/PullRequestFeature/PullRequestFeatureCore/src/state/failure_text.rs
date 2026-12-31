@@ -19,6 +19,7 @@ pub(super) fn error_text(resource: &Resource, error: &BackendFailure) -> String 
         }
         BackendFailure::Request { message, .. } => message.clone(),
         _ if *resource == Resource::Patch => "The diff could not be loaded.".into(),
+        _ if matches!(resource, Resource::FileText(..)) => "The lines could not be loaded.".into(),
         _ if *resource == Resource::FileThreads => {
             "File review threads could not be loaded.".into()
         }
