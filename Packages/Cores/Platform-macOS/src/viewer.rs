@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn gh_viewer_hide_footer(id: u64);
     fn gh_viewer_focus_footer(id: u64, backwards: bool);
     fn gh_viewer_focus_native(view: *mut c_void);
+    fn gh_viewer_web_conversation() -> bool;
     fn gh_viewer_digest(text: *const c_char, out: *mut u8);
     fn gh_viewer_relative_time(seconds: f64, out: *mut u8, capacity: usize);
     fn gh_viewer_thread_title(text: *const c_char, out: *mut u8, capacity: usize);
@@ -189,6 +190,13 @@ pub fn drop_card(viewer: u64, id: &str) {
 
 pub fn focus(window: &impl HasWindowHandle, id: u64, section: i32, backwards: bool) -> bool {
     unsafe { gh_viewer_focus(view(window), id, section, backwards) }
+}
+
+/// Whether the person asked for the web page of the Conversation with
+/// `defaults write com.ipavlidakis.GHOrchestrator ConversationPage web`.
+pub fn web_conversation() -> bool {
+    // SAFETY: Reads one user default. The callers are on the main thread.
+    unsafe { gh_viewer_web_conversation() }
 }
 
 pub fn focus_native(window: &impl HasWindowHandle) {
