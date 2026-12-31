@@ -11,8 +11,9 @@ Your GitHub pull requests in the macOS menu bar, or in the system tray on Window
 - Lists the pull requests you wrote and the ones that wait for your review.
 - Shows checks, GitHub Actions jobs and why a job failed.
 - Opens a pull request in its own window: conversation, checks and files changed.
-- Reviews with line comments, replies, reactions, labels and reviewers.
-- Merges, sets auto-merge, closes or converts to draft.
+- Shows the pictures in descriptions and comments.
+- Comments, replies, reacts, reviews with line comments and sets labels and reviewers.
+- Merges or sets auto-merge from the status card, closes or converts to draft.
 - Notifies you when a workflow job or another event you chose happens.
 
 ## Install
