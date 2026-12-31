@@ -277,6 +277,7 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         }),
         "viewer-report" => {
             record("window-count", &ids.len().to_string());
+            record("visible-count", &super::window_count(cx).to_string());
             for id in ids {
                 if let Some(handle) = handle(id, cx) {
                     handle.update(cx, |viewer, window, _| {
@@ -317,6 +318,15 @@ pub(crate) fn command(composition: &crate::Composition, line: &str, cx: &mut App
         }),
         "viewer-files" => with_last(&ids, cx, |id, cx| {
             update(id, cx, |view| view.state.select_section(Section::Files))
+        }),
+        "viewer-detach-tab" => with_last(&ids, cx, |id, cx| {
+            if let Some(handle) = handle(id, cx) {
+                handle
+                    .update(cx, |_, window, _| {
+                        gh_platform_macos::fixture::detach_tab(window)
+                    })
+                    .ok();
+            }
         }),
         "viewer-close" => with_last(&ids, cx, |id, cx| {
             if let Some(handle) = handle(id, cx) {

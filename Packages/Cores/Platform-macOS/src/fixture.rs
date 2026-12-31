@@ -12,6 +12,7 @@ unsafe extern "C" {
     fn gh_macos_fixture_order_out(view: *mut c_void);
     fn gh_macos_fixture_windows(choose: *const c_char);
     fn gh_macos_fixture_control(operation: i32);
+    fn gh_macos_fixture_detach_tab(view: *mut c_void);
 }
 
 pub fn status() {
@@ -40,6 +41,11 @@ pub fn focus() {
 
 pub fn order_out(window: &impl HasWindowHandle) {
     unsafe { gh_macos_fixture_order_out(view(window)) };
+}
+
+/// As dragging the tab of the window out of its tab bar.
+pub fn detach_tab(window: &impl HasWindowHandle) {
+    unsafe { gh_macos_fixture_detach_tab(view(window)) };
 }
 
 pub fn control(operation: i32) {
