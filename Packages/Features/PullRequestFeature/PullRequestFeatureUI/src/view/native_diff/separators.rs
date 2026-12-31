@@ -89,11 +89,11 @@ impl NativeDiff {
         self.styles.remove(path);
         // The selection counts the drawn lines.
         self.text.take_if(|text| text.path == *path);
-        let (split, hide) = (self.split, self.hide_whitespace);
+        let (split, hide, wrap) = (self.split, self.hide_whitespace, self.wrap_view());
         self.arrange(|view| {
             if let Some(parsed) = view.parsed.get_mut(path) {
                 let opened = view.opened.get(path).and_then(Opened::lines);
-                parsed.lay_out(split, hide, opened);
+                parsed.lay_out(split, hide, wrap, opened);
             }
         });
         if let Some((index, address, rest)) = anchor

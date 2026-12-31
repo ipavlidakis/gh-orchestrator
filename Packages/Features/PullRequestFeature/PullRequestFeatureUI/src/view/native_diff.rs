@@ -119,6 +119,7 @@ pub struct NativeDiff {
     /// Shows the old file beside the new one.
     split: bool,
     hide_whitespace: bool,
+    wrap: bool,
     allows_viewed: bool,
     allows_comments: bool,
     /// The changes of the host.
@@ -155,6 +156,7 @@ impl Viewer {
             .clone();
         view.update(cx, |view, cx| {
             view.set_layout(self.style == "split", self.hide_whitespace);
+            view.set_wrap(self.wrap);
             view.writes = self.host.writes;
             // One commit has no Viewed and no comments on lines.
             if self.state.commits.choice.is_some() {
@@ -191,6 +193,7 @@ impl NativeDiff {
             stamp: None,
             split: false,
             hide_whitespace: false,
+            wrap: false,
             allows_viewed: false,
             allows_comments: false,
             writes: crate::host::Writes::ALL,
@@ -426,7 +429,8 @@ impl NativeDiff {
     /// Moves the code of one file sideways.
     fn pan(&mut self, index: usize, x: f32, cx: &mut Context<Self>) {
         let width = f32::from(self.bounds.size.width);
-        if let Some(parsed) = self.parsed.get_mut(&self.files[index].path)
+        if !self.wrap
+            && let Some(parsed) = self.parsed.get_mut(&self.files[index].path)
             && let Some((diff, layout)) = &parsed.diff
         {
             let end = columns::Columns::new(diff, layout, width).end(diff);

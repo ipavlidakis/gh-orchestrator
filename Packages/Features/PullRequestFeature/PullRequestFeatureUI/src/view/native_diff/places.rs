@@ -17,6 +17,34 @@ impl NativeDiff {
         if (self.split, self.hide_whitespace) == (split, hide_whitespace) {
             return;
         }
+        self.relayout(|view| {
+            // Hidden whitespace changes move the rows, so nothing that counts them stays.
+            if view.hide_whitespace != hide_whitespace {
+                view.hide_whitespace = hide_whitespace;
+                view.cards.keep_lines = hide_whitespace;
+                view.styles = Default::default();
+                view.lines = None;
+            }
+            view.split = split;
+            view.text = None;
+        });
+    }
+
+    /// Breaks long lines or not, and keeps the line at the top of the view.
+    pub(super) fn set_wrap(&mut self, wrap: bool) {
+        if self.wrap != wrap {
+            self.relayout(|view| view.wrap = wrap);
+        }
+    }
+
+    /// The width of the view for the breaks, if lines break. The first frame has no width yet.
+    pub(super) fn wrap_view(&self) -> Option<f32> {
+        let width = f32::from(self.bounds.size.width);
+        (self.wrap && width > 0.).then_some(width)
+    }
+
+    /// Lays out all diffs again after a change of their columns. The line at the top stays.
+    pub(super) fn relayout(&mut self, change: impl FnOnce(&mut Self)) {
         let top = self.file_at(self.scroll).and_then(|index| {
             let place = self.files[index].place(self.scroll - self.tops[index]);
             let (Body::Diff(diff, layout), cards::Place::Line(y)) =
@@ -30,26 +58,21 @@ impl NativeDiff {
                 .or(layout.address(diff, line, 1))?;
             Some((index, address, y - f64::from(layout.top(line))))
         });
-        // Hidden whitespace changes move the rows, so nothing that counts them stays.
-        if self.hide_whitespace != hide_whitespace {
-            self.hide_whitespace = hide_whitespace;
-            self.cards.keep_lines = hide_whitespace;
-            self.styles = Default::default();
-            self.lines = None;
-        }
-        self.split = split;
-        self.text = None;
+        change(self);
+        let (split, hide, wrap) = (self.split, self.hide_whitespace, self.wrap_view());
         self.arrange(|view| {
             for (path, parsed) in &mut view.parsed {
                 parsed.left = 0.;
                 let opened = view.opened.get(path).and_then(Opened::lines);
-                parsed.lay_out(split, hide_whitespace, opened);
+                parsed.lay_out(split, hide, wrap, opened);
             }
         });
         if let Some((index, (side, number), rest)) = top
             && let Body::Diff(diff, layout) = &self.files[index].body
             && let Some(line) = layout.line_of(diff, side, number)
         {
+            // The line can have fewer visual lines now.
+            let rest = rest.min(f64::from(layout.line_height(line) - 1.));
             self.scroll += self.line_y(index, layout.top(line)) - HEADER + rest;
         }
     }

@@ -4,7 +4,7 @@
 use super::{Body, FILE_GAP, HEADER, INSET, MESSAGE, NativeDiff};
 use gh_design_system::Palette;
 use gpui::{AnyElement, Context, Role, SharedString, Window, accesskit, div, prelude::*, px};
-use pull_request_feature_core::native_diff::{LINE_HEIGHT, Layout, Row, RowKind};
+use pull_request_feature_core::native_diff::{LINE_HEIGHT, Row, RowKind};
 
 impl NativeDiff {
     /// The controls of the visible files. The code below them is drawn by one element.
@@ -134,7 +134,7 @@ impl NativeDiff {
             let (top, bottom) = (area.start.max((HEADER - body) as f32), area.end);
             for band in layout.bands_in(top, bottom) {
                 let band = &layout.bands[band];
-                for line in Layout::lines_in(band, top, bottom) {
+                for line in layout.lines_in(band, top, bottom) {
                     let y = body + f64::from(layout.top(line));
                     for (column, row) in layout.cells(line).into_iter().enumerate() {
                         let Some(row) = row else { continue };
@@ -142,7 +142,8 @@ impl NativeDiff {
                         let number = number.map_or(0, |(_, number)| number);
                         let text = spoken(diff.rows[row], number, diff.line(diff.rows[row]));
                         let x = columns.x(column).into();
-                        let text = node(text, x, y, columns.width.into(), LINE_HEIGHT.into());
+                        let height = layout.line_height(line).into();
+                        let text = node(text, x, y, columns.width.into(), height);
                         lines.push(((file.path.clone(), line * 3 + column), text));
                     }
                 }

@@ -18,6 +18,7 @@ impl Viewer {
             entries: vec![
                 item("unified", "Unified diff", self.style == "unified"),
                 item("split", "Split diff", self.style == "split"),
+                item("wrap", "Wrap lines", self.wrap),
                 MenuEntry::Separator,
                 item(
                     "whitespace",
@@ -44,6 +45,11 @@ impl Viewer {
         match choice {
             "unified" if self.style != "unified" => self.style = "unified",
             "split" if self.style != "split" => self.style = "split",
+            // The diff lays out its own lines again, so its files stay as they are.
+            "wrap" => {
+                self.wrap = !self.wrap;
+                return true;
+            }
             "whitespace" => self.hide_whitespace = !self.hide_whitespace,
             "tests" => self.sidebar.set_hide_tests(!self.sidebar.hides_tests()),
             "collapse" | "expand" => {

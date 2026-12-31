@@ -3,7 +3,7 @@ use super::{
     Body, HEADER, INSET, NativeDiff, Theme,
     columns::{Columns, advance},
     highlight::RowStyle,
-    line::Display,
+    line::{Display, parts},
     styles::part_start,
     text::{Text, visible},
 };
@@ -81,7 +81,7 @@ impl NativeDiff {
             let lang = self.parsed[&file.path].lang;
             let (top, bottom) = (lines.start, lines.end);
             for hunk in layout.bands_in(top, bottom) {
-                let lines = Layout::lines_in(&layout.bands[hunk], top, bottom);
+                let lines = layout.lines_in(&layout.bands[hunk], top, bottom);
                 let rows = lines.flat_map(|line| layout.cells(line)).flatten();
                 styles.request((&file.path, lang), diff, hunk, rows, cx);
             }
@@ -178,16 +178,15 @@ impl NativeDiff {
         }
         for index in layout.bands_in(area.top, area.bottom) {
             let (hunk, band) = (&diff.hunks[index], &layout.bands[index]);
-            let lines = Layout::lines_in(band, area.top, area.bottom);
-            let y = |line: usize| {
-                area.origin.y + band.top + (line - band.lines.start) as f32 * LINE_HEIGHT
-            };
+            let lines = layout.lines_in(band, area.top, area.bottom);
+            let y = |line: usize| area.origin.y + layout.top(line);
             for column in 0..columns.count {
                 let cells: Vec<_> = lines
                     .clone()
                     .map(|line| Cell {
                         row: layout.cells(line)[column].map(|row| diff.rows[row]),
                         number: layout.address(diff, line, column).map(|(_, number)| number),
+                        height: layout.line_height(line),
                         selected: area.selected.as_ref().is_some_and(|(lines, columns)| {
                             columns[column] && lines.contains(&line)
                         }),
@@ -221,6 +220,7 @@ impl NativeDiff {
                             area,
                             row,
                             y(line),
+                            layout.wrap(),
                             code,
                             (style, selected),
                             &face,
@@ -240,12 +240,15 @@ struct Cell {
     row: Option<Row>,
     number: Option<u32>,
     selected: bool,
+    height: f32,
 }
 
 /// Draws the backgrounds and the numbers of cells of one kind.
 fn paint_block(area: &Area, cells: &[Cell], at: Point<f32>, window: &mut Window, cx: &mut App) {
     let (theme, columns, gutter) = (area.theme, area.columns, area.columns.gutter);
-    let height = cells.len() as f32 * LINE_HEIGHT;
+    let height = cells.iter().map(|cell| cell.height).sum();
+    // A wrapped line can be much taller than the view.
+    let seen = area.origin.y + area.top..area.origin.y + area.bottom;
     let Some(row) = cells[0].row else {
         let place = rectangle(at.x + gutter, at.y, columns.width - gutter, height);
         let hatch = gpui::pattern_slash(theme.hatch, 1.4, 6.6);
@@ -269,7 +272,9 @@ fn paint_block(area: &Area, cells: &[Cell], at: Point<f32>, window: &mut Window,
     if row.kind == RowKind::Addition {
         paint(0., 4., theme.addition.mark);
     } else if row.kind == RowKind::Deletion {
-        for stripe in 0..(height / 4.) as usize {
+        let first = ((seen.start - at.y) / 4.).max(0.) as usize;
+        let end = ((seen.end - at.y).min(height) / 4.).max(0.) as usize;
+        for stripe in first..end {
             let y = at.y + stripe as f32 * 4.;
             window.paint_quad(fill(rectangle(at.x, y, 4., 2.), theme.deletion.mark));
         }
@@ -278,13 +283,15 @@ fn paint_block(area: &Area, cells: &[Cell], at: Point<f32>, window: &mut Window,
         true => theme.selected_number,
         false => side.map_or(theme.number, |side| side.mark),
     };
-    for (index, number) in cells.iter().map(|cell| cell.number).enumerate() {
-        let Some(number) = number else { continue };
+    let mut top = at.y;
+    for cell in cells {
+        let y = top;
+        top += cell.height;
+        let Some(number) = cell.number else { continue };
         let text = number.to_string();
         let x = at.x + gutter - 2. - (text.len() + 1) as f32 * advance();
         let runs = [(text.len(), color.into())];
         let line = shape(text, &runs, &font(family::monospace()), window);
-        let y = at.y + index as f32 * LINE_HEIGHT;
         draw(&line, point(px(x), px(y)), window, cx);
     }
 }
@@ -294,25 +301,62 @@ fn paint_code(
     area: &Area,
     row: usize,
     y: f32,
+    wrap: Option<usize>,
     code: Bounds<Pixels>,
     (style, selected): (Option<&RowStyle>, Option<(Range<usize>, bool)>),
     face: &Font,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let (diff, theme) = (area.diff, area.theme);
+    let diff = area.diff;
     let row = diff.rows[row];
     let source = diff.line(row);
     if source.is_empty() && selected.is_none() {
         return;
     }
-    let display = Display::new(source, visible(&area.columns, area.left));
-    let selected = selected.map(|(range, more)| {
-        (
-            display.position(range.start)..display.position(range.end),
-            more,
-        )
-    });
+    // The drawn parts of the line: the whole line, or its visual lines.
+    let parts = match wrap {
+        None => vec![(
+            0..source.len(),
+            Display::new(source, visible(&area.columns, area.left)),
+        )],
+        Some(width) => parts(source, width),
+    };
+    let count = parts.len();
+    for (index, (bytes, display)) in parts.into_iter().enumerate() {
+        let y = y + index as f32 * LINE_HEIGHT;
+        let seen = area.origin.y + area.top - LINE_HEIGHT..area.origin.y + area.bottom;
+        if count > 1 && !seen.contains(&y) {
+            continue;
+        }
+        // The line break is after the last part.
+        let selected = selected.as_ref().and_then(|(range, more)| {
+            let (from, to) = (range.start.max(bytes.start), range.end.min(bytes.end));
+            let more = *more && index + 1 == count;
+            (from < to || more && from <= to)
+                .then(|| (display.position(from)..display.position(to), more))
+        });
+        let at = point(
+            f32::from(code.origin.x) + advance() - area.left + display.column as f32 * advance(),
+            y,
+        );
+        paint_part(area, row, display, (style, selected), at, face, window, cx);
+    }
+}
+
+/// Draws one visual line with its backgrounds.
+#[expect(clippy::too_many_arguments, reason = "one call for each drawn part")]
+fn paint_part(
+    area: &Area,
+    row: Row,
+    display: Display,
+    (style, selected): (Option<&RowStyle>, Option<(Range<usize>, bool)>),
+    Point { x, y }: Point<f32>,
+    face: &Font,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let theme = area.theme;
     let mut runs: Vec<(usize, Hsla)> = Vec::new();
     let mut end = 0;
     for span in style.iter().flat_map(|style| &style.spans) {
@@ -332,7 +376,6 @@ fn paint_code(
         theme.text
     };
     runs.push((display.text.len() - end, plain));
-    let x = f32::from(code.origin.x) + advance() - area.left + display.column as f32 * advance();
     let words = style.map_or(&[][..], |style| &style.words);
     let word = if row.kind == RowKind::Deletion {
         theme.deletion.word
@@ -342,6 +385,7 @@ fn paint_code(
     let text: Vec<_> = words
         .iter()
         .map(|range| display.position(range.start)..display.position(range.end))
+        .filter(|range| !range.is_empty())
         .collect();
     let line = shape(display.text, &runs, face, window);
     for range in text {

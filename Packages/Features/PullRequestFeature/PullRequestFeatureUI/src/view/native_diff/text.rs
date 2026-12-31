@@ -2,7 +2,7 @@
 use super::{
     Body, NativeDiff,
     columns::{Columns, advance},
-    line::Display,
+    line::{Display, parts},
     paint::shape,
     pointer::Hit,
 };
@@ -94,7 +94,15 @@ impl NativeDiff {
         };
         let columns = self.columns(diff, layout);
         let left = self.parsed[&file.path].left;
-        let display = Display::new(diff.line(diff.rows[row]), visible(&columns, left));
+        let text = diff.line(diff.rows[row]);
+        let display = match layout.wrap() {
+            None => Display::new(text, visible(&columns, left)),
+            Some(width) => match parts(text, width).into_iter().nth(hit.part) {
+                Some((_, display)) => display,
+                // Below the end of the shorter side of a pair.
+                None => return (hit.line, text.len()),
+            },
+        };
         let x = hit.x - columns.gutter - advance() + left - display.column as f32 * advance();
         let runs = [(display.text.len(), self.theme.text)];
         let line = shape(

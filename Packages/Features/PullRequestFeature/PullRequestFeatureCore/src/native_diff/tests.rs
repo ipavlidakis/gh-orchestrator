@@ -44,7 +44,7 @@ fn separators_count_the_skipped_lines_and_move_the_rows() {
     assert_eq!(layout.bands[1].top, 40. + 40. + 48.);
     assert_eq!(layout.height, layout.bands[2].top + 40. + GAP);
     assert_eq!(layout.bands_in(0., 41.), 0..1);
-    assert_eq!(Layout::lines_in(&layout.bands[0], 60., 61.), 1..2);
+    assert_eq!(layout.lines_in(&layout.bands[0], 60., 61.), 1..2);
     assert_eq!(layout.bands_in(layout.height, layout.height + 9.), 3..3);
     let lines = [39., 40., 79., 80., 128.].map(|y| layout.line_at(y));
     assert_eq!(lines, [None, Some(0), Some(1), None, Some(2)]);

@@ -9,7 +9,7 @@ use crate::view::conversation_native::CommentMenu;
 use folds::Fold;
 pub(super) use folds::Jump;
 use gpui::{Bounds, Context, Pixels, SharedString, Window, fill, point, px, size};
-use pull_request_feature_core::{document, native_diff::LINE_HEIGHT, review::Side, state::State};
+use pull_request_feature_core::{document, review::Side, state::State};
 use serde_json::Value;
 use std::{collections::BTreeMap, ops::Range};
 
@@ -127,7 +127,7 @@ impl Cards {
                 let below = match body {
                     Body::Diff(diff, layout) if anchor.line > 0 => layout
                         .line_of(diff, anchor.side, anchor.line)
-                        .map(|line| layout.top(line) + LINE_HEIGHT),
+                        .map(|line| layout.top(line) + layout.line_height(line)),
                     _ => None,
                 };
                 (below.is_some() || !anchor.line_only || self.keep_lines).then(|| Slot {

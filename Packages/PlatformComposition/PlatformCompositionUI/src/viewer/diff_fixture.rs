@@ -98,7 +98,7 @@ pub(super) fn response(read: &Read, standard: &Value) -> Option<Value> {
                 response = page(data.threads.clone(), None);
             }
             // The comments of a thread of the data file are its replies.
-            Resource::FileReplies(ref id) | Resource::Replies(ref id) => {
+            Resource::FileReplies(id) | Resource::Replies(id) => {
                 let thread = data.threads.iter().find(|row| row["id"] == id.as_str())?;
                 response = thread["comments"].clone();
             }
