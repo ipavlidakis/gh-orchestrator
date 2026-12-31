@@ -348,6 +348,11 @@ fn mutation_request(endpoints: &ViewerEndpoints, edit: &Edit) -> ViewerWritePost
             "pullRequestReviewCommentId",
             "pullRequestReviewComment",
         ),
+        ViewerCommentKind::ReviewBody => (
+            "updatePullRequestReview",
+            "pullRequestReviewId",
+            "pullRequestReview",
+        ),
     };
     let fields = edit.target.kind.fields();
     let query = format!(

@@ -164,6 +164,7 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
             let mut bytes = vec![match target["kind"].as_str() {
                 Some("IssueComment") => 0,
                 Some("PullRequestReviewComment") => 1,
+                Some("PullRequestReview") => 2,
                 _ => return Err("invalidMessage"),
             }];
             append(&mut bytes, &target["id"])?;

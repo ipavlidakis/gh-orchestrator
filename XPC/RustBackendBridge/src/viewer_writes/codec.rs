@@ -72,6 +72,7 @@ pub(super) fn decode(
             let kind = match input.byte()? {
                 0 => ViewerCommentKind::Issue,
                 1 => ViewerCommentKind::Review,
+                2 => ViewerCommentKind::ReviewBody,
                 _ => return None,
             };
             let target = ViewerCommentTarget {

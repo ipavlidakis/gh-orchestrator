@@ -3,6 +3,8 @@
 
 #![cfg(unix)]
 
+#[path = "viewer_writes/review_body.rs"]
+mod review_body;
 mod support;
 #[path = "viewer_writes/table.rs"]
 mod table;

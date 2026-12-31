@@ -50,6 +50,8 @@ extension GitHubClient {
     }
 
     private func freshPullRequestComment(_ target: PRCommentTarget) async throws -> PRComment {
+        // A review body changes only in the Rust runtime; this client has no mutation for it.
+        guard target.kind != .reviewBody else { throw PRActionRejection.unavailableComment }
         struct Variables: Encodable { let id: String }
         struct Result: Decodable { let node: Node? }
         struct Node: Decodable {

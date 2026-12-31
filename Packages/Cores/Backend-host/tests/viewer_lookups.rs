@@ -108,6 +108,23 @@ fn the_comment_read_answers_the_comment_as_it_is_now() {
 }
 
 #[test]
+fn the_comment_read_also_reads_a_review_body() {
+    let mut node = comment("- [x] done");
+    node["__typename"] = "PullRequestReview".into();
+    let target = json!({"id": "c", "pullRequestID": "pr", "kind": "PullRequestReview"});
+    let gh = FakeGh::new();
+    let mut run = Run::new(&gh, WAIT);
+    let scope = run.viewer();
+    summary(&mut run, scope);
+    run.answer(json!({"data": {"node": node}}));
+    let outcome = run.send(
+        scope,
+        wire::request(&address(), "comment", json!({"_0": target})),
+    );
+    assert!(outcome.success, "{outcome:?}");
+}
+
+#[test]
 fn the_viewed_read_answers_the_state_of_one_loaded_file() {
     for (state, viewed) in [("VIEWED", true), ("UNVIEWED", false)] {
         let gh = FakeGh::new();

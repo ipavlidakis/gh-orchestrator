@@ -4,6 +4,15 @@ use crate::review::{
     Action, Attempt, Deletion, EditedText, LifecycleChange, Target, TaskEdit, tasks,
 };
 
+/// The kind of an activity row whose body can hold task boxes to press.
+fn task_comment_kind(kind: &str) -> Option<CommentKind> {
+    match kind {
+        "IssueComment" => Some(CommentKind::IssueComment),
+        "PullRequestReview" => Some(CommentKind::PullRequestReview),
+        _ => None,
+    }
+}
+
 impl State {
     /// The comment in the active section, if GitHub says the viewer wrote it and may delete it.
     pub(super) fn deletable_comment(&self, id: &str) -> Option<Deletion> {
@@ -178,7 +187,7 @@ impl State {
         }
         self.activity.rows.iter().any(|comment| {
             comment.id == row
-                && comment.kind == "IssueComment"
+                && task_comment_kind(&comment.kind).is_some()
                 && comment.viewer_can_update == Some(true)
         }) || self
             .replies
@@ -257,7 +266,7 @@ impl State {
         } else if let Some(comment) = self.activity.rows.iter().find(|comment| comment.id == row) {
             (
                 &comment.body,
-                Some(target(CommentKind::IssueComment)),
+                Some(target(task_comment_kind(&comment.kind)?)),
                 comment.last_edited_at,
             )
         } else {

@@ -4,6 +4,16 @@ use super::{
     super::model::{Row, RowKind},
     *,
 };
+use crate::{
+    commands::Commands,
+    host::drawn_host,
+    view::{
+        Viewer,
+        native_diff::tests::{answer, test_commands},
+    },
+};
+use gh_presentation::Link;
+use pull_request_feature_core::state::State;
 
 fn source(id: &str, kind: RowKind, parent: Option<&str>, open: bool) -> Source {
     Source {
@@ -181,4 +191,42 @@ fn view_all_activity_returns_to_the_reading_place(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| view.show(&all, false, cx));
     cx.run_until_parked();
     view.read_with(cx, |view, _| assert_eq!(top(view), read));
+}
+
+#[gpui::test]
+fn the_task_box_of_a_review_sends_the_task(cx: &mut TestAppContext) {
+    let sent = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = sent.clone();
+    cx.update(|cx| {
+        cx.set_global(Commands {
+            native_host: drawn_host(),
+            set_task: Rc::new(move |_, task, _| seen.borrow_mut().push(task.to_owned())),
+            ..test_commands()
+        })
+    });
+    let link = Link::parse("https://github.com/octo-labs/workbench/pull/42").unwrap();
+    let mut state = State::new(link);
+    answer(&mut state, "h1", None);
+    let review = &mut state.activity.rows[0];
+    review.kind = "PullRequestReview".into();
+    review.body = "- [ ] Start the next round now".into();
+    review.body_html =
+        Some("<ul><li><input type=\"checkbox\"> Start the next round now</li></ul>".into());
+    review.viewer_can_update = Some(true);
+    let id = review.id.clone();
+    let (viewer, cx) = cx.add_window_view(|_, cx| {
+        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, document, footer, drawn_host())
+    });
+    cx.run_until_parked();
+    let view = viewer.read_with(cx, |viewer, _| {
+        viewer.conversation_view.as_ref().unwrap().1.clone()
+    });
+    view.update(cx, |view, cx| {
+        let card = view.keys.iter().position(|key| key.name() == id).unwrap();
+        let text = *view.bodies[card].tasks.keys().next().expect("a task box");
+        view.press_task(card, text, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(*sent.borrow(), [format!("0:true:0:{id}")]);
 }

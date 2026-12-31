@@ -50,6 +50,8 @@ pub struct ViewerCommentTarget {
 pub enum ViewerCommentKind {
     Issue,
     Review,
+    /// The body of a review itself.
+    ReviewBody,
 }
 
 impl ViewerCommentKind {
@@ -57,6 +59,7 @@ impl ViewerCommentKind {
         match self {
             Self::Issue => "IssueComment",
             Self::Review => "PullRequestReviewComment",
+            Self::ReviewBody => "PullRequestReview",
         }
     }
 
@@ -64,6 +67,8 @@ impl ViewerCommentKind {
         match self {
             Self::Issue => issue_comment_fields!(),
             Self::Review => review_comment_fields!(),
+            // No delete authority: the app does not delete a review.
+            Self::ReviewBody => concat!(comment_fields!(), " viewerCanUpdate lastEditedAt"),
         }
     }
 }

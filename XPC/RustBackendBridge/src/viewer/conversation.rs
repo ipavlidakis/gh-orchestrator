@@ -107,6 +107,7 @@ impl<'a> Read<'a> {
                 kind: match input.byte()? {
                     0 => ViewerCommentKind::Issue,
                     1 => ViewerCommentKind::Review,
+                    2 => ViewerCommentKind::ReviewBody,
                     _ => return None,
                 },
                 id: input.text()?.into(),

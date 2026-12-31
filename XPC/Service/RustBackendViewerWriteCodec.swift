@@ -24,7 +24,11 @@ enum RustBackendViewerWriteCodec {
             try encode(revision, to: &bytes)
             route = (UInt32(GH_BRIDGE_VIEWER_WRITE_FILE), .fileViewed)
         case .updateComment(let target, let body, let version):
-            bytes.append(target.kind == .issue ? 0 : 1)
+            switch target.kind {
+            case .issue: bytes.append(0)
+            case .review: bytes.append(1)
+            case .reviewBody: bytes.append(2)
+            }
             try text(target.id, to: &bytes)
             try text(target.pullRequestID, to: &bytes)
             try text(body, to: &bytes)

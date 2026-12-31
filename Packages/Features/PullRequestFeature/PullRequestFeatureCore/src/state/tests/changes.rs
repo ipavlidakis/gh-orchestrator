@@ -5,6 +5,9 @@ use crate::{
     sheet::sheet,
 };
 
+#[path = "review_tasks.rs"]
+mod review_tasks;
+
 /// Both sections loaded, with the reply and one top-level comment written by the viewer.
 fn loaded(suffix: &str) -> State {
     let mut state = open(suffix);

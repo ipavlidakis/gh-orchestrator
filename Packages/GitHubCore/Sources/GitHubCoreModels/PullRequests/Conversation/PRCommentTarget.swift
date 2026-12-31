@@ -4,6 +4,8 @@ public struct PRCommentTarget: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case issue = "IssueComment"
         case review = "PullRequestReviewComment"
+        /// The body of a review. Only the Rust runtime edits it.
+        case reviewBody = "PullRequestReview"
     }
 
     public let id: String

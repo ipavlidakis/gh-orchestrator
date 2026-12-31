@@ -153,7 +153,8 @@ fn summary_and_activity_enter_on_demand_and_route_out_of_order() {
     assert_eq!(review.body, "");
     assert_eq!(review.state.as_deref(), Some("COMMENTED"));
     assert_eq!(review.review_comment_count, Some(4));
-    assert!(!review.can_edit());
+    // A review without the right to change it.
+    assert!(!review.can_edit() && !review.can_delete());
     assert_eq!(commit.body, "Update source");
     assert_eq!(commit.author.as_ref().unwrap().login, "Commit Author");
     assert_eq!(
@@ -219,6 +220,20 @@ fn summary_and_activity_enter_on_demand_and_route_out_of_order() {
     );
     assert!(!requests.nodes[3].is_team && requests.nodes[3].requested_reviewer.is_none());
     assert_eq!(f.wire.0.borrow().sent.len(), 2);
+}
+
+#[test]
+fn a_review_that_the_viewer_may_update_can_be_edited_and_not_deleted() {
+    let mut f = Fixture::new();
+    subscribe(&mut f, FIRST);
+    let response = String::from_utf8_lossy(ACTIVITY_RESPONSE).replace(
+        r#""id":"R1","#,
+        r#""id":"R1", "viewerCanUpdate":true, "lastEditedAt":"2026-10-10T00:00:04Z","#,
+    );
+    let page = activity(last(&mut f, response.as_bytes()).unwrap());
+    let review = &page.nodes[1];
+    assert!(review.can_edit() && !review.can_delete());
+    assert_eq!(review.last_edited_at, Fields.date("2026-10-10T00:00:04Z"));
 }
 
 #[test]
