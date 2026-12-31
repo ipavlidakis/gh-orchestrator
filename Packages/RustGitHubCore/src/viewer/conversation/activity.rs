@@ -12,7 +12,7 @@ pub(super) const FIELDS: &str = "timelineItems(first: 50, after: $after, itemTyp
   nodes {
     __typename
   ... on IssueComment { id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } authorAssociation viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } viewerDidAuthor viewerCanDelete viewerCanUpdate lastEditedAt }
-    ... on PullRequestReview { id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } authorAssociation viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } submittedAt state comments { totalCount } }
+    ... on PullRequestReview { id body bodyHTML url createdAt author { login avatarUrl(size: 56) url } authorAssociation viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } submittedAt state comments { totalCount } viewerCanUpdate lastEditedAt }
     ... on PullRequestCommit { commit { oid messageHeadline committedDate url author { name avatarUrl(size: 56) user { login avatarUrl(size: 56) url } } } }
     ... on MergedEvent { id createdAt actor { login avatarUrl(size: 56) url } }
     ... on ClosedEvent { id createdAt actor { login avatarUrl(size: 56) url } }
@@ -51,7 +51,8 @@ pub struct ViewerActivity {
 
 impl ViewerActivity {
     pub fn can_edit(&self) -> bool {
-        self.kind == "IssueComment" && self.viewer_can_update == Some(true)
+        matches!(self.kind.as_str(), "IssueComment" | "PullRequestReview")
+            && self.viewer_can_update == Some(true)
     }
 
     pub fn can_delete(&self) -> bool {

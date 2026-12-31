@@ -277,6 +277,8 @@ pub struct LifecycleStatus {
 pub enum CommentKind {
     IssueComment,
     PullRequestReviewComment,
+    /// The body of a review, which only a task box changes.
+    PullRequestReview,
 }
 
 /// The comment one edit changes.

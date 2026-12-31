@@ -6,6 +6,8 @@ use super::*;
 mod merge;
 #[path = "metadata.rs"]
 mod metadata;
+#[path = "review_body.rs"]
+mod review_body;
 
 const ORDINARY: usize = 256 * 1024;
 const LARGE: usize = 4 * 1024 * 1024;

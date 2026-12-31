@@ -90,7 +90,11 @@ enum RustBackendViewerConversationCodec {
             try append(expected.headRefOid, to: &bytes)
             return (UInt32(GH_BRIDGE_VIEWER_FILE_VIEWED), bytes, .fileViewed)
         case .comment(let target) where freshReads:
-            bytes.append(target.kind == .issue ? 0 : 1)
+            switch target.kind {
+            case .issue: bytes.append(0)
+            case .review: bytes.append(1)
+            case .reviewBody: bytes.append(2)
+            }
             try append(target.id, to: &bytes)
             try append(target.pullRequestID, to: &bytes)
             return (UInt32(GH_BRIDGE_VIEWER_COMMENT), bytes, .comment)

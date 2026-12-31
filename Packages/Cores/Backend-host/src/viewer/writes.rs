@@ -129,6 +129,7 @@ pub(crate) fn operation(operation: &Value) -> Result<(u32, Vec<u8>, Reply), &'st
             input.0.push(match target["kind"].as_str() {
                 Some("IssueComment") => 0,
                 Some("PullRequestReviewComment") => 1,
+                Some("PullRequestReview") => 2,
                 _ => return Err(INVALID),
             });
             input.text(&target["id"])?;

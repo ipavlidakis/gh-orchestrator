@@ -68,6 +68,53 @@ fn issue_and_review_edits_match_swift_requests_and_confirm_the_full_typed_commen
 }
 
 #[test]
+fn a_review_body_is_read_before_its_one_post_and_asks_for_no_delete_right() {
+    let kind = ViewerCommentKind::ReviewBody;
+    let mut f = Fixture::new();
+    for (offset, current, error) in [
+        (
+            0,
+            before(kind).replace("\"viewerCanUpdate\": true", "\"viewerCanUpdate\": false"),
+            CommentEditFailure::UnavailableComment,
+        ),
+        (
+            1,
+            before(kind).replace("Cafe\\u0301", "Other"),
+            CommentEditFailure::StaleComment,
+        ),
+    ] {
+        let preflight = begin(&mut f, edit(COMMAND + offset, kind)).preflight.unwrap();
+        let completion = f.last_reply(200, &current);
+        assert_eq!(
+            submit(&mut f, preflight, completion, VIEWER).err(),
+            Some(error)
+        );
+    }
+    assert!(f.posts.is_empty());
+
+    let sent = start_edit(&mut f, COMMAND + 2, kind);
+    let query = f.last_request_body();
+    assert!(query.contains("... on PullRequestReview {"), "{query}");
+    assert!(!query.contains("viewerCanDelete"), "{query}");
+    let post = f.posts.last().unwrap();
+    assert_eq!(post.operation, "updatePullRequestReview");
+    let body = std::str::from_utf8(&post.body).unwrap();
+    assert!(
+        body.contains("updatePullRequestReview(input: {pullRequestReviewId: $id, body: $body})"),
+        "{body}"
+    );
+    assert!(body.contains("comment: pullRequestReview {"), "{body}");
+    let result = finish(
+        &mut f,
+        sent,
+        Ok(response(200, &for_kind(AFTER, kind))),
+        VIEWER,
+    );
+    assert_eq!(confirmed(terminal(result)).body, BODY);
+    assert_eq!(f.posts.len(), 1);
+}
+
+#[test]
 fn already_applied_takes_precedence_over_the_permission_and_draft_baseline() {
     let mut f = Fixture::new();
     for (offset, kind) in [ViewerCommentKind::Issue, ViewerCommentKind::Review]
@@ -376,6 +423,7 @@ fn edit(id: u128, kind: ViewerCommentKind) -> CommentEditCommand<'static> {
             id: match kind {
                 ViewerCommentKind::Issue => "IC_fixture_1",
                 ViewerCommentKind::Review => "PRRC_fixture_2",
+                ViewerCommentKind::ReviewBody => "PRR_fixture_3",
             }
             .into(),
             pull_request_id: "fixture-pr".into(),
@@ -395,6 +443,9 @@ fn for_kind(body: &str, kind: ViewerCommentKind) -> String {
         ViewerCommentKind::Review => body
             .replace("IC_fixture_1", "PRRC_fixture_2")
             .replace("\"pullRequest\":", "\"__typename\": \"PullRequestReviewComment\", \"pullRequestReview\": {\"id\": \"review-fixture\"}, \"pullRequest\":"),
+        ViewerCommentKind::ReviewBody => body
+            .replace("IC_fixture_1", "PRR_fixture_3")
+            .replace("\"pullRequest\":", "\"__typename\": \"PullRequestReview\", \"pullRequest\":"),
     }
 }
 
