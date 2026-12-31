@@ -297,11 +297,20 @@ impl gpui::Render for Viewer {
         self.sync_sheet(window, cx);
         self.sync_delete_question(window, cx);
         self.sync_rename(window, cx);
+        // The native tab bar lies below the toolbar, and above it in full screen.
+        let tabs = (self.host.tab_bar_height)(window);
+        let gap = (tabs > 0.).then(|| div().h(px(tabs)).flex_none());
+        let (above, below) = match window.is_fullscreen() {
+            true => (gap, None),
+            false => (None, gap),
+        };
         let mut body = gh_design_system::column()
             .size_full()
             .gap_0()
             .text_color(p.foreground)
+            .children(above)
             .child(self.toolbar(p, window.viewport_size().width < px(1000.)))
+            .children(below)
             .child(self.status(p))
             .child(gh_design_system::menu_layer());
         match self.state.section {

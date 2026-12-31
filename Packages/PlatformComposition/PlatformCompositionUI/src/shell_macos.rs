@@ -42,6 +42,9 @@ impl ShellHost for MacShell {
 
     fn watch(&self, window: &Window, kind: &AppWindow, _cx: &mut App) {
         native::watch(window, *kind == AppWindow::Dashboard);
+        if matches!(kind, AppWindow::Viewer(_)) {
+            native::tab_viewer(window);
+        }
     }
 
     fn visible(&self, window: &Window) -> bool {

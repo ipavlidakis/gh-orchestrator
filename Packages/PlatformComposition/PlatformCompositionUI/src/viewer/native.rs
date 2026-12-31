@@ -19,6 +19,7 @@ fn relative_time(seconds: f64) -> String {
 pub(super) fn host() -> pull_request_feature_ui::host::NativeHost {
     pull_request_feature_ui::host::NativeHost {
         load_image: super::pictures::load_image,
+        tab_bar_height: |window| gh_platform_macos::tab_bar_height(window) as f32,
         ..pull_request_feature_macos::host(relative_time)
     }
 }

@@ -46,6 +46,7 @@ pub(crate) fn test_commands() -> Commands {
         copy_rich: None,
         text_services: None,
         frame: |content, _, _| content,
+        tab_bar_height: |_| 0.,
         load_avatar: |_, _| {},
         load_image: |_, _| {},
     };

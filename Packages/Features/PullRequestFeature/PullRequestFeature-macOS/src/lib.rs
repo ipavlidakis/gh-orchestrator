@@ -54,6 +54,8 @@ pub fn host(relative_time: fn(f64) -> String) -> NativeHost {
             speaking: native::speaking,
         }),
         frame: |content, _, _| content,
+        // The composition knows the window.
+        tab_bar_height: |_| 0.,
         cards: |id, generation, value| native::cards(id, generation, &value.to_string()),
         card,
         draw_card,

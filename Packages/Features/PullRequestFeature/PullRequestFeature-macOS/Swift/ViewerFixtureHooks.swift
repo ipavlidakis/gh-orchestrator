@@ -208,7 +208,8 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
             "\(type(of: $0)):\(($0 as? NSButton)?.accessibilityLabel() ?? "")"
         } ?? "none"
         let report = "viewer native title=\(title) number=\(window.windowNumber) content=\(Int(content.width))x\(Int(content.height)) scale=\(scale) responder=\(responder)\n"
-        try? FileHandle.standardError.write(contentsOf: Data(report.utf8))
+        let tabs = "viewer tabs number=\(window.windowNumber) count=\(window.tabGroup?.windows.count ?? 1) selected=\(window.tabGroup?.selectedWindow.map { $0 === window } ?? true) bar=\(window.tabGroup?.isTabBarVisible ?? false) covered=\(Int(content.height - window.contentLayoutRect.height))\n"
+        try? FileHandle.standardError.write(contentsOf: Data(tabs.utf8))
         if let mount = ViewerMount.mounts.values.first(where: { $0.root === view }) {
             let leadingGlass = mount.toolbarGlass[0].map { NSStringFromRect($0.frame) } ?? "none"
             let trailingGlass = mount.toolbarGlass[1].map { NSStringFromRect($0.frame) } ?? "none"

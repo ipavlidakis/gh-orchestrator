@@ -1,5 +1,6 @@
 #import "FrontendPlatform.h"
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
 API_AVAILABLE(macos(26.0))
@@ -131,6 +132,131 @@ static void *settingsVisibilityContext = &settingsVisibilityContext;
 
 static GHOFrontendPlatform *platform;
 
+static NSString *const viewerTabs = @"GHOrchestratorViewer";
+// The title row and the top of its traffic lights, as WindowChrome tells GPUI to draw them.
+static const CGFloat chromeHeight = 52, chromeLightTop = 19;
+static void *viewerTabsContext = &viewerTabsContext;
+
+// What the native tab bar takes from the content. 0 without a tab bar.
+static CGFloat tabBarHeight(NSWindow *window) {
+    if (!window.tabGroup.isTabBarVisible) return 0;
+    CGFloat covered = NSHeight(window.contentView.frame) - NSHeight(window.contentLayoutRect);
+    // In full screen the title bar is not part of the content.
+    if (window.styleMask & NSWindowStyleMaskFullScreen) return MAX(0, covered);
+    CGFloat title = NSHeight([NSWindow frameRectForContentRect:NSZeroRect
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable]);
+    return MAX(0, covered - title);
+}
+
+// GPUI makes the title bar as high as the toolbar, which puts the tab bar over the toolbar.
+// The tab bar keeps to the bottom of the title bar, so a higher one puts it below the toolbar.
+@interface GHOViewerTabs : NSObject
+@property (weak) NSWindow *window;
+@property CGFloat bar;
+@property BOOL pending;
+@property NSMutableArray *observers;
+@end
+
+@implementation GHOViewerTabs
+- (void)start:(NSWindow *)window {
+    self.window = window;
+    self.observers = [NSMutableArray array];
+    __weak GHOViewerTabs *tabs = self;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    NSButton *zoom = [window standardWindowButton:NSWindowZoomButton];
+    // GPUI places the title bar first and the zoom button last.
+    for (NSView *view in @[zoom, zoom.superview.superview]) {
+        [self.observers addObject:[center addObserverForName:NSViewFrameDidChangeNotification object:view
+            queue:nil usingBlock:^(NSNotification *note) { [tabs schedule]; }]];
+    }
+    [self.observers addObject:[center addObserverForName:NSWindowWillCloseNotification object:window
+        queue:nil usingBlock:^(NSNotification *note) { [tabs stop]; }]];
+    [window addObserver:self forKeyPath:@"contentLayoutRect" options:0 context:viewerTabsContext];
+}
+
+- (void)stop {
+    if (!self.observers) return;
+    for (id observer in self.observers) [NSNotificationCenter.defaultCenter removeObserver:observer];
+    self.observers = nil;
+    [self.window removeObserver:self forKeyPath:@"contentLayoutRect" context:viewerTabsContext];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                       change:(NSDictionary<NSKeyValueChangeKey, id> *)change context:(void *)context {
+    if (context == viewerTabsContext) {
+        [self schedule];
+    } else {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+    }
+}
+
+// After AppKit and GPUI have finished their own layout.
+- (void)schedule {
+    if (self.pending) return;
+    self.pending = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.pending = NO;
+        [self layout];
+    });
+}
+
+- (void)layout {
+    NSWindow *window = self.window;
+    if (!window) return;
+    CGFloat bar = tabBarHeight(window);
+    BOOL changed = bar != self.bar;
+    self.bar = bar;
+    // A window that never had tabs stays as GPUI laid it out.
+    if ((bar > 0 || changed) && !(window.styleMask & NSWindowStyleMaskFullScreen)) {
+        NSView *container = [window standardWindowButton:NSWindowCloseButton].superview.superview;
+        NSRect frame = container.frame;
+        frame.size.height = chromeHeight + bar;
+        frame.origin.y = NSHeight(window.frame) - frame.size.height;
+        if (!NSEqualRects(container.frame, frame)) container.frame = frame;
+        for (NSNumber *kind in @[@(NSWindowCloseButton), @(NSWindowMiniaturizeButton), @(NSWindowZoomButton)]) {
+            NSButton *button = [window standardWindowButton:kind.unsignedIntegerValue];
+            NSPoint origin = NSMakePoint(NSMinX(button.frame), bar + chromeLightTop);
+            if (!NSEqualPoints(button.frame.origin, origin)) [button setFrameOrigin:origin];
+        }
+    }
+    // The content keeps its size, so GPUI needs a reason to draw again.
+    if (changed) [platform send:AppearanceChanged];
+}
+@end
+
+// GPUI hides the tab bar of its windows, for apps that draw their own. A viewer gets the one
+// of AppKit back.
+static void showNativeTabBar(Class windowClass) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        SEL add = @selector(addTitlebarAccessoryViewController:);
+        void (*native)(id, SEL, id) = (void *)class_getMethodImplementation(NSWindow.class, add);
+        __block void (*hiding)(id, SEL, id);
+        hiding = (void *)method_setImplementation(class_getInstanceMethod(windowClass, add),
+            imp_implementationWithBlock(^(NSWindow *window, NSTitlebarAccessoryViewController *accessory) {
+                BOOL viewer = window.tabbingMode == NSWindowTabbingModeAutomatic;
+                (viewer ? native : hiding)(window, add, accessory);
+            }));
+    });
+}
+
+// A new viewer joins the tabs of another one when the system setting says so.
+static void joinViewerTabs(NSWindow *window) {
+    // A viewer gets the identifier when it first shows.
+    if (window.tabbingMode != NSWindowTabbingModeAutomatic || [window.tabbingIdentifier isEqualToString:viewerTabs]) return;
+    window.tabbingIdentifier = viewerTabs;
+    NSWindowUserTabbingPreference preference = NSWindow.userTabbingPreference;
+    if (preference == NSWindowUserTabbingPreferenceManual) return;
+    NSMutableArray<NSWindow *> *hosts = [NSApp.orderedWindows mutableCopy];
+    if (NSApp.mainWindow) [hosts insertObject:NSApp.mainWindow atIndex:0];
+    for (NSWindow *host in hosts) {
+        if (host == window || !host.isVisible || ![host.tabbingIdentifier isEqualToString:viewerTabs]) continue;
+        if (preference == NSWindowUserTabbingPreferenceInFullScreen && !(host.styleMask & NSWindowStyleMaskFullScreen)) continue;
+        [(host.tabGroup.windows.lastObject ?: host) addTabbedWindow:window ordered:NSWindowAbove];
+        return;
+    }
+}
+
 static NSWindow *windowFor(void *view) {
     return [(__bridge NSView *)view window];
 }
@@ -179,6 +305,19 @@ void gh_macos_watch(void *view, bool dashboard) {
     fprintf(stderr, "window role=%s id=%ld scale=%.2f\n", dashboard ? "dashboard" : "settings",
         (long)window.windowNumber, window.backingScaleFactor);
 #endif
+}
+
+void gh_macos_tab_viewer(void *view) {
+    NSWindow *window = windowFor(view);
+    window.tabbingMode = NSWindowTabbingModeAutomatic;
+    showNativeTabBar(window.class);
+    GHOViewerTabs *tabs = [GHOViewerTabs new];
+    [tabs start:window];
+    objc_setAssociatedObject(window, viewerTabsContext, tabs, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+double gh_macos_tab_bar_height(void *view) {
+    return tabBarHeight(windowFor(view));
 }
 
 bool gh_macos_dashboard_has_glass(void) {
@@ -318,7 +457,9 @@ void gh_macos_dashboard_category_glass_outline(uint32_t rgba) {
 
 bool gh_macos_visible(void *view) {
     NSWindow *window = windowFor(view);
-    return window.isVisible && !window.isMiniaturized;
+    // A tab behind the selected one is still open on screen.
+    NSWindow *shown = window.tabGroup.selectedWindow ?: window;
+    return shown.isVisible && !shown.isMiniaturized;
 }
 
 static void placeDashboard(NSWindow *window, double height) {
@@ -375,6 +516,8 @@ bool gh_macos_dashboard(void *view, bool show, double height, bool restoreFocus)
 
 void gh_macos_show_settings(void *view) {
     NSWindow *window = windowFor(view);
+    joinViewerTabs(window);
+    if (window.tabGroup.windows.count > 1) window.tabGroup.selectedWindow = window;
     if (window.isMiniaturized) [window deminiaturize:nil];
     if (!window.isVisible) [window orderFront:nil];
 }
@@ -479,6 +622,19 @@ void gh_macos_fixture_click(bool dashboard, double x, double y) {
 
 void gh_macos_fixture_order_out(void *view) {
     [windowFor(view) orderOut:nil];
+}
+
+void gh_macos_fixture_detach_tab(void *view) {
+    NSWindow *window = windowFor(view);
+    NSArray<NSWindow *> *tabs = window.tabbedWindows;
+    [window moveTabToNewWindow:nil];
+    // On screen, the tabs that come to the front report it and GPUI draws them again.
+    // The covered windows of quiet mode report nothing.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        for (NSWindow *tab in tabs) {
+            [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidChangeOcclusionStateNotification object:tab];
+        }
+    });
 }
 
 void gh_macos_fixture_focus(void) {

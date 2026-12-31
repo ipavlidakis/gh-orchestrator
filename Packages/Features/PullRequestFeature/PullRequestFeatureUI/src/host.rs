@@ -149,6 +149,8 @@ pub struct NativeHost {
     pub text_services: Option<TextServices>,
     /// Puts the window of a system that draws no title bar around the viewer.
     pub frame: fn(AnyElement, SharedString, &mut Window) -> AnyElement,
+    /// The height that native window tabs take from the content.
+    pub tab_bar_height: fn(&Window) -> f32,
 }
 
 /// The host of a system without native presentation services. It offers the changes
@@ -199,6 +201,7 @@ pub const fn drawn_host() -> NativeHost {
         copy_rich: None,
         text_services: None,
         frame: |content, _, _| content,
+        tab_bar_height: |_| 0.,
     }
 }
 

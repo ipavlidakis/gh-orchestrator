@@ -35,6 +35,8 @@ unsafe extern "C" {
     );
     fn gh_macos_dashboard_category_glass_outline(rgba: u32);
     fn gh_macos_watch(view: *mut c_void, dashboard: bool);
+    fn gh_macos_tab_viewer(view: *mut c_void);
+    fn gh_macos_tab_bar_height(view: *mut c_void) -> f64;
     fn gh_macos_dashboard(view: *mut c_void, show: bool, height: f64, restore_focus: bool) -> bool;
     fn gh_macos_resize_dashboard(view: *mut c_void, height: f64);
     fn gh_macos_visible(view: *mut c_void) -> bool;
@@ -118,6 +120,16 @@ fn view(window: &impl HasWindowHandle) -> *mut c_void {
 
 pub fn watch(window: &impl HasWindowHandle, dashboard: bool) {
     unsafe { gh_macos_watch(view(window), dashboard) };
+}
+
+/// Lets a pull request window share native tabs with the other ones. Call after `watch`.
+pub fn tab_viewer(window: &impl HasWindowHandle) {
+    unsafe { gh_macos_tab_viewer(view(window)) };
+}
+
+/// The height in points that the native tab bar takes from the content.
+pub fn tab_bar_height(window: &impl HasWindowHandle) -> f64 {
+    unsafe { gh_macos_tab_bar_height(view(window)) }
 }
 
 pub fn visible(window: &impl HasWindowHandle) -> bool {
