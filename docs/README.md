@@ -1,6 +1,6 @@
 # GHOrchestrator product website
 
-Static HTML, CSS and a small clipboard enhancement. No build step or frontend dependencies.
+Static HTML and CSS. A small script detects the system and copies commands; the page works without it. No build step or frontend dependencies.
 
 Live URL: https://ipavlidakis.github.io/gh-orchestrator/
 
@@ -20,14 +20,15 @@ In the repository's **Settings → Pages**, choose **Deploy from a branch**, sel
 
 Subsequent pushes to `main` publish automatically through GitHub's built-in Pages deployment. No custom workflow or build step is needed.
 
-Edit `index.html` (including its embedded CSS) or `install.js`, preview at desktop and mobile widths, then commit and push to `main`. The Homebrew commands match the tap in this repository. Download links always point to the latest stable GitHub release, so releases require no website version edit.
+Edit `index.html` (including its embedded CSS) or `install.js`, preview at desktop and mobile widths, then commit and push to `main`. The install commands match the casks and the Scoop manifest, and [install.md](install.md) holds the details. Download links point to the latest release, so a release needs no version edit.
 
 ## Media
 
-The gallery uses historical SwiftUI screenshots with fictional data. The older
-intro video and Insights capture remain in the asset directory. When updating
-the gallery, capture the shipping app and keep each image's HTML width and height
-consistent with its exported dimensions. Update the media URL version query in
-`index.html` when replacing assets so returning visitors load the new captures.
+The gallery shows fictional pull requests and repositories, each with a light and
+a dark image. The `mac-*` images are whole windows of the macOS app with fixture data.
+The `windows-*` and `linux-*` images come from the captures of the Portable
+workflow; the Linux ones are cropped to the window. When you replace an image,
+keep the `width` and `height` in `index.html` equal to its pixels. The older
+intro video and Insights capture remain in the asset directory.
 
 Screenshots load lazily. No analytics, cookies or third-party embeds are used.
