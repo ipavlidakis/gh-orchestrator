@@ -1,8 +1,8 @@
 # The Linux cask. script/package_manifests.py fills the marks. It is live only
 # when a filled copy is in Casks/, because this repository is the tap.
 cask "gh-orchestrator-linux" do
-  version "0.9.14"
-  sha256 "092f3754cc33e73db2030ed3f3fcd435cd069d6b1348e4227e29adacb0d17294"
+  version "0.9.15"
+  sha256 "213799b8a1a5d8826e8f00e8857b45762eff4733b9879acd6d2cf459711cbd24"
 
   url "https://github.com/ipavlidakis/gh-orchestrator/releases/download/#{version}/GHOrchestrator-#{version}-linux-x86_64.tar.gz"
   name "GHOrchestrator"
