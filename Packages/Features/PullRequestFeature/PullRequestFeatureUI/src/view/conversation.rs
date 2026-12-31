@@ -32,19 +32,9 @@ impl Viewer {
     /// The row under the Conversation. A read-only viewer has none without something to load.
     pub(super) fn conversation_controls(&self, p: Palette) -> Option<Div> {
         let id = self.id;
-        let url = self.state.link.canonical_url(Section::Conversation);
         let mut controls: Vec<Stateful<Div>> = Vec::new();
-        // A viewer that cannot comment has one link to GitHub, in the toolbar.
-        if self.host.writes.comment {
-            controls.push(gh_design_system::control(
-                "viewer-comment-browser",
-                "New comment on GitHub",
-                p,
-                move |cx| open_browser(&url, cx),
-            ));
-        }
         // The row stays under the list, so a long Conversation needs no scrolling to it.
-        if self.host.drawn && self.host.writes.discuss && self.state.summary.is_some() {
+        if self.host.writes.discuss && self.state.summary.is_some() {
             controls.push(match self.state.comment_block() {
                 None => {
                     // Another change holds the composer back until GitHub settles it.

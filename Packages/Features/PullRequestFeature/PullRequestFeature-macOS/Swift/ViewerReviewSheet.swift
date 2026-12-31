@@ -43,7 +43,7 @@ protocol ViewerSheet: AnyObject {
 #endif
 }
 
-/// Renders the Rust reply and line composers and forwards edits and button actions.
+/// Renders the Rust comment, reply and line composers and forwards edits and button actions.
 @MainActor
 final class ViewerReviewSheet: NSObject, NSTextViewDelegate, ViewerSheet {
     let generation: UInt64
