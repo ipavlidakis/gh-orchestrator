@@ -66,13 +66,29 @@ fn the_drawn_conversation_offers_the_answers_github_allows(cx: &mut TestAppConte
         cx.notify();
     });
     let shown = tree(cx);
-    let taken = [
-        "Reply to ",
-        "Resolve conversation",
-        "Add reaction",
-        "Comment actions",
-    ];
+    let taken = ["Reply to ", "Resolve conversation", "Add reaction"];
     for name in taken {
         assert!(!shown.contains(name), "{name} without the right: {shown}");
     }
+    // Every comment keeps the menu with its link.
+    assert!(shown.contains("Comment actions"), "no link to copy");
+    let menus = |viewer: &Viewer| {
+        let answers = answers::answers(&viewer.state, viewer.host.writes, viewer.id);
+        let id = &viewer.state.activity.rows[0].id;
+        answers
+            .menus
+            .get(id)
+            .map(|menu| (menu.url.clone(), menu.can_delete))
+    };
+    let url = Some("https://github.com/octo-labs/workbench/pull/42#issuecomment-1".to_owned());
+    viewer.update(cx, |viewer, _| {
+        viewer.state.activity.rows[0].url.clone_from(&url);
+        assert_eq!(menus(viewer), Some((url.clone(), false)));
+        viewer.state.activity.rows[0].viewer_can_delete = Some(true);
+        assert_eq!(menus(viewer), Some((url, true)));
+        viewer.state.activity.rows[0].url = None;
+        assert_eq!(menus(viewer), Some((None, true)));
+        viewer.state.activity.rows[0].viewer_can_delete = Some(false);
+        assert_eq!(menus(viewer), None);
+    });
 }

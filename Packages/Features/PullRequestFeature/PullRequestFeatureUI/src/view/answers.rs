@@ -53,14 +53,19 @@ pub(super) fn answers(state: &State, writes: Writes, viewer: u64) -> Answers {
     let deletable = state.deletable_ids();
     let menus = urls
         .chain(nested)
-        .filter(|(id, _)| writes.delete && deletable.contains(id.as_str()))
-        .map(|(id, url)| {
+        .filter_map(|(id, url)| {
+            let can_delete = writes.delete && deletable.contains(id.as_str());
+            let url = url.filter(|url| !url.is_empty());
+            if url.is_none() && !can_delete {
+                return None;
+            }
             let menu = CommentMenu {
                 url,
+                can_delete,
                 deleting: state.is_deleting(id),
                 unconfirmed: state.writes.phase() == Some(crate::review::Phase::Uncertain),
             };
-            (id.clone(), menu)
+            Some((id.clone(), menu))
         })
         .collect();
     let threads = threads().map(|thread| {

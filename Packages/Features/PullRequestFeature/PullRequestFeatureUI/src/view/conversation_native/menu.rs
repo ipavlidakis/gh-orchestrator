@@ -1,4 +1,4 @@
-//! The "…" menu of a comment that the person can delete: copy its link, or delete it.
+//! The "…" menu of a comment: copy its link, or delete it if the person can.
 
 use super::render::Painter;
 use crate::view::delete;
@@ -22,23 +22,25 @@ pub(super) fn button(painter: &mut Painter<'_, '_>, comment: &str) -> Option<Any
         ));
     }
     let (show, url, comment) = (painter.view.menu, menu.url.clone(), comment.to_owned());
+    let (idle, can_delete) = (answers.idle, menu.can_delete);
     // The menu opens at the button, which only the last frame knows.
     let place = Rc::new(Cell::new(Bounds::<Pixels>::default()));
     let anchor = place.clone();
     let open = move |window: &mut Window, cx: &mut App| {
-        let item = |id: &str, title: &str| {
+        let item = |id: &str, title: &str, enabled| {
             MenuEntry::Item(MenuItem {
                 id: id.into(),
                 title: title.into(),
                 checked: false,
-                enabled: true,
+                enabled,
                 shortcut: None,
             })
         };
-        let copy = url.is_some().then(|| item("copy", "Copy link"));
+        let copy = url.is_some().then(|| item("copy", "Copy link", true));
+        let delete = can_delete.then(|| item("delete", "Delete", idle));
         let model = Menu {
             title: "Comment actions".into(),
-            entries: copy.into_iter().chain([item("delete", "Delete")]).collect(),
+            entries: copy.into_iter().chain(delete).collect(),
         };
         let (url, comment) = (url.clone(), comment.clone());
         let complete = move |choice: Option<String>, cx: &mut App| match choice.as_deref() {
@@ -57,7 +59,7 @@ pub(super) fn button(painter: &mut Painter<'_, '_>, comment: &str) -> Option<Any
         key("actions"),
         "Comment actions",
         "ellipsis",
-        answers.idle,
+        idle || menu.url.is_some(),
         p,
         open,
     );
