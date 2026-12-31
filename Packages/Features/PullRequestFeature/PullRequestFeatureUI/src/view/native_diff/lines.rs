@@ -97,6 +97,11 @@ impl NativeDiff {
         let Body::Diff(diff, layout) = &self.files[hit.file].body else {
             return None;
         };
+        // GitHub takes a comment only on a line of the patch.
+        let row = layout.cells(hit.line)[hit.column]?;
+        if diff.is_inserted(diff.rows[row]) {
+            return None;
+        }
         let columns = self.columns(diff, layout);
         let top = self.line_y(hit.file, layout.top(hit.line)) as f32;
         let left = columns.x(hit.column) + columns.gutter - BUTTON / 2.;

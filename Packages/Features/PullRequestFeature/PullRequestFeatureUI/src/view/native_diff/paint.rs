@@ -13,9 +13,7 @@ use gpui::{
     App, Bounds, ContentMask, Context, Font, Hsla, Pixels, Point, Rgba, ShapedLine, SharedString,
     TextAlign, TextRun, Window, fill, font, point, px, size,
 };
-use pull_request_feature_core::native_diff::{
-    FileDiff, GAP, LINE_HEIGHT, Layout, Row, RowKind, SEPARATOR_HEIGHT,
-};
+use pull_request_feature_core::native_diff::{FileDiff, LINE_HEIGHT, Layout, Row, RowKind};
 use std::{ops::Range, time::SystemTime};
 
 pub(super) const FONT_SIZE: Pixels = px(13.);
@@ -180,9 +178,6 @@ impl NativeDiff {
         }
         for index in layout.bands_in(area.top, area.bottom) {
             let (hunk, band) = (&diff.hunks[index], &layout.bands[index]);
-            if hunk.skipped > 0 && band.top > area.top {
-                paint_separator(area, hunk.skipped, band.top, window, cx);
-            }
             let lines = Layout::lines_in(band, area.top, area.bottom);
             let y = |line: usize| {
                 area.origin.y + band.top + (line - band.lines.start) as f32 * LINE_HEIGHT
@@ -237,26 +232,6 @@ impl NativeDiff {
             }
         }
         colored
-    }
-}
-
-pub(super) fn skipped(count: u32) -> String {
-    let lines = if count == 1 { "line" } else { "lines" };
-    format!("{count} unmodified {lines}")
-}
-
-fn paint_separator(area: &Area, skipped: u32, top: f32, window: &mut Window, cx: &mut App) {
-    let y = area.origin.y + top - GAP - SEPARATOR_HEIGHT;
-    let text = self::skipped(skipped);
-    let runs = [(text.len(), area.theme.number.into())];
-    let line = shape(text, &runs, &font(family::sans()), window);
-    for column in 0..area.columns.count {
-        let x = area.origin.x + area.columns.x(column) + 8.;
-        let bar = rectangle(x, y, area.columns.width - 16., SEPARATOR_HEIGHT);
-        window.paint_quad(fill(bar, area.theme.separator).corner_radii(px(6.)));
-        if column == 0 {
-            draw(&line, point(px(x + 8.), px(y + 6.)), window, cx);
-        }
     }
 }
 

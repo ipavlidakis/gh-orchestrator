@@ -20,6 +20,8 @@ pub struct Layout {
     pairs: Option<Vec<Pair>>,
     /// One band for each hunk.
     pub bands: Vec<Band>,
+    /// The top of the separator below the last hunk.
+    pub trailing: Option<f32>,
     pub height: f32,
 }
 
@@ -44,9 +46,15 @@ impl Layout {
             height += lines.len() as f32 * LINE_HEIGHT;
             bands.push(Band { lines, top });
         }
+        let trailing = (diff.hidden_below > 0).then(|| {
+            let top = height + GAP;
+            height = top + SEPARATOR_HEIGHT;
+            top
+        });
         Self {
             pairs,
             bands,
+            trailing,
             height: height + GAP,
         }
     }

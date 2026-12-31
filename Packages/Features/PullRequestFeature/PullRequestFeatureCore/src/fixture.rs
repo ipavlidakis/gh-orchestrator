@@ -138,6 +138,11 @@ pub fn response(read: &Read) -> Value {
                 "baseRefOid":"a733d5f569bdd7c4c56f6e1d3832004939162916","changedFiles":3,
                 "files":page(entries, first.then_some("files-2"))})
         }
+        Resource::FileText(..) => {
+            // The new version of `Sources/Branches.swift`, which agrees with its patch.
+            let text = "struct BranchSnapshot {\n    let revision: String\n    let branchName: String\n    let repository: String\n}\n\n// Branch names remain available during reconnect.\n\n";
+            json!({"text":text,"isBinary":false,"isTruncated":false,"byteSize":text.len()})
+        }
         Resource::Patch => {
             let patches = json!([
                 {"filename":"Sources/Branches.swift","sha":"file-1","patch":"@@ -1,5 +1,8 @@\n struct BranchSnapshot {\n-    let oid: String\n+    let revision: String\n+    let branchName: String\n     let repository: String\n }\n+\n+// Branch names remain available during reconnect.\n "},

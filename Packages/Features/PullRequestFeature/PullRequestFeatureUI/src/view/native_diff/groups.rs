@@ -6,9 +6,6 @@ use gh_design_system::Palette;
 use gpui::{AnyElement, Context, Role, SharedString, Window, accesskit, div, prelude::*, px};
 use pull_request_feature_core::native_diff::{LINE_HEIGHT, Layout, Row, RowKind};
 
-/// The space above a line that names the lines that the diff does not show.
-const SKIPPED: f64 = LINE_HEIGHT as f64;
-
 impl NativeDiff {
     /// The controls of the visible files. The code below them is drawn by one element.
     pub(super) fn groups(
@@ -85,6 +82,7 @@ impl NativeDiff {
                                     .left_0()
                                     .right_0()
                                     .top(px(-below as f32))
+                                    .children(self.separators(index, end, p))
                                     .children(here.into_iter().map(|(_, card)| card))
                                     .children(button.map(|(_, button)| button)),
                             ),
@@ -135,15 +133,7 @@ impl NativeDiff {
             let columns = self.columns(diff, layout);
             let (top, bottom) = (area.start.max((HEADER - body) as f32), area.end);
             for band in layout.bands_in(top, bottom) {
-                let (hunk, band) = (&diff.hunks[band], &layout.bands[band]);
-                let y = body + f64::from(band.top) - SKIPPED;
-                if hunk.skipped > 0 && y >= HEADER && band.top <= bottom {
-                    let width = columns.x(columns.count - 1) + columns.width - columns.x(0);
-                    let text = super::paint::skipped(hunk.skipped);
-                    let text = node(text, columns.x(0).into(), y, width.into(), SKIPPED);
-                    // The key of the first line, in a third column.
-                    lines.push(((file.path.clone(), band.lines.start * 3 + 2), text));
-                }
+                let band = &layout.bands[band];
                 for line in Layout::lines_in(band, top, bottom) {
                     let y = body + f64::from(layout.top(line));
                     for (column, row) in layout.cells(line).into_iter().enumerate() {

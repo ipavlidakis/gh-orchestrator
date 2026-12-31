@@ -28,6 +28,7 @@ const OWNER_PROJECTS: u32 = 17;
 const TEAMS: u32 = 18;
 const PROJECT_ITEMS: u32 = 19;
 const REVIEW_REQUESTS: u32 = 20;
+const FILE_TEXT: u32 = 21;
 
 /// `GH_BRIDGE_MAX_DASHBOARD_INPUT`.
 const INPUT_LIMIT: usize = 8 * 1024;
@@ -72,6 +73,7 @@ pub(crate) enum Expected {
     Patch(PatchKey),
     Summary,
     LifecycleStatus,
+    FileText,
     Activity,
     Threads,
     Replies,
@@ -170,6 +172,12 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
             append(&mut bytes, &target["id"])?;
             append(&mut bytes, &target["pullRequestID"])?;
             Ok(Request::Read(COMMENT, bytes, Expected::Comment))
+        }
+        "fileText" => {
+            let mut bytes = Vec::new();
+            append(&mut bytes, &fields["path"])?;
+            append(&mut bytes, &fields["head"])?;
+            Ok(Request::Read(FILE_TEXT, bytes, Expected::FileText))
         }
         "fileViewed" => {
             let mut bytes = Vec::new();
@@ -284,6 +292,13 @@ pub(crate) fn reply(
             .map(Value::take)
             .unwrap_or_default()
     };
+    // The text of the file stays as GitHub sent it. A path that the commit does not have
+    // gives an empty reply.
+    if matches!(expected, Expected::FileText) {
+        let blob = take("/data/repository/object");
+        let blob = if blob.is_object() { blob } else { json!({}) };
+        return Ok(read_reply("fileText", blob));
+    }
     let (name, mut value) = match expected {
         Expected::Replies => ("replies", take("/data/node/comments")),
         Expected::Comment => ("comment", take("/data/node")),
@@ -323,6 +338,7 @@ pub(crate) fn reply(
                 Expected::Replies
                 | Expected::Comment
                 | Expected::FileViewed
+                | Expected::FileText
                 | Expected::Search { .. }
                 | Expected::Patch(_)
                 | Expected::Actions(_)

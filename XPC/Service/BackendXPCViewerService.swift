@@ -62,6 +62,8 @@ actor BackendXPCViewerService {
                 return .files(try await backend.diffSnapshot(address, after: after))
             case .patchPage(let page, let offset):
                 return .patchPage(try await patchChunk(address, page: page, offset: offset, generation: generation))
+            case .fileText:
+                throw BackendXPCFailure.unavailable
             case .fileViewed(let path, let after, let expected):
                 return .fileViewed(try await backend.fileViewed(address, path: path, after: after, expected: expected))
             case .confirmReview(let id):

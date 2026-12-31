@@ -2,6 +2,7 @@ mod changes;
 mod comments;
 mod discuss;
 pub use discuss::ENDED;
+mod expand;
 mod failure_text;
 mod fields;
 mod links;
@@ -15,6 +16,7 @@ mod review;
 mod viewed;
 
 pub use comments::{CommentFilter, CommentOptions, ThreadRow};
+pub use expand::Expansion;
 pub use merge::MergeStatus;
 pub use picker::status_color;
 pub use viewed::{ViewedAttempt, ViewedError, ViewedRequest};
@@ -22,6 +24,7 @@ pub use viewed::{ViewedAttempt, ViewedError, ViewedRequest};
 use super::wire::*;
 use gh_models::dashboard::BackendFailure;
 use gh_presentation::{Anchor, Lines, Link, Paging, Section};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -51,6 +54,8 @@ pub enum Resource {
     Checks,
     Files,
     Patch,
+    /// The new version of a file, at a head commit.
+    FileText(String, String),
 }
 
 #[derive(Clone, Debug)]
@@ -84,6 +89,7 @@ impl Read {
             Resource::Checks => ("checks", cursor),
             Resource::Files => ("files", cursor),
             Resource::Patch => ("patchPage", json!({"_0":self.patch,"offset":self.offset})),
+            Resource::FileText(path, head) => ("fileText", json!({"path":path,"head":head})),
         }
     }
 }
@@ -255,6 +261,8 @@ pub struct State {
     pub changed_files: usize,
     pub revision: Option<Revision>,
     pub patches: Vec<Patch>,
+    /// By the path of the file.
+    pub expansions: BTreeMap<String, Expansion>,
     pub selected: Option<FileFocus>,
     pub comment_focus: Option<String>,
     pub navigation: u64,
@@ -332,6 +340,7 @@ impl State {
             changed_files: 0,
             revision: None,
             patches: Vec::new(),
+            expansions: BTreeMap::new(),
             selected: None,
             comment_focus: None,
             navigation: 0,

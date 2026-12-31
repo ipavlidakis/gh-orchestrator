@@ -415,7 +415,7 @@ final class RustBackendRuntime {
                 return
             }
             switch (lease.mode, operation.operation) {
-            case (.integrated, .files), (.integrated, .patchPage), (.integrated, .checks):
+            case (.integrated, .files), (.integrated, .patchPage), (.integrated, .checks), (.integrated, .fileText):
                 break
             case (.viewerConversation, .files) where lease.viewerFreshReads:
                 break
@@ -1190,6 +1190,8 @@ final class RustBackendRuntime {
                         return .acknowledged
                     case .files:
                         return .read(.viewer(.files(try RustBackendViewerFilesCodec.files(bytes))), generation: generation)
+                    case .fileText:
+                        return .read(.viewer(.fileText(try RustBackendViewerFilesCodec.fileText(bytes))), generation: generation)
                     case .conversation(let operation):
                         let value = try RustBackendViewerConversationCodec.decode(operation, bytes: bytes)
                         return .read(.viewer(value), generation: generation)

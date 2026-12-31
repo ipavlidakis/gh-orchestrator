@@ -61,6 +61,8 @@ pub enum ViewerRead {
     Files { after: Option<String> },
     PatchPage { number: usize },
     DiffRevision,
+    /// The new version of one changed file, with the head that the pull request has now.
+    FileText { path: String, head: String },
 }
 
 /// Correlates a reply with the exact planned read, including across retries.
@@ -117,6 +119,7 @@ pub struct ViewerReads {
     catalog: Option<FileCatalog>,
     revision: Option<(DiffRevision, usize)>,
     patches: patches::Patches,
+    texts_pending: Vec<ViewerRequest>,
 }
 
 impl ViewerReads {
@@ -178,6 +181,7 @@ impl ViewerReads {
             catalog: None,
             revision: None,
             patches: patches::Patches::default(),
+            texts_pending: Vec::new(),
         })
     }
 
@@ -241,6 +245,7 @@ impl ViewerReads {
         self.catalog = None;
         self.revision = None;
         self.patches = patches::Patches::default();
+        self.texts_pending.clear();
     }
 
     /// Plans a Conversation entry read independently of the Files planner.
@@ -275,6 +280,7 @@ impl ViewerReads {
         self.files_pending = None;
         self.loading = Some(files::CatalogLoad::default());
         self.patches.abandon();
+        self.texts_pending.clear();
         Ok(())
     }
 
@@ -369,6 +375,45 @@ impl ViewerReads {
         }
     }
 
+    /// Plans the read of a changed file at the head of the current revision. Only a path of
+    /// the catalog and that exact commit reach GitHub.
+    pub fn request_file_text(
+        &mut self,
+        path: &str,
+        head: &str,
+    ) -> Result<ViewerRequest, ViewerError> {
+        self.check_active()?;
+        let commit = matches!(head.len(), 40 | 64)
+            && head.bytes().all(|byte| byte.is_ascii_hexdigit());
+        if self.diff_revision().is_none_or(|revision| revision.head != head) {
+            return Err(ViewerError::DiffRevisionChanged);
+        }
+        if !commit || self.catalog().is_none_or(|catalog| catalog.file(path).is_none()) {
+            return Err(ViewerError::InvalidFilePage);
+        }
+        let request = ViewerRequest(Arc::new(ViewerRead::FileText {
+            path: path.into(),
+            head: head.into(),
+        }));
+        self.texts_pending.push(request.clone());
+        Ok(request)
+    }
+
+    /// Ends a file read. A reply for another head commit must not reach the diff.
+    fn accept_file_text(
+        &mut self,
+        request: &ViewerRequest,
+        current_head: &str,
+    ) -> Result<(), ViewerError> {
+        self.check_active()?;
+        self.texts_pending.retain(|pending| !request.matches(Some(pending)));
+        match request.read() {
+            ViewerRead::FileText { head, .. } if head == current_head => Ok(()),
+            ViewerRead::FileText { .. } => self.reject_revision(),
+            _ => Err(ViewerError::UnexpectedReply),
+        }
+    }
+
     /// The last verified REST page retained by this planner.
     pub fn patch_page(&self) -> Option<&PatchPage> {
         self.patches.confirmed.as_ref()
@@ -381,6 +426,7 @@ impl ViewerReads {
             self.files_pending = None;
         }
         self.patches.abandon_request(request);
+        self.texts_pending.retain(|pending| !request.matches(Some(pending)));
     }
 
     fn check_active(&self) -> Result<(), ViewerError> {
@@ -396,6 +442,7 @@ impl ViewerReads {
         self.files_pending = None;
         self.loading = None;
         self.patches = patches::Patches::default();
+        self.texts_pending.clear();
         Err(ViewerError::DiffRevisionChanged)
     }
 }

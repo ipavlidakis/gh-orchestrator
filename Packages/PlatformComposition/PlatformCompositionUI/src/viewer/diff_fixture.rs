@@ -25,6 +25,8 @@ struct Data {
     files: Vec<Value>,
     patches: Vec<Vec<u8>>,
     threads: Vec<Value>,
+    /// The new version of each file that has a `text`.
+    texts: Vec<(String, String)>,
 }
 
 thread_local! {
@@ -49,7 +51,12 @@ fn load() -> Option<Data> {
             .collect();
         Value::from(nodes).to_string().into_bytes()
     });
+    let texts = rows.iter().filter_map(|row| {
+        let path = row["path"].as_str()?.to_owned();
+        Some((path, row["text"].as_str()?.to_owned()))
+    });
     Some(Data {
+        texts: texts.collect(),
         files: files.collect(),
         patches: patches.collect(),
         threads: std::env::var_os("GHO_FRONTEND_DIFF_THREADS")
@@ -63,7 +70,11 @@ pub(super) fn response(read: &Read, standard: &Value) -> Option<Value> {
     DATA.with(|data| {
         let data = data.as_ref()?;
         let mut response = standard.clone();
-        match read.resource {
+        match &read.resource {
+            Resource::FileText(path, _) => {
+                let text = data.texts.iter().find(|(file, _)| file == path);
+                response = text.map_or_else(|| json!({}), |(_, text)| json!({"text":text}));
+            }
             Resource::Summary => {
                 response["changedFiles"] = json!(data.files.len());
             }

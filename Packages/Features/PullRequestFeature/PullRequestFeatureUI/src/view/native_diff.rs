@@ -13,6 +13,7 @@ mod patches;
 mod places;
 mod pointer;
 mod scrolls;
+mod separators;
 mod styles;
 #[cfg(test)]
 pub(super) mod tests;
@@ -106,6 +107,8 @@ pub struct NativeDiff {
     /// The top of each file, then the end of the last one.
     tops: Vec<f64>,
     parsed: BTreeMap<SharedString, Parsed>,
+    /// The unmodified lines that are open, by file.
+    opened: BTreeMap<SharedString, separators::Opened>,
     parsing: Vec<Task<()>>,
     /// The versions of the files and patches, and the number of patches that the view has.
     received: ([u64; 3], usize),
@@ -169,6 +172,7 @@ impl NativeDiff {
             files: Vec::new(),
             tops: vec![TOP],
             parsed: BTreeMap::new(),
+            opened: BTreeMap::new(),
             parsing: Vec::new(),
             received: ([0; 3], 0),
             failed: false,
@@ -250,6 +254,7 @@ impl NativeDiff {
         }
         self.sync_cards(state, paths, cx);
         self.arrange(|view| view.files = files);
+        self.sync_expansions(state);
         if self.navigation != Some(state.navigation) {
             self.navigation = Some(state.navigation);
             // The file that a list selects on its own is no place to go to.

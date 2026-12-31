@@ -597,3 +597,49 @@ fn coordinator_cancellation_and_retirement_fence_held_bodies() {
     assert!(fixture.viewer.catalog().is_none());
     assert!(fixture.viewer.patch_page().is_none());
 }
+
+#[test]
+fn a_file_read_names_one_changed_file_at_the_reviewed_commit() {
+    let mut fixture = Fixture::new();
+    let head = "0123456789abcdef0123456789abcdef01234567";
+    let reply = |head: &str| {
+        format!(r#"{{"data":{{"repository":{{"pullRequest":{{"headRefOid":"{head}"}},"object":{{"text":"a"}}}}}}}}"#)
+    };
+    // No read leaves before the catalog gives the reviewed commit.
+    assert_eq!(
+        fixture.viewer.request_file_text("File1.swift", head).err(),
+        Some(ViewerError::DiffRevisionChanged)
+    );
+    let (reply_to, attempt, _) = fixture.files();
+    let files = catalog(1, 1..=1, None).replace("fixture-head", head);
+    fixture.complete(&reply_to, attempt, files).unwrap();
+    assert_eq!(
+        fixture.viewer.request_file_text("../secret", head).err(),
+        Some(ViewerError::InvalidFilePage)
+    );
+    let request = fixture
+        .viewer
+        .request_file_text("File1.swift", head)
+        .unwrap();
+    let (subscribed, attempt, sent) = fixture.send(request);
+    assert_eq!(sent.operation, "pullRequestDiffFileText");
+    assert_eq!(sent.maximum_response_bytes(), Some(LARGE_RESPONSE_BYTES));
+    let body = String::from_utf8(sent.body.clone().unwrap()).unwrap();
+    assert!(body.contains(&format!(r#""expression":"{head}:File1.swift""#)));
+    assert!(fixture
+        .complete(&subscribed, attempt, reply(head).into_bytes())
+        .unwrap()
+        .is_none());
+
+    let request = fixture
+        .viewer
+        .request_file_text("File1.swift", head)
+        .unwrap();
+    let (subscribed, attempt, _) = fixture.send(request);
+    assert_eq!(
+        fixture
+            .complete(&subscribed, attempt, reply("another").into_bytes())
+            .err(),
+        Some(ViewerError::DiffRevisionChanged.into())
+    );
+}
