@@ -5,6 +5,8 @@ use std::rc::Rc;
 
 #[path = "checks.rs"]
 mod checks;
+#[path = "commits.rs"]
+mod commits;
 #[path = "conversation.rs"]
 mod conversation;
 

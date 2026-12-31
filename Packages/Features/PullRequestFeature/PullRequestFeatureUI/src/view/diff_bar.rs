@@ -22,6 +22,7 @@ impl Viewer {
             .bg(p.content)
             .border_b_1()
             .border_color(p.border);
+        let bar = bar.child(self.commit_button(p));
         // Before the files arrive, only the summary knows their number.
         let loaded = self.state.files.paging.loaded;
         let summary = self.state.summary.as_ref();
@@ -32,6 +33,10 @@ impl Viewer {
             counted_files.map(|count| count as usize)
         }) else {
             return bar;
+        };
+        let files = match &self.state.commits.choice {
+            Some(choice) => choice.loaded.then_some(choice.diff.changed_files),
+            None => Some(total),
         };
         let hidden = self.sidebar.tests_hidden;
         let show_tests = (hidden > 0).then(|| {
@@ -44,7 +49,7 @@ impl Viewer {
             .px(px(4.))
             .child(label(shown, typography::METADATA, p.foreground).underline())
         });
-        bar.child(text(counted(total, "file")))
+        bar.children(files.map(|files| text(counted(files, "file"))))
             .children(
                 show_tests.map(|button| row().flex_none().gap(px(8.)).child(dot()).child(button)),
             )

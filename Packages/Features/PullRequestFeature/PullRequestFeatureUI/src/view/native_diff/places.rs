@@ -71,7 +71,7 @@ impl NativeDiff {
             && (state.selected.as_ref()).is_none_or(|selected| selected.path != *path)
         {
             let viewer = self.viewer;
-            cx.defer(move |cx| update(viewer, cx, |view| view.state.start_at(&path)));
+            cx.defer(move |cx| update(viewer, cx, |view| view.state.shown_mut().start_at(&path)));
         }
     }
 

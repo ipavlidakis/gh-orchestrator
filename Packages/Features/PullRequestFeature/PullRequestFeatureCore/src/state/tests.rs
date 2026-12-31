@@ -313,6 +313,7 @@ fn a_reply_receipt_retires_older_reads_and_keeps_reply_paging_usable() {
 mod changes;
 mod checks_recovery;
 mod comments;
+mod commits;
 mod discuss;
 mod ended;
 mod merge;

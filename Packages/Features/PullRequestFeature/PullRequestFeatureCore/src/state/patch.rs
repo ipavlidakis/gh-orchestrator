@@ -1,6 +1,53 @@
 use super::*;
 
 impl State {
+    pub(super) fn reset_files(&mut self) {
+        self.files = List::default();
+        self.viewed_files = viewed::ViewedFiles::default();
+        self.file_threads = List::default();
+        self.file_replies.clear();
+        self.refresh_file_threads = false;
+        self.active.retain(|resource, _| {
+            !matches!(
+                resource,
+                Resource::Patch
+                    | Resource::FileThreads
+                    | Resource::FileReplies(_)
+                    | Resource::FileText(..)
+                    | Resource::Commits
+                    | Resource::CommitFiles
+            )
+        });
+        self.commits.reset();
+        self.errors.retain(|resource, _| {
+            !matches!(
+                resource,
+                Resource::Files
+                    | Resource::Patch
+                    | Resource::FileText(..)
+                    | Resource::FileThreads
+                    | Resource::FileReplies(_)
+                    | Resource::Commits
+                    | Resource::CommitFiles
+            )
+        });
+        self.patch_transfer = None;
+        self.patches.clear();
+        self.expansions.clear();
+        self.patch_pages = 0;
+        self.patch_bytes = 0;
+        self.patch_finished = false;
+        self.patch_refresh_pages = 0;
+        self.patch_replacement.clear();
+        self.replacement_bytes = 0;
+        self.collapsed.clear();
+        self.expanded.clear();
+        self.file_digests.clear();
+        self.selected = None;
+        self.file_document += 1;
+        self.files_version += 1;
+        self.revision = None;
+    }
     pub fn focus_file(&mut self, path: String) {
         if !self.files.rows.iter().any(|file| file.path == path) {
             return;
@@ -116,11 +163,9 @@ impl State {
             id: Uuid::new_v4(),
             number,
             revision,
+            commit: None,
         };
-        self.patch_transfer = Some(Transfer {
-            page: page.clone(),
-            bytes: Vec::new(),
-        });
+        self.patch_transfer = Some(Transfer::new(page.clone()));
         self.enqueue(Resource::Patch, None, Some(page), 0);
     }
 
@@ -132,22 +177,10 @@ impl State {
         let Some(transfer) = &mut self.patch_transfer else {
             return Ok(());
         };
-        let bytes = patch_bytes(&chunk.bytes).ok_or("The patch arrived in an invalid format.")?;
-        let end = read.offset + bytes.len();
-        if chunk.page != transfer.page
-            || read.offset != transfer.bytes.len()
-            || self.revision.as_ref() != Some(&chunk.page.revision)
-            || end > TRANSFER_LIMIT
-            || chunk
-                .next_offset
-                .is_some_and(|next| next != end || next >= TRANSFER_LIMIT)
-        {
-            return Err("The patch no longer belongs to the displayed revision.");
-        }
-        transfer.bytes.extend(bytes);
-        if let Some(next) = chunk.next_offset {
+        if let Some(next) = transfer.add(read, chunk, self.revision.as_ref())? {
+            let page = transfer.page.clone();
             if self.section == Section::Files {
-                self.enqueue(Resource::Patch, None, Some(chunk.page), next);
+                self.enqueue(Resource::Patch, None, Some(page), next);
             }
             return Ok(());
         }

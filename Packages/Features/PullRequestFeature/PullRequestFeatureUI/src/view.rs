@@ -4,6 +4,7 @@ mod checks;
 mod chrome;
 mod close;
 mod comments;
+mod commit_view;
 mod composer;
 mod conversation;
 pub mod conversation_native;
@@ -99,6 +100,7 @@ pub struct Viewer {
     style: &'static str,
     hide_whitespace: bool,
     pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
+    commits: commit_view::CommitView,
 }
 
 impl Viewer {
@@ -145,6 +147,7 @@ impl Viewer {
             style: "unified",
             hide_whitespace: false,
             native_diff: None,
+            commits: Default::default(),
         }
     }
 
@@ -185,6 +188,8 @@ impl Viewer {
     pub fn resolve_link(&mut self) -> Option<String> {
         let navigation = self.state.navigation;
         let fallback = self.state.resolve(self.host.digest);
+        // A link can end the choice of a commit, whose tree then is not the one to reveal in.
+        self.sync_commit_view();
         if self.state.navigation != navigation
             && let Some(file) = &self.state.selected
         {
@@ -225,10 +230,12 @@ impl gpui::Render for Viewer {
         self.shots.next_frame();
         let (_, solid) = (commands(cx).appearance)();
         let p = Palette::for_window(window.appearance(), solid);
+        self.sync_commit_view();
         if self.state.section == Section::Files {
+            let shown = self.state.shown();
             self.sidebar.refresh(
-                &self.state.files.rows,
-                self.state.file_data_epoch,
+                &shown.files.rows,
+                shown.file_data_epoch,
                 commands(cx).compare_names,
             );
         }
@@ -317,15 +324,7 @@ impl gpui::Render for Viewer {
                         .child(self.file_tree(p, width))
                         .child(self.file_divider(p, width, cx));
                 }
-                let diff = self.native_document(cx);
-                let column = gh_design_system::column()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .gap_0()
-                    .child(self.diff_bar(p))
-                    .child(div().flex_1().min_h_0().child(diff));
-                split = split.child(column);
+                split = split.child(self.diff_column(p, window, cx));
                 body = body.child(split);
             }
         }

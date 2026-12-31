@@ -415,6 +415,10 @@ pub struct PatchPage {
     pub id: Uuid,
     pub number: usize,
     pub revision: Revision,
+    /// Absent for the patches of the pull request, empty for its commits, else a commit's
+    /// object ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -432,6 +436,24 @@ pub struct Patch {
     pub sha: String,
     pub patch: Option<String>,
     pub unavailable: Option<String>,
+}
+
+/// One commit of the pull request. The message is its first line.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Commit {
+    pub sha: String,
+    pub message: String,
+    pub parents: usize,
+}
+
+/// A file of one commit, with its patch.
+#[derive(Clone, Debug, Deserialize)]
+pub struct CommitFile {
+    #[serde(flatten)]
+    pub patch: Patch,
+    pub status: String,
+    pub additions: u32,
+    pub deletions: u32,
 }
 
 pub fn patch_bytes(encoded: &str) -> Option<Vec<u8>> {

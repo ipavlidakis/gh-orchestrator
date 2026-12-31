@@ -58,7 +58,7 @@ impl NativeDiff {
             ("native-diff-file", index),
             file.path.clone(),
             true,
-            move |cx| update(viewer, cx, |view| view.state.toggle_file(&path)),
+            move |cx| update(viewer, cx, |view| view.state.shown_mut().toggle_file(&path)),
         )
         .role(Role::DisclosureTriangle)
         .aria_expanded(!file.collapsed)

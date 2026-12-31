@@ -1201,7 +1201,7 @@ final class RustBackendRuntime {
                         )
                         return .read(.viewer(.checks(page)), generation: generation)
                     case .patch(let key):
-                        let bytes = try RustBackendViewerFilesCodec.patch(bytes)
+                        let bytes = try RustBackendViewerFilesCodec.patch(bytes, commit: key.page.commit)
                         if !lease.route.isGitHub { clearViewerTransfers() }
                         let chunk = viewerTransfers.start(key, bytes: bytes)
                         trackViewerTransfer(key, binding: binding, request: waiter.request, chunk: chunk)

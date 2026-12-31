@@ -143,6 +143,7 @@ pub fn response(read: &Read) -> Value {
             let text = "struct BranchSnapshot {\n    let revision: String\n    let branchName: String\n    let repository: String\n}\n\n// Branch names remain available during reconnect.\n\n";
             json!({"text":text,"isBinary":false,"isTruncated":false,"byteSize":text.len()})
         }
+        Resource::Commits | Resource::CommitFiles => commit_response(read),
         Resource::Patch => {
             let patches = json!([
                 {"filename":"Sources/Branches.swift","sha":"file-1","patch":"@@ -1,5 +1,8 @@\n struct BranchSnapshot {\n-    let oid: String\n+    let revision: String\n+    let branchName: String\n     let repository: String\n }\n+\n+// Branch names remain available during reconnect.\n "},
@@ -152,6 +153,32 @@ pub fn response(read: &Read) -> Value {
             json!({"page":read.patch,"bytes":base64(patches.to_string().as_bytes())})
         }
     }
+}
+
+/// Object IDs of the fixture commits, oldest first. The second is a merge, the last is empty.
+pub const COMMITS: [&str; 3] = [
+    "1111111111111111111111111111111111111111",
+    "2222222222222222222222222222222222222222",
+    "3333333333333333333333333333333333333333",
+];
+
+fn commit_response(read: &Read) -> Value {
+    let commit = read.patch.as_ref().and_then(|page| page.commit.as_deref());
+    let rows = match commit {
+        Some("") => json!([
+            {"sha":COMMITS[0],"message":"Cache branch names with the current head","parents":1},
+            {"sha":COMMITS[1],"message":"Merge main into cache-branch-metadata","parents":2},
+            {"sha":COMMITS[2],"message":"Trigger a new build","parents":1},
+        ]),
+        Some(sha) if sha == COMMITS[2] => json!([]),
+        _ => json!([
+            {"filename":"Sources/Branches.swift","sha":"file-1","status":"modified","additions":1,"deletions":1,
+                "patch":"@@ -1,3 +1,3 @@\n struct BranchSnapshot {\n-    let oid: String\n+    let revision: String\n }"},
+            {"filename":"Tests/BranchCache/Fixtures/BranchCacheTests.swift","sha":"file-2","status":"added","additions":2,"deletions":0,
+                "patch":"@@ -0,0 +1,2 @@\n+func testReconnect() {\n+}"},
+        ]),
+    };
+    json!({"page":read.patch,"bytes":base64(rows.to_string().as_bytes())})
 }
 
 pub fn file(path: &str, additions: u32, deletions: u32, viewed: &str) -> Value {

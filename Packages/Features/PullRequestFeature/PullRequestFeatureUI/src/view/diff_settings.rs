@@ -7,7 +7,7 @@ use std::{cell::Cell, rc::Rc};
 
 impl Viewer {
     fn diff_menu(&self) -> Menu {
-        let all_collapsed = self.state.all_collapsed(&self.sidebar.paths);
+        let all_collapsed = self.state.shown().all_collapsed(&self.sidebar.paths);
         let fold = if all_collapsed {
             item("expand", "Expand all files", false)
         } else {
@@ -52,9 +52,9 @@ impl Viewer {
                     diff.update(cx, |diff, _| diff.keep_place());
                 }
                 if choice == "collapse" {
-                    self.state.collapse_all();
+                    self.state.shown_mut().collapse_all();
                 } else {
-                    self.state.expand_all();
+                    self.state.shown_mut().expand_all();
                 }
                 return true;
             }

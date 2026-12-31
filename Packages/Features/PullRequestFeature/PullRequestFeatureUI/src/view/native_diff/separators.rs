@@ -42,6 +42,8 @@ pub(super) fn skipped(count: u32) -> String {
 impl NativeDiff {
     /// Takes the expansions of the state, and puts their lines in the diffs.
     pub(super) fn sync_expansions(&mut self, state: &State) {
+        // The diff of one commit has no head to read files from.
+        self.expandable = state.revision.is_some();
         self.opened = state
             .expansions
             .iter()
@@ -203,6 +205,7 @@ impl NativeDiff {
         let (first, chunked) = (bar.gap.start == 1, bar.gap.size > EXPAND_LINES);
         let mut arrows = Vec::new();
         match (chunked, first, bar.below) {
+            _ if !self.expandable => {}
             (false, false, true) => {
                 arrows.push(arrow("", "chevron.up.chevron.down", Toward::Both));
             }
@@ -225,7 +228,7 @@ impl NativeDiff {
             .filter(|_| error.is_some())
             .and_then(|opened| opened.waiting)
             .map(|(_, toward)| link("Retry", "Retry", toward));
-        let all = (chunked && error.is_none())
+        let all = (self.expandable && chunked && error.is_none())
             .then(|| link("Expand all", "Expand all lines", Toward::All));
         let text_color = match error {
             Some(_) => self.theme.deletion.mark,

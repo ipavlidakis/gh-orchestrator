@@ -177,7 +177,10 @@ fn conversation_is_independent_and_the_selected_file_survives_later_patch_paging
 
     for number in 1..=21 {
         let request = viewer.request_patch(number).unwrap().unwrap();
-        assert_eq!(request.read(), &ViewerRead::PatchPage { number });
+        assert_eq!(request.read(), &ViewerRead::PatchPage {
+            number,
+            source: PatchSource::PullRequest,
+        });
         let start = (number - 1) * FILE_PAGE_SIZE + 1;
         let end = number * FILE_PAGE_SIZE;
         // REST listing order can differ from GraphQL order.
