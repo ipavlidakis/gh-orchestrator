@@ -1,6 +1,10 @@
 use super::*;
 use pull_request_feature_core::native_diff::{FileDiff, Layout};
 
+use std::sync::Arc;
+
+mod macos;
+
 fn file(body: Body) -> File {
     let mut cards = Cards::default();
     let anchor = |id: &str, line, line_only| Anchor {

@@ -25,7 +25,7 @@ final class ViewerPendingCommentView: ViewerSurface {
 
     init(item: ViewerPendingComment, expanded: Bool, toggled: @escaping (Bool) -> Void, delete: @escaping () -> Void) {
         self.toggled = toggled
-        content = ViewerCommentView(comment: item.comment, open: { _ in }, delete: delete)
+        content = ViewerCommentView(comment: item.comment, delete: delete)
         let truncating = NSMutableParagraphStyle()
         truncating.lineBreakMode = .byTruncatingHead
         disclosure = ViewerDisclosureButton(

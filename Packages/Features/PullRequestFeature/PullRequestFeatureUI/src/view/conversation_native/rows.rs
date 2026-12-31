@@ -13,8 +13,8 @@ use super::{
     render::Painter,
     slots,
 };
-use gh_design_system::{icon, radius, row, typography};
-use gpui::{AnyElement, Div, FontWeight, Role, div, prelude::*, px, white};
+use gh_design_system::{Press, icon, radius, row, typography};
+use gpui::{AnyElement, Div, FontWeight, Role, SharedString, div, prelude::*, px, white};
 use std::ops::Range;
 
 /// The step of a row below another.
@@ -386,7 +386,7 @@ fn plain(painter: &mut Painter<'_, '_>, block: usize) -> AnyElement {
                     .child(author.name.clone()),
             )
             .children(bot(painter))
-            .child(author.note.clone())
+            .child(time(painter, &id, &author.note))
             .child(div().flex_1())
             .children(menu)
     });
@@ -433,6 +433,41 @@ fn plain(painter: &mut Painter<'_, '_>, block: usize) -> AnyElement {
                 ),
         )
         .into_any_element()
+}
+
+/// The time of a comment of a thread. Where the menu has a permalink, it opens GitHub.
+fn time(painter: &mut Painter<'_, '_>, comment: &str, note: &str) -> AnyElement {
+    let menu = painter.view.answers.menus.get(comment);
+    let url = menu
+        .filter(|menu| menu.permalink)
+        .and_then(|menu| menu.url.clone());
+    let Some(url) = url else {
+        return div().child(note.to_owned()).into_any_element();
+    };
+    let p = painter.p;
+    let open = painter.view.open.clone();
+    let address = format!("{}{url}", super::BROWSER);
+    let link = div()
+        .id(SharedString::from(format!("viewer-comment-time:{comment}")))
+        .role(Role::Link)
+        .aria_label(format!("Open comment on GitHub, {note}"))
+        .tab_index(0)
+        .rounded(px(radius::BUTTON))
+        .border_1()
+        .border_color(p.accent.opacity(0.))
+        .focus_visible(|style| style.border_color(p.accent))
+        .cursor_pointer()
+        .underline()
+        .text_decoration_color(p.border)
+        .child(note.to_owned());
+    let press = (open.clone(), address.clone());
+    let link =
+        link.on_click(move |_, _, cx| open(&address, cx))
+            .on_action(move |_: &Press, _, cx| {
+                cx.stop_propagation();
+                (press.0)(&press.1, cx);
+            });
+    super::slots::tabbed(link).into_any_element()
 }
 
 /// The picture of the author of a card or a line, if it names one.

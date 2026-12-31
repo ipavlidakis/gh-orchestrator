@@ -115,7 +115,6 @@ final class ViewerMount {
         fileFooter?.removeFromSuperview()
         toolbarGlass.values.forEach { $0.removeFromSuperview() }
         toolbarGlass.removeAll()
-        ViewerNativeCards.retire(id)
     }
 
     func layoutFileFooter(x: Double, y: Double, width: Double, height: Double, controls: ViewerFileFooter.Controls) {
@@ -166,9 +165,15 @@ final class ViewerMount {
     }
 
     /// The delete question of a drawn page, as the alert of the system.
+    /// A comment that waits for its review is named `pending-review:<id>`.
     func askToDelete(_ comment: String) {
-        ViewerCommentActions.confirmDeletion(pending: false, in: root?.window) { [weak self] in
-            self?.emit(["kind": "delete-comment", "id": comment], section: -1, generation: 0)
+        let prefix = "pending-review:"
+        let pending = comment.hasPrefix(prefix)
+        let body = pending
+            ? ["kind": "remove-inline-annotation", "id": String(comment.dropFirst(prefix.count))]
+            : ["kind": "delete-comment", "id": comment]
+        ViewerCommentActions.confirmDeletion(pending: pending, in: root?.window) { [weak self] in
+            self?.emit(body, section: -1, generation: 0)
         }
     }
 

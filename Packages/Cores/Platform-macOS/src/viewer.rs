@@ -94,65 +94,27 @@ pub fn review_sheet(id: u64, payload: &str) {
     }
 }
 
-unsafe extern "C" {
-    fn gh_viewer_cards(id: u64, generation: u64, json: *const c_char);
-    fn gh_viewer_card(
-        viewer: u64,
-        id: *const c_char,
-        file_level: bool,
-        width: f64,
-        height: *mut f64,
-    ) -> *mut c_void;
-    fn gh_viewer_draw_card(
-        viewer: u64,
-        id: *const c_char,
-        width: f64,
-        height: f64,
-        columns: isize,
-        rows: isize,
-        data: *mut c_void,
-    ) -> bool;
-    fn gh_viewer_drop_card(viewer: u64, id: *const c_char);
-}
-
-pub fn cards(id: u64, generation: u64, payload: &str) {
-    if let Ok(payload) = CString::new(payload) {
-        unsafe { gh_viewer_cards(id, generation, payload.as_ptr()) };
+/// The inline Markdown of a comment as HTML.
+pub fn comment_html(markdown: &str) -> String {
+    unsafe extern "C" {
+        fn gh_viewer_comment_html(
+            markdown: *const c_char,
+            context: *mut c_void,
+            deliver: unsafe extern "C" fn(*mut c_void, *const c_char),
+        );
     }
-}
-
-/// The view of a comment card, and its height for a width.
-pub fn card(
-    viewer: u64,
-    id: &str,
-    file_level: bool,
-    width: f64,
-) -> Option<(std::ptr::NonNull<c_void>, f64)> {
-    let id = CString::new(id).ok()?;
-    let mut height = 0.;
-    let view = unsafe { gh_viewer_card(viewer, id.as_ptr(), file_level, width, &raw mut height) };
-    Some((std::ptr::NonNull::new(view)?, height))
-}
-
-/// Draws a card into BGRA pixels with premultiplied alpha.
-pub fn draw_card(
-    viewer: u64,
-    id: &str,
-    [width, height]: [f64; 2],
-    [columns, rows]: [u32; 2],
-) -> Option<Vec<u8>> {
-    let id = CString::new(id).ok()?;
-    let mut data = vec![0; columns as usize * rows as usize * 4];
-    let pixels = data.as_mut_ptr().cast();
-    let (columns, rows) = (columns as isize, rows as isize);
-    unsafe { gh_viewer_draw_card(viewer, id.as_ptr(), width, height, columns, rows, pixels) }
-        .then_some(data)
-}
-
-pub fn drop_card(viewer: u64, id: &str) {
-    if let Ok(id) = CString::new(id) {
-        unsafe { gh_viewer_drop_card(viewer, id.as_ptr()) };
+    unsafe extern "C" fn deliver(context: *mut c_void, html: *const c_char) {
+        // SAFETY: `context` is the string below, and Swift lends `html`.
+        unsafe { *context.cast::<String>() = CStr::from_ptr(html).to_string_lossy().into_owned() };
     }
+    let Ok(markdown) = CString::new(markdown) else {
+        return String::new();
+    };
+    let mut html = String::new();
+    let context = (&raw mut html).cast();
+    // SAFETY: Swift calls `deliver` before it returns, if at all.
+    unsafe { gh_viewer_comment_html(markdown.as_ptr(), context, deliver) };
+    html
 }
 
 pub fn focus_native(window: &impl HasWindowHandle) {

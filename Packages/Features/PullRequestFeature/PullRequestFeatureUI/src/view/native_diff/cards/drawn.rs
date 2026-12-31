@@ -1,5 +1,5 @@
-//! The card of a thread for a system without a document renderer. It only reads.
-//! Its height is what GPUI gives it, and the diff makes that much space.
+//! The card of a thread. Its height is what GPUI gives it, and the diff makes that
+//! much space.
 
 use super::super::NativeDiff;
 use crate::commands::{commands, resolve_thread};
@@ -11,8 +11,8 @@ use gh_design_system::{
     row, status_chip, typography,
 };
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FocusHandle, FontWeight, SharedString, Window, canvas,
-    div, prelude::*, px,
+    AnyElement, App, Context, Div, Entity, FocusHandle, FontWeight, Role, SharedString, Window,
+    canvas, div, prelude::*, px,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,6 +61,7 @@ impl Drawn {
     /// The comments of each card, with the HTML that its payload does not carry.
     pub fn sync(&mut self, state: &State, cards: &Value, cx: &mut App) {
         let cards = cards.as_array().map(Vec::as_slice).unwrap_or_default();
+        let comment_html = commands(cx).native_host.comment_html;
         // A pending comment is in no thread. Its card stands for one.
         let thread = |card: &Value| {
             let id = card["threadId"].as_str().or_else(|| card["id"].as_str());
@@ -101,7 +102,8 @@ impl Drawn {
                         author: text("author").to_owned(),
                         note: note.join(" · "),
                         avatar: comment["avatarURL"].as_str().map(str::to_owned),
-                        html: html.unwrap_or_default(),
+                        // A comment that waits for its review has no HTML of GitHub.
+                        html: html.unwrap_or_else(|| comment_html(text("body"))),
                         markdown: text("body").to_owned(),
                         ..Default::default()
                     }
@@ -114,12 +116,12 @@ impl Drawn {
 
 impl NativeDiff {
     /// The visible cards and their files, at positions in the view.
-    pub(super) fn drawn_cards(
+    pub(in super::super) fn cards(
         &mut self,
-        height: f64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<(usize, AnyElement)> {
+        let height = f64::from(self.bounds.size.height);
         let (_, solid) = (commands(cx).appearance)();
         let p = Palette::for_window(window.appearance(), solid);
         let view = cx.entity();
@@ -199,6 +201,9 @@ impl NativeDiff {
                 .map(|status| status_chip(key("status"), status, StatusTone::Neutral, p)),
         );
         let mut body = column()
+            .id(key("card"))
+            .role(Role::Group)
+            .aria_label(text("label").to_owned())
             .w_full()
             .gap_0()
             .rounded(px(radius::CONTROL))
@@ -272,6 +277,11 @@ impl NativeDiff {
             p,
             move |_, cx| {
                 cx.defer(move |cx| {
+                    let host = commands(cx).native_host;
+                    // The alert of macOS asks first, and answers as an event.
+                    if !host.drawn {
+                        return (host.ask_delete)(viewer, &format!("pending-review:{annotation}"));
+                    }
                     update(viewer, cx, |view| {
                         view.state.remove_inline_annotation(annotation)
                     })
@@ -345,14 +355,6 @@ impl NativeDiff {
                     ))
                 }),
         )
-    }
-
-    /// The height that a card took in the last layout.
-    fn card_measured(&mut self, id: SharedString, height: f32, cx: &mut Context<Self>) {
-        if self.cards.heights.insert(id, height) != Some(height) {
-            self.arrange(|_| {});
-            cx.notify();
-        }
     }
 }
 

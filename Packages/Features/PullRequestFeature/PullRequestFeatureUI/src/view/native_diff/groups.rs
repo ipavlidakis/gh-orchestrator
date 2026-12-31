@@ -108,7 +108,7 @@ impl NativeDiff {
             node
         };
         let mut lines = Rows::new();
-        // The card itself is an AppKit view. Its name here gives its place between the lines.
+        // The name of a card here gives its place between the lines.
         for (_, y, slot) in self
             .visible_slots(0., height)
             .filter(|slot| slot.0 == index)

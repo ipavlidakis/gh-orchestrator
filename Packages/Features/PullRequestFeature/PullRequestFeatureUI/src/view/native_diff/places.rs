@@ -33,8 +33,6 @@ impl NativeDiff {
         });
         self.split = split;
         self.text = None;
-        // The cards have another width, so the next frame measures them again.
-        self.cards.width = 0.;
         self.arrange(|view| {
             for parsed in view.parsed.values_mut() {
                 parsed.left = 0.;

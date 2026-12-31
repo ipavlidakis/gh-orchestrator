@@ -47,40 +47,8 @@ pub fn host(relative_time: fn(f64) -> String) -> NativeHost {
         frame: |content, _, _| content,
         // The composition knows the window.
         tab_bar_height: |_| 0.,
-        cards: |id, generation, value| native::cards(id, generation, &value.to_string()),
-        card,
-        draw_card,
-        drop_card: native::drop_card,
+        comment_html: native::comment_html,
     }
-}
-
-fn card(
-    (viewer, id, file_level): (u64, &str, bool),
-    width: f32,
-    slot: &mut Option<gpui::NativeView>,
-    window: &mut gpui::Window,
-    cx: &mut gpui::App,
-) -> Option<f32> {
-    let (view, height) = native::card(viewer, id, file_level, width.into())?;
-    if slot.is_none() {
-        // SAFETY: The view is live, no other view contains it, and the Swift side leaves its
-        // frame and its superview to GPUI.
-        *slot = unsafe { gpui::NativeView::new(view, window, cx) }.ok();
-    }
-    slot.is_some().then_some(height as f32)
-}
-
-fn draw_card(
-    viewer: u64,
-    id: &str,
-    size: [f32; 2],
-    scale: f32,
-) -> Option<std::sync::Arc<gpui::RenderImage>> {
-    let pixels = size.map(|side| (side * scale).round() as u32);
-    let data = native::draw_card(viewer, id, size.map(f64::from), pixels)?;
-    let image = image::RgbaImage::from_raw(pixels[0], pixels[1], data)?;
-    let image = gpui::RenderImage::new([image::Frame::new(image)]);
-    Some(std::sync::Arc::new(image))
 }
 
 fn rectangle(bounds: Bounds<Pixels>) -> [f64; 4] {

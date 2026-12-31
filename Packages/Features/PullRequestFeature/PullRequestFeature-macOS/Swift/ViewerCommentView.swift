@@ -7,12 +7,11 @@ struct ViewerComment: Decodable, Equatable {
     let time: String
     let badges: [String]
     let body: String
-    let url: String?
     let canDelete: Bool
     let isDeleting: Bool
 }
 
-/// The actions GitHub's comment menu shares with this app.
+/// What the comments of the review panel and the alerts of the viewer share.
 @MainActor
 enum ViewerCommentActions {
     static func safeURL(_ raw: String) -> String? {
@@ -22,36 +21,18 @@ enum ViewerCommentActions {
         return raw
     }
 
-    static func menu(url: String?, canDelete: Bool, target: AnyObject, copy: Selector, delete: Selector) -> NSMenu {
+    static func menu(target: AnyObject, delete: Selector) -> NSMenu {
         let menu = NSMenu(title: "Comment actions")
         menu.autoenablesItems = false
-        if url != nil {
-            let item = NSMenuItem(title: "Copy link", action: copy, keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
-            menu.addItem(item)
-        }
-        if canDelete {
-            if url != nil { menu.addItem(.separator()) }
-            let item = NSMenuItem(title: "Delete", action: delete, keyEquivalent: "")
-            item.attributedTitle = NSAttributedString(string: "Delete", attributes: [
-                .foregroundColor: ViewerColors.danger, .font: NSFont.menuFont(ofSize: 0)
-            ])
-            item.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(paletteColors: [ViewerColors.danger]))
-            menu.addItem(item)
-        }
-        for item in menu.items { item.target = target }
+        let item = NSMenuItem(title: "Delete", action: delete, keyEquivalent: "")
+        item.attributedTitle = NSAttributedString(string: "Delete", attributes: [
+            .foregroundColor: ViewerColors.danger, .font: NSFont.menuFont(ofSize: 0)
+        ])
+        item.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(paletteColors: [ViewerColors.danger]))
+        item.target = target
+        menu.addItem(item)
         return menu
-    }
-
-    static func copy(_ url: String) {
-#if FRONTEND_RENDER_FIXTURE
-        let pasteboard = NSPasteboard(name: .init("GHOrchestratorFixture"))
-#else
-        let pasteboard = NSPasteboard.general
-#endif
-        pasteboard.clearContents()
-        pasteboard.setString(url, forType: .string)
     }
 
     /// Asks before a comment is dropped. Neither button answers to Return.
@@ -81,19 +62,17 @@ enum ViewerCommentActions {
     }
 }
 
-/// One comment: avatar, author, time, badges, menu and Markdown body. Diff
-/// threads and the review panel both use it, for published and pending comments.
+/// One comment of the review panel that waits for its review: avatar, author,
+/// badges, menu and Markdown body.
 @MainActor
 final class ViewerCommentView: NSStackView {
     private let comment: ViewerComment
-    private let open: (String) -> Void
     private let delete: () -> Void
     private let text = NSTextField(wrappingLabelWithString: "")
     private(set) var buttons: [NSButton] = []
 
-    init(comment: ViewerComment, open: @escaping (String) -> Void, delete: @escaping () -> Void) {
+    init(comment: ViewerComment, delete: @escaping () -> Void) {
         self.comment = comment
-        self.open = open
         self.delete = delete
         super.init(frame: .zero)
         orientation = .vertical
@@ -101,7 +80,7 @@ final class ViewerCommentView: NSStackView {
         spacing = 8
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel(([comment.author, comment.time] + comment.badges).filter { !$0.isEmpty }.joined(separator: ", "))
+        setAccessibilityLabel(([comment.author] + comment.badges).joined(separator: ", "))
         let heading = header()
         addArrangedSubview(heading)
         heading.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
@@ -154,31 +133,16 @@ final class ViewerCommentView: NSStackView {
         author.lineBreakMode = .byTruncatingTail
         author.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var views: [NSView] = [ViewerAvatarView(author: comment.author, address: comment.avatarURL), author]
-        if !comment.time.isEmpty { views.append(time()) }
         let gap = NSView()
         gap.setContentHuggingPriority(.init(1), for: .horizontal)
         gap.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         views.append(gap)
         views += comment.badges.map(ViewerPill.init)
-        if comment.url != nil || comment.canDelete { views.append(menuButton()) }
+        if comment.canDelete { views.append(menuButton()) }
         let row = NSStackView(views: views)
         row.spacing = 6
         row.setHuggingPriority(.defaultLow, for: .horizontal)
         return row
-    }
-
-    private func time() -> NSButton {
-        let button = NSButton(title: comment.time, target: self, action: #selector(openComment))
-        button.isBordered = false
-        button.attributedTitle = NSAttributedString(string: comment.time, attributes: [
-            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: ViewerColors.secondary,
-            .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: ViewerColors.border
-        ])
-        button.identifier = .init("open:\(comment.id)")
-        button.toolTip = "Open comment on GitHub"
-        button.setAccessibilityLabel("Open comment on GitHub, \(comment.time)")
-        buttons.append(button)
-        return button
     }
 
     private func menuButton() -> NSButton {
@@ -198,38 +162,15 @@ final class ViewerCommentView: NSStackView {
         return button
     }
 
-    @objc private func openComment() { if let url = comment.url { open(url) } }
-
     @objc private func showMenu(_ sender: NSButton) {
-        let menu = ViewerCommentActions.menu(
-            url: comment.url, canDelete: comment.canDelete, target: self,
-            copy: #selector(copyLink), delete: #selector(askToDelete)
-        )
+        let menu = ViewerCommentActions.menu(target: self, delete: #selector(askToDelete))
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender)
     }
 
-    @objc private func copyLink() { if let url = comment.url { ViewerCommentActions.copy(url) } }
-
     @objc private func askToDelete() {
-        ViewerCommentActions.confirmDeletion(pending: comment.url == nil, in: window, confirmed: delete)
+        ViewerCommentActions.confirmDeletion(pending: true, in: window, confirmed: delete)
     }
 
-#if FRONTEND_RENDER_FIXTURE
-    var fixtureID: String { comment.id }
-
-    /// Opens the menu outside the caller, because a menu blocks until it closes.
-    func fixtureOpen(menu: Bool) {
-        guard let button = buttons.last else { return }
-        DispatchQueue.main.async { [self] in if menu { showMenu(button) } else { askToDelete() } }
-    }
-
-    var fixtureReport: String {
-        let actions = buttons.compactMap { button in
-            button.accessibilityLabel().map { "\($0) frame=\(NSStringFromRect(button.convert(button.bounds, to: nil)))" }
-        }
-        return ([accessibilityLabel() ?? "", text.stringValue] + actions).joined(separator: " | ")
-    }
-#endif
 }
 
 @MainActor
@@ -280,4 +221,32 @@ final class ViewerDisclosureButton: NSButton {
             .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
         setAccessibilityExpanded(expanded)
     }
+}
+
+/// The inline Markdown of a comment as HTML, for a card of the diff that GitHub has not
+/// rendered yet. Blocks such as lists stay as written, as in `ViewerCommentView`.
+@_cdecl("gh_viewer_comment_html")
+func ghViewerCommentHTML(_ markdown: UnsafePointer<CChar>, _ context: UnsafeMutableRawPointer,
+                         _ deliver: @convention(c) (UnsafeMutableRawPointer, UnsafePointer<CChar>) -> Void) {
+    let source = String(cString: markdown)
+    let parsed = (try? AttributedString(
+        markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    )) ?? AttributedString(source)
+    func escaped(_ text: String) -> String {
+        [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;"), ("\n", "<br>")]
+            .reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+    }
+    let html = parsed.runs.map { run in
+        let intent = run.inlinePresentationIntent ?? []
+        var part = escaped(String(parsed[run.range].characters))
+        let tags: [(InlinePresentationIntent, String)] = [
+            (.code, "code"), (.stronglyEmphasized, "strong"), (.emphasized, "em"), (.strikethrough, "del")
+        ]
+        for (kind, tag) in tags where intent.contains(kind) { part = "<\(tag)>\(part)</\(tag)>" }
+        if let link = run.link, let url = MainActor.assumeIsolated({ ViewerCommentActions.safeURL(link.absoluteString) }) {
+            part = "<a href=\"\(escaped(url))\">\(part)</a>"
+        }
+        return part
+    }.joined()
+    "<p>\(html)</p>".withCString { deliver(context, $0) }
 }

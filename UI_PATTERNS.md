@@ -32,9 +32,9 @@ Use this map to find the control, its action owner and a shipping screen before 
 | See why a pull request can or cannot merge, and merge it | [`merge_button` and `merge_panel`][viewer-merge] show the state and the permitted actions. [`permits_merge`][merge-state] is the only admission rule. [`ViewerReviewSheet`][review-sheet] confirms each change. | |
 | Show the pull request state at the top of Conversation | Core [`status`][status-card] chooses every word, count and action. The drawn Conversation shows the card, and [`status_header`][status-header] routes its controls. | |
 | Inspect check logs or Actions details | [Viewer `checks_panel`][viewer-checks] and shared [check rows][checks-ui] expose details and preserve the exact external route supplied for the run, job or check. | [Checks][checks] |
-| Read, select or copy code, or comment on lines | [`NativeDiff`][native-diff] owns the layout, the text selection, the line selection and the comment button. [`ViewerNativeCards`][native-cards] hosts the comment cards. | [Files changed][files] |
+| Read, select or copy code, or comment on lines | [`NativeDiff`][native-diff] owns the layout, the text selection, the line selection and the comment button. [`ThreadBodies`][thread-bodies] draws the comments in the cards. | [Files changed][files] |
 | Filter files, move the divider or change Viewed | [Viewer file tree][viewer-files] owns selection and divider width. [`ViewerFileFooter`][files-footer] hosts search and file filters. [`headers.rs`][files-header] provides disclosure and Viewed. | [Files changed][files] |
-| Comment on a line, reply or submit a review | [`ViewerWebHost`][web-host] carries the intent of the AppKit cards, footer and sheets to the viewer. [`ViewerReviewSheet`][review-sheet] and [`ViewerFinishReviewSheet`][finish-review] own the native editor and confirmation. Preserve drafts and focus on failure or cancellation. | [Files changed][files], [Conversation][conversation] |
+| Comment on a line, reply or submit a review | [`ViewerWebHost`][web-host] carries the intent of the AppKit footer, sheets and delete alert to the viewer. [`ViewerReviewSheet`][review-sheet] and [`ViewerFinishReviewSheet`][finish-review] own the native editor and confirmation. Preserve drafts and focus on failure or cancellation. | [Files changed][files], [Conversation][conversation] |
 
 [viewer-comments]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/comments.rs
 [viewer-merge]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/merge.rs
@@ -70,7 +70,7 @@ Use this map to find the control, its action owner and a shipping screen before 
 [viewer-files]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/files.rs
 [files-header]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/native_diff/headers.rs
 [native-diff]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/native_diff.rs
-[native-cards]: Packages/Features/PullRequestFeature/PullRequestFeature-macOS/Swift/ViewerNativeCards.swift
+[thread-bodies]: Packages/Features/PullRequestFeature/PullRequestFeatureUI/src/view/thread_bodies.rs
 [files-footer]: Packages/Features/PullRequestFeature/PullRequestFeature-macOS/Swift/ViewerFileFooter.swift
 [web-host]: Packages/Features/PullRequestFeature/PullRequestFeature-macOS/Swift/ViewerWebHost.swift
 [review-sheet]: Packages/Features/PullRequestFeature/PullRequestFeature-macOS/Swift/ViewerReviewSheet.swift

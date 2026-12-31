@@ -36,6 +36,8 @@ pub struct Reactions {
 pub struct CommentMenu {
     pub url: Option<String>,
     pub can_delete: bool,
+    /// The time of the comment opens it on GitHub.
+    pub permalink: bool,
     pub deleting: bool,
     /// GitHub has yet to confirm the deletion.
     pub unconfirmed: bool,

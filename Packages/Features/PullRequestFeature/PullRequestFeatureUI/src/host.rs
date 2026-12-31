@@ -5,16 +5,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// 2001-01-01 in seconds from 1970.
 const REFERENCE_DATE: f64 = 978_307_200.;
 
-pub type MountCard = fn(
-    (u64, &str, bool),
-    f32,
-    &mut Option<gpui::NativeView>,
-    &mut Window,
-    &mut gpui::App,
-) -> Option<f32>;
-
-pub type DrawCard = fn(u64, &str, [f32; 2], f32) -> Option<std::sync::Arc<gpui::RenderImage>>;
-
 /// Native presentation services for the viewer. The host receives models and
 /// layout coordinates, and the app routes its validated callbacks.
 /// The changes to a pull request that a system has the controls for.
@@ -105,7 +95,7 @@ pub struct TextServices {
 pub struct NativeHost {
     /// The system has no native controls for the viewer. It draws its sheets, its
     /// toolbar row, its text fields, the thread comments and the footer of the file
-    /// tree itself, and shows no inline cards.
+    /// tree itself.
     pub drawn: bool,
     /// The changes that the viewer offers.
     pub writes: Writes,
@@ -125,14 +115,9 @@ pub struct NativeHost {
     pub thread_title: fn(&str) -> String,
     /// Speaks a message with the active assistive technology.
     pub announce: fn(&str),
-    /// Takes the comment cards of a file document.
-    pub cards: fn(u64, u64, &Value),
-    /// Fills in the view of a card and measures it. The card is a viewer, an identifier, and
-    /// whether it belongs to the whole file.
-    pub card: MountCard,
-    /// Draws a card of a size in points for a display scale.
-    pub draw_card: DrawCard,
-    pub drop_card: fn(u64, &str),
+    /// The inline Markdown of a comment that GitHub has not rendered, as HTML. Empty
+    /// where the system cannot, and the comment then shows as written.
+    pub comment_html: fn(&str) -> String,
     /// Loads one public profile image and reports it as an `avatar` event.
     pub load_avatar: fn(u64, &str),
     /// Loads one picture of a body, and answers with `Viewer::set_image`.
@@ -182,10 +167,7 @@ pub const fn drawn_host() -> NativeHost {
         relative_time,
         thread_title: str::to_owned,
         announce: |_| {},
-        cards: |_, _, _| {},
-        card: |_, _, _, _, _| None,
-        draw_card: |_, _, _, _| None,
-        drop_card: |_, _| {},
+        comment_html: |_| String::new(),
         // ponytail: faces stay as initials. A portable image read is a later step.
         load_avatar: |_, _| {},
         load_image: |_, _| {},
