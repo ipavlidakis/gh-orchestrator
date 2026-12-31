@@ -10,6 +10,7 @@ use std::{cell::Cell, rc::Rc};
 
 mod draw;
 mod methods;
+mod status;
 pub(super) use draw::draw;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +60,8 @@ pub(super) struct Status {
     pub title: usize,
     pub reason: usize,
     pub action: Option<usize>,
+    /// The Tab stop of the button beside it.
+    pub second: Option<usize>,
     /// The Tab stop of the merge methods, when there are two or more.
     pub methods: Option<usize>,
     /// Where the last frame drew its button, for the menu.
@@ -156,7 +159,29 @@ pub(super) fn body(head: &Head) -> Body {
     let status = status.is_object().then(|| {
         let word = |value: &Value| value.as_str().unwrap_or_default().to_owned();
         let title = push("\n\n", &[(&word(&status["title"]), BOLD)], None);
-        let reason = push("\n", &[(&word(&status["reason"]), Face::PLAIN)], None);
+        let sentence = word(&status["reason"]);
+        let words = word(&status["link"]["words"]);
+        // A progress or auto-merge sentence does not have the words.
+        let start = sentence.find(&words).filter(|_| !words.is_empty());
+        let reason = match start {
+            Some(start) => {
+                let end = start + words.len();
+                let under = Face {
+                    underline: true,
+                    ..QUIET
+                };
+                push(
+                    "\n",
+                    &[
+                        (&sentence[..start], Face::PLAIN),
+                        (&words, under),
+                        (&sentence[end..], Face::PLAIN),
+                    ],
+                    Some((start, end, word(&status["link"]["url"]))),
+                )
+            }
+            None => push("\n", &[(&sentence, Face::PLAIN)], None),
+        };
         let action = Some(&status["action"])
             .filter(|action| action.is_object())
             .map(|action| {
@@ -167,6 +192,10 @@ pub(super) fn body(head: &Head) -> Body {
             .as_array()
             .is_some_and(|methods| methods.len() > 1);
         let methods = several.then(|| push("", &[], Some((0, 0, METHODS.into()))));
+        let second = status["second"]["title"].as_str().map(|title| {
+            let link = format!("{ACTION}{title}");
+            push("", &[], Some((0, 0, link)))
+        });
         let tiles = status["tiles"].as_array().into_iter().flatten();
         let tiles = tiles
             .map(|tile| {
@@ -191,6 +220,7 @@ pub(super) fn body(head: &Head) -> Body {
             title,
             reason,
             action,
+            second,
             methods,
             anchor: Default::default(),
             tiles,
