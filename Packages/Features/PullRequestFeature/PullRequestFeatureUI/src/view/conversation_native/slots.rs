@@ -20,7 +20,7 @@ pub struct Answers {
     /// No other change waits for GitHub.
     pub idle: bool,
     pub comments: BTreeMap<String, Reactions>,
-    /// The comments that the person can delete.
+    /// The comments that have a link or that the person can delete.
     pub menus: BTreeMap<String, CommentMenu>,
     pub threads: BTreeMap<String, ThreadActions>,
 }
@@ -35,6 +35,7 @@ pub struct Reactions {
 #[derive(Clone, Default, PartialEq)]
 pub struct CommentMenu {
     pub url: Option<String>,
+    pub can_delete: bool,
     pub deleting: bool,
     /// GitHub has yet to confirm the deletion.
     pub unconfirmed: bool,
