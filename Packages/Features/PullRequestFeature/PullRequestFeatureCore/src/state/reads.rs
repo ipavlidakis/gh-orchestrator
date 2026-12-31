@@ -18,6 +18,13 @@ impl State {
         }
         self.load_file_threads();
         self.load_selected_patch();
+        // A commit that was chosen before the head changed needs the new list.
+        if self.commits.choice.is_some() && !self.errors.contains_key(&Resource::Commits) {
+            self.load_commits();
+        }
+        if !self.errors.contains_key(&Resource::CommitFiles) {
+            self.load_commit();
+        }
     }
 
     pub(super) fn load_file_threads(&mut self) {
@@ -205,6 +212,8 @@ impl State {
                         self.patch_transfer = None;
                     }
                     Resource::FileText(path, _) => self.expansion_changed(&path.clone()),
+                    // The next request starts these again.
+                    Resource::Commits | Resource::CommitFiles => {}
                     Resource::Summary
                     | Resource::ReviewRequests
                     | Resource::ProjectItems
@@ -446,51 +455,11 @@ impl State {
             }
             Resource::Patch => self.accept_patch(read, decode(value)?)?,
             Resource::FileText(path, _) => self.accept_file_text(path, value)?,
+            Resource::Commits | Resource::CommitFiles => {
+                self.accept_commit_chunk(read, decode(value)?)?
+            }
         }
         Ok(None)
-    }
-
-    pub(super) fn reset_files(&mut self) {
-        self.files = List::default();
-        self.viewed_files = viewed::ViewedFiles::default();
-        self.file_threads = List::default();
-        self.file_replies.clear();
-        self.refresh_file_threads = false;
-        self.active.retain(|resource, _| {
-            !matches!(
-                resource,
-                Resource::Patch
-                    | Resource::FileThreads
-                    | Resource::FileReplies(_)
-                    | Resource::FileText(..)
-            )
-        });
-        self.errors.retain(|resource, _| {
-            !matches!(
-                resource,
-                Resource::Files
-                    | Resource::Patch
-                    | Resource::FileText(..)
-                    | Resource::FileThreads
-                    | Resource::FileReplies(_)
-            )
-        });
-        self.patch_transfer = None;
-        self.patches.clear();
-        self.expansions.clear();
-        self.patch_pages = 0;
-        self.patch_bytes = 0;
-        self.patch_finished = false;
-        self.patch_refresh_pages = 0;
-        self.patch_replacement.clear();
-        self.replacement_bytes = 0;
-        self.collapsed.clear();
-        self.expanded.clear();
-        self.file_digests.clear();
-        self.selected = None;
-        self.file_document += 1;
-        self.files_version += 1;
-        self.revision = None;
     }
 }
 

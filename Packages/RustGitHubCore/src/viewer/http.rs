@@ -1,6 +1,6 @@
 use super::{
     ChangedFile, DiffRevision, FILE_PAGE_SIZE, FileCatalogPage, FilePatch, ViewerError, ViewerRead,
-    ViewerReads, ViewerRequest,
+    PatchSource, ViewerReads, ViewerRequest, commits,
 };
 use crate::dashboard::{DashboardAddress, DashboardGeneration};
 use crate::json::{self, Value, append_json_string, swift_integer};
@@ -120,7 +120,7 @@ impl ViewerReads {
 
     fn check_pending_files_read(&self, request: &ViewerRequest) -> Result<(), ViewerError> {
         if request.matches(self.files_pending.as_ref())
-            || self.patches.awaits(request)
+            || self.awaits_patches(request)
             || self.texts_pending.iter().any(|pending| request.matches(Some(pending)))
         {
             Ok(())
@@ -136,8 +136,18 @@ impl ViewerReads {
     ) -> Result<Option<ViewerRequest>, ViewerFilesError> {
         match request.read() {
             ViewerRead::Files { .. } => self.accept_files(request, catalog_page(bytes)?)?,
-            ViewerRead::PatchPage { .. } => {
-                return Ok(Some(self.accept_patches(request, patch_rows(bytes)?)?));
+            ViewerRead::PatchPage { source, .. } => {
+                let verify = match source {
+                    PatchSource::PullRequest => {
+                        self.accept_patches(request, patch_rows(bytes)?)?
+                    }
+                    source => {
+                        let payload = commits::payload(source, bytes)?.into();
+                        self.slot(request)
+                            .accept(request, Vec::new(), Some(payload))?
+                    }
+                };
+                return Ok(Some(verify));
             }
             ViewerRead::DiffRevision => {
                 self.confirm_patches(request, &pull_request(bytes, revision)?)?
@@ -179,21 +189,42 @@ impl ViewerEndpoints {
                 "pullRequestDiffRevision",
                 "id baseRefOid headRefOid",
             ),
-            ViewerRead::PatchPage { number } => ReadRequest::new(
-                self.rest_origin.clone(),
-                format!(
-                    "{}/repos/{}/{}/pulls/{}/files?per_page={FILE_PAGE_SIZE}&page={number}",
+            ViewerRead::PatchPage { number, source } => {
+                let repository = format!(
+                    "{}/repos/{}/{}",
                     self.rest_base_path.trim_end_matches('/'),
                     address.owner,
                     address.repository,
-                    address.number,
-                ),
-                "pullRequestDiffPatches",
-                ReadKind::Rest,
-                None,
-            )
-            .with_header("accept", "application/json")
-            .with_maximum_response_bytes(PATCH_RESPONSE_BYTES),
+                );
+                let pull = format!("{repository}/pulls/{}", address.number);
+                let (target, operation) = match source {
+                    PatchSource::PullRequest => (
+                        format!("{pull}/files?per_page={FILE_PAGE_SIZE}&page={number}"),
+                        "pullRequestDiffPatches",
+                    ),
+                    PatchSource::Commits => (
+                        format!(
+                            "{pull}/commits?per_page={}&page={number}",
+                            super::COMMIT_PAGE_SIZE
+                        ),
+                        "pullRequestCommits",
+                    ),
+                    // GitHub sets the page size of a commit's files.
+                    PatchSource::Commit(id) => (
+                        format!("{repository}/commits/{id}?page={number}"),
+                        "pullRequestCommit",
+                    ),
+                };
+                ReadRequest::new(
+                    self.rest_origin.clone(),
+                    target,
+                    operation,
+                    ReadKind::Rest,
+                    None,
+                )
+                .with_header("accept", "application/json")
+                .with_maximum_response_bytes(PATCH_RESPONSE_BYTES)
+            }
             ViewerRead::FileText { path, head } => self.file_text_request(address, path, head),
             ViewerRead::Conversation => return Err(ViewerError::UnexpectedReply),
         };

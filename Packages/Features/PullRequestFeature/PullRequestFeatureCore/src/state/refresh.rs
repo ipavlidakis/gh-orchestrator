@@ -109,6 +109,12 @@ impl State {
     }
 
     fn refresh_files(&mut self) {
+        // A push can add commits. The list is read again when it is used.
+        self.active.remove(&Resource::Commits);
+        self.active.remove(&Resource::CommitFiles);
+        self.errors.remove(&Resource::Commits);
+        self.errors.remove(&Resource::CommitFiles);
+        self.commits.reset();
         self.files.begin_refresh();
         self.refresh_file_threads = true;
         self.active.retain(|resource, _| {

@@ -45,6 +45,13 @@ pub(crate) struct Address {
     pub(crate) number: u64,
 }
 
+impl PatchKey {
+    /// A commit read, whose bytes from the bridge need no other form.
+    pub(crate) fn is_commit(&self) -> bool {
+        !self.0["commit"].is_null()
+    }
+}
+
 impl Address {
     pub(crate) fn wire(&self) -> Value {
         json!({"owner": self.owner, "repository": self.repository, "number": self.number})
@@ -200,6 +207,9 @@ pub(crate) fn request(address: &Address, read: &Value) -> Result<Request, &'stat
                     let mut bytes = vec![number as u8];
                     for field in ["id", "baseRefOid", "headRefOid"] {
                         append(&mut bytes, &page["revision"][field])?;
+                    }
+                    if !page["commit"].is_null() {
+                        append(&mut bytes, &page["commit"])?;
                     }
                     Ok(Request::Read(PATCH, bytes, Expected::Patch(key)))
                 }

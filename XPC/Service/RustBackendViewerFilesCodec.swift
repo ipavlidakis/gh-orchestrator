@@ -78,6 +78,7 @@ enum RustBackendViewerFilesCodec {
             try append(page.revision.id, to: &bytes)
             try append(page.revision.baseRefOid, to: &bytes)
             try append(page.revision.headRefOid, to: &bytes)
+            if let commit = page.commit { try append(commit, to: &bytes) }
             return (UInt32(GH_BRIDGE_VIEWER_PATCH), bytes, .patch(.init(address: address, page: page, generation: generation)))
         default:
             throw BackendXPCFailure.unavailable
@@ -124,7 +125,9 @@ enum RustBackendViewerFilesCodec {
             .data.repository.object ?? BackendXPCFileText()
     }
 
-    static func patch(_ bytes: Data) throws -> Data {
+    static func patch(_ bytes: Data, commit: String?) throws -> Data {
+        // The bridge writes commit reads in their final form.
+        if commit != nil { return bytes }
         let patches = try BackendXPCCodec.decode([PRDiffPatch].self, from: bytes, limit: Int(GH_BRIDGE_MAX_PATCH_BODY))
         return try BackendXPCCodec.encode(patches, limit: BackendXPCViewerPatchPage.maximumBytes)
     }

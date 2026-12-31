@@ -1,5 +1,6 @@
 mod changes;
 mod comments;
+mod commits;
 mod discuss;
 pub use discuss::ENDED;
 mod expand;
@@ -17,6 +18,7 @@ mod review;
 mod viewed;
 
 pub use comments::{CommentFilter, CommentOptions, ThreadRow};
+pub use commits::{COMMIT_LIMIT, Choice, Commits};
 pub use expand::Expansion;
 pub use merge::MergeStatus;
 pub use picker::status_color;
@@ -57,6 +59,8 @@ pub enum Resource {
     Patch,
     /// The new version of a file, at a head commit.
     FileText(String, String),
+    Commits,
+    CommitFiles,
 }
 
 #[derive(Clone, Debug)]
@@ -89,7 +93,9 @@ impl Read {
             }
             Resource::Checks => ("checks", cursor),
             Resource::Files => ("files", cursor),
-            Resource::Patch => ("patchPage", json!({"_0":self.patch,"offset":self.offset})),
+            Resource::Patch | Resource::Commits | Resource::CommitFiles => {
+                ("patchPage", json!({"_0":self.patch,"offset":self.offset}))
+            }
             Resource::FileText(path, head) => ("fileText", json!({"path":path,"head":head})),
         }
     }
@@ -213,6 +219,38 @@ struct Transfer {
     bytes: Vec<u8>,
 }
 
+impl Transfer {
+    fn new(page: PatchPage) -> Self {
+        Self {
+            page,
+            bytes: Vec::new(),
+        }
+    }
+
+    /// Takes one part of a page. Returns where the next part starts.
+    fn add(
+        &mut self,
+        read: &Read,
+        chunk: PatchChunk,
+        revision: Option<&Revision>,
+    ) -> Result<Option<usize>, &'static str> {
+        let bytes = patch_bytes(&chunk.bytes).ok_or("The patch arrived in an invalid format.")?;
+        let end = read.offset + bytes.len();
+        if chunk.page != self.page
+            || read.offset != self.bytes.len()
+            || revision != Some(&chunk.page.revision)
+            || end > TRANSFER_LIMIT
+            || chunk
+                .next_offset
+                .is_some_and(|next| next != end || next >= TRANSFER_LIMIT)
+        {
+            return Err("The patch no longer belongs to the displayed revision.");
+        }
+        self.bytes.extend(bytes);
+        Ok(chunk.next_offset)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct FileFocus {
     pub path: String,
@@ -264,6 +302,7 @@ pub struct State {
     pub patches: Vec<Patch>,
     /// By the path of the file.
     pub expansions: BTreeMap<String, Expansion>,
+    pub commits: Commits,
     pub selected: Option<FileFocus>,
     pub comment_focus: Option<String>,
     pub navigation: u64,
@@ -342,6 +381,7 @@ impl State {
             revision: None,
             patches: Vec::new(),
             expansions: BTreeMap::new(),
+            commits: Commits::default(),
             selected: None,
             comment_focus: None,
             navigation: 0,
@@ -377,6 +417,8 @@ impl State {
         self.anchor_replies = 0;
         self.card_focus = None;
         self.pending = link.anchor.clone();
+        // A link leads into the diff of the pull request.
+        self.choose_commit(None);
         if self.section != link.section {
             self.leave_section();
         }

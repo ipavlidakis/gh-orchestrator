@@ -69,6 +69,8 @@ pub(super) fn loading_text(resource: &Resource) -> &'static str {
         Resource::Files => "Loading changed files…",
         Resource::Patch => "Loading diff…",
         Resource::FileText(..) => "Loading lines…",
+        Resource::Commits => "Loading commits…",
+        Resource::CommitFiles => "Loading the commit…",
         Resource::Replies(_) | Resource::FileReplies(_) => "Loading replies…",
     }
 }

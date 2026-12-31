@@ -1,6 +1,7 @@
 //! Offline reads for the pull request viewer.
 
 mod checks;
+mod commits;
 mod conversation;
 mod files;
 mod http;
@@ -28,6 +29,7 @@ pub use conversation::{
 };
 pub(crate) use conversation::{ViewerConversationSubject, decode_reactions, decode_threads};
 pub(crate) use conversation::{comment_fields, decode_comment, is_hidden};
+pub use commits::{COMMIT_FILE_PAGE_SIZE, COMMIT_PAGE_SIZE, PatchSource};
 pub use files::{ChangedFile, FILE_LIMIT, FILE_PAGE_SIZE, FileCatalog, FileCatalogPage};
 pub use http::{
     ViewerEndpoints, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
@@ -59,7 +61,10 @@ pub struct DiffRevision {
 pub enum ViewerRead {
     Conversation,
     Files { after: Option<String> },
-    PatchPage { number: usize },
+    PatchPage {
+        number: usize,
+        source: PatchSource,
+    },
     DiffRevision,
     /// The new version of one changed file, with the head that the pull request has now.
     FileText { path: String, head: String },
@@ -120,6 +125,11 @@ pub struct ViewerReads {
     revision: Option<(DiffRevision, usize)>,
     patches: patches::Patches,
     texts_pending: Vec<ViewerRequest>,
+    /// Commit reads have their own places, so they do not wait for the pull request's patches.
+    commit_list: patches::Patches,
+    commit_files: patches::Patches,
+    /// The verified reply of a commit read, until the runtime takes it.
+    payload: Option<Arc<[u8]>>,
 }
 
 impl ViewerReads {
@@ -182,6 +192,9 @@ impl ViewerReads {
             revision: None,
             patches: patches::Patches::default(),
             texts_pending: Vec::new(),
+            commit_list: patches::Patches::default(),
+            commit_files: patches::Patches::default(),
+            payload: None,
         })
     }
 
@@ -246,6 +259,13 @@ impl ViewerReads {
         self.revision = None;
         self.patches = patches::Patches::default();
         self.texts_pending.clear();
+        self.abandon_commits();
+    }
+
+    fn abandon_commits(&mut self) {
+        self.commit_list = patches::Patches::default();
+        self.commit_files = patches::Patches::default();
+        self.payload = None;
     }
 
     /// Plans a Conversation entry read independently of the Files planner.
@@ -281,6 +301,7 @@ impl ViewerReads {
         self.loading = Some(files::CatalogLoad::default());
         self.patches.abandon();
         self.texts_pending.clear();
+        self.abandon_commits();
         Ok(())
     }
 
@@ -323,6 +344,8 @@ impl ViewerReads {
         let finished = load.accept(page)?;
         if self.revision.as_ref().map(|(current, _)| current) != Some(&revision) {
             self.patches = patches::Patches::default();
+            self.commit_list = patches::Patches::default();
+            self.commit_files = patches::Patches::default();
             if self
                 .catalog
                 .as_ref()
@@ -348,8 +371,45 @@ impl ViewerReads {
     /// their results differently.
     pub fn request_patch(&mut self, number: usize) -> Result<Option<ViewerRequest>, ViewerError> {
         self.check_active()?;
-        self.patches
-            .request(self.files_visible, self.revision.as_ref(), number)
+        self.patches.request(
+            self.files_visible,
+            self.revision.as_ref(),
+            PatchSource::PullRequest,
+            number,
+        )
+    }
+
+    /// Plans a page of the commit list, or of the files of one commit. A newer
+    /// choice replaces a read that still waits, whose reply is then refused.
+    pub fn request_commit_page(
+        &mut self,
+        source: PatchSource,
+        number: usize,
+    ) -> Result<Option<ViewerRequest>, ViewerError> {
+        self.check_active()?;
+        let slot = match source {
+            PatchSource::PullRequest => return Err(ViewerError::InvalidPatchPage),
+            PatchSource::Commits => &mut self.commit_list,
+            PatchSource::Commit(_) => &mut self.commit_files,
+        };
+        slot.abandon();
+        slot.request(self.files_visible, self.revision.as_ref(), source, number)
+    }
+
+    fn slot(&mut self, request: &ViewerRequest) -> &mut patches::Patches {
+        if self.commit_list.awaits(request) {
+            &mut self.commit_list
+        } else if self.commit_files.awaits(request) {
+            &mut self.commit_files
+        } else {
+            &mut self.patches
+        }
+    }
+
+    fn awaits_patches(&self, request: &ViewerRequest) -> bool {
+        [&self.patches, &self.commit_list, &self.commit_files]
+            .into_iter()
+            .any(|slot| slot.awaits(request))
     }
 
     /// Stages a bounded REST page and plans the authoritative revision read.
@@ -359,7 +419,7 @@ impl ViewerReads {
         entries: Vec<FilePatch>,
     ) -> Result<ViewerRequest, ViewerError> {
         self.check_active()?;
-        self.patches.accept(request, entries)
+        self.slot(request).accept(request, entries, None)
     }
 
     /// Publishes a staged REST page only when the node, base and head match.
@@ -369,9 +429,12 @@ impl ViewerReads {
         revision: &DiffRevision,
     ) -> Result<(), ViewerError> {
         self.check_active()?;
-        match self.patches.confirm(request, revision) {
+        match self.slot(request).confirm(request, revision) {
             Err(ViewerError::DiffRevisionChanged) => self.reject_revision(),
-            result => result,
+            result => {
+                self.payload = result?;
+                Ok(())
+            }
         }
     }
 
@@ -414,6 +477,11 @@ impl ViewerReads {
         }
     }
 
+    /// The verified reply of the commit read that just completed.
+    pub fn take_payload(&mut self) -> Option<Arc<[u8]>> {
+        self.payload.take()
+    }
+
     /// The last verified REST page retained by this planner.
     pub fn patch_page(&self) -> Option<&PatchPage> {
         self.patches.confirmed.as_ref()
@@ -425,7 +493,7 @@ impl ViewerReads {
         if request.matches(self.files_pending.as_ref()) {
             self.files_pending = None;
         }
-        self.patches.abandon_request(request);
+        self.slot(request).abandon_request(request);
         self.texts_pending.retain(|pending| !request.matches(Some(pending)));
     }
 
@@ -443,6 +511,7 @@ impl ViewerReads {
         self.loading = None;
         self.patches = patches::Patches::default();
         self.texts_pending.clear();
+        self.abandon_commits();
         Err(ViewerError::DiffRevisionChanged)
     }
 }

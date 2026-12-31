@@ -1,4 +1,6 @@
-use super::{DiffRevision, FILE_LIMIT, FILE_PAGE_SIZE, ViewerError, ViewerRead, ViewerRequest};
+use super::{
+    DiffRevision, FILE_LIMIT, FILE_PAGE_SIZE, PatchSource, ViewerError, ViewerRead, ViewerRequest,
+};
 use std::sync::Arc;
 
 /// Maximum REST patch page number admitted by GitHub.
@@ -42,6 +44,7 @@ enum Pending {
     Verify {
         request: ViewerRequest,
         page: PatchPage,
+        payload: Option<Arc<[u8]>>,
     },
 }
 
@@ -68,18 +71,21 @@ impl Patches {
         &mut self,
         visible: bool,
         revision: Option<&(DiffRevision, usize)>,
+        source: PatchSource,
         number: usize,
     ) -> Result<Option<ViewerRequest>, ViewerError> {
-        if !(1..=PATCH_PAGE_LIMIT).contains(&number) {
+        if !source.has_page(number) {
             return Err(ViewerError::InvalidPatchPage);
         }
         let Some((revision, changed_files)) = revision else {
             return Ok(None);
         };
-        if !visible || self.pending.is_some() || (number - 1) * FILE_PAGE_SIZE >= *changed_files {
+        let past = source == PatchSource::PullRequest
+            && (number - 1) * FILE_PAGE_SIZE >= *changed_files;
+        if !visible || self.pending.is_some() || past {
             return Ok(None);
         }
-        let request = ViewerRequest(Arc::new(ViewerRead::PatchPage { number }));
+        let request = ViewerRequest(Arc::new(ViewerRead::PatchPage { number, source }));
         self.pending = Some(Pending::Fetch {
             request: request.clone(),
             revision: revision.clone(),
@@ -92,8 +98,9 @@ impl Patches {
         &mut self,
         request: &ViewerRequest,
         entries: Vec<FilePatch>,
+        payload: Option<Arc<[u8]>>,
     ) -> Result<ViewerRequest, ViewerError> {
-        let ViewerRead::PatchPage { number } = *request.read() else {
+        let ViewerRead::PatchPage { number, .. } = *request.read() else {
             return Err(ViewerError::UnexpectedReply);
         };
         let Some(Pending::Fetch {
@@ -137,6 +144,7 @@ impl Patches {
         self.pending = Some(Pending::Verify {
             request: request.clone(),
             page,
+            payload,
         });
         Ok(request)
     }
@@ -145,7 +153,7 @@ impl Patches {
         &mut self,
         request: &ViewerRequest,
         revision: &DiffRevision,
-    ) -> Result<(), ViewerError> {
+    ) -> Result<Option<Arc<[u8]>>, ViewerError> {
         let Some(Pending::Verify {
             request: pending, ..
         }) = &self.pending
@@ -155,14 +163,14 @@ impl Patches {
         if !request.matches(Some(pending)) {
             return Err(ViewerError::UnexpectedReply);
         }
-        let Some(Pending::Verify { page, .. }) = self.pending.take() else {
+        let Some(Pending::Verify { page, payload, .. }) = self.pending.take() else {
             unreachable!("checked pending revision read");
         };
         if page.revision != *revision {
             return Err(ViewerError::DiffRevisionChanged);
         }
         self.confirmed = Some(page);
-        Ok(())
+        Ok(payload)
     }
 
     pub fn abandon(&mut self) {

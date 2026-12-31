@@ -163,6 +163,23 @@ impl Viewer {
     pub(super) fn file_tree(&mut self, p: Palette, width: f32) -> impl IntoElement {
         let layout = self.host.layout_file_footer;
         let id = self.id;
+        // Of the chosen commit, or of the pull request.
+        let shown = self.state.shown();
+        let totals = match &self.state.commits.choice {
+            Some(choice) => choice.loaded.then(|| {
+                let rows = shown.files.rows.iter();
+                rows.fold((0, 0), |(added, deleted), file| {
+                    (
+                        added + i64::from(file.additions),
+                        deleted + i64::from(file.deletions),
+                    )
+                })
+            }),
+            None => shown
+                .summary
+                .as_ref()
+                .map(|summary| (summary.additions.into(), summary.deletions.into())),
+        };
         // The counts of the pull request are in the bar above the diff.
         let filtered = (self.sidebar.filtered_out > 0).then(|| {
             let total = self.sidebar.paths.len() + self.sidebar.filtered_out;
@@ -177,17 +194,17 @@ impl Viewer {
             .gap_x_2()
             .children(filtered.map(|text| label(text, typography::METADATA, p.secondary)))
             .child(div().flex_1())
-            .children(self.state.summary.as_ref().map(|summary| {
+            .children(totals.map(|(additions, deletions): (i64, i64)| {
                 gh_design_system::row()
                     .flex_none()
                     .gap_1()
                     .child(label(
-                        format!("+{}", summary.additions),
+                        format!("+{additions}"),
                         typography::METADATA,
                         p.success,
                     ))
                     .child(label(
-                        format!("−{}", summary.deletions),
+                        format!("−{deletions}"),
                         typography::METADATA,
                         p.danger,
                     ))
@@ -197,7 +214,7 @@ impl Viewer {
             .sidebar
             .visible_file
             .as_deref()
-            .or_else(|| self.state.selected.as_ref().map(|file| file.path.as_str()));
+            .or_else(|| shown.selected.as_ref().map(|file| file.path.as_str()));
         let mut rows = Vec::new();
         self.tree_rows(&mut rows, &self.sidebar.tree, 0, p, visible);
         if reveal_file
@@ -211,7 +228,7 @@ impl Viewer {
             .px_2()
             .gap_0()
             .children(rows.into_iter().map(|(_, row)| row));
-        if self.sidebar.paths.is_empty() && !self.state.files.rows.is_empty() {
+        if self.sidebar.paths.is_empty() && !shown.files.rows.is_empty() {
             sidebar = sidebar.child(label(
                 if self.sidebar.filtered_out > 0 {
                     "No matching files"
@@ -222,7 +239,7 @@ impl Viewer {
                 p.secondary,
             ));
         }
-        if self.state.files.paging.next.is_some() {
+        if shown.files.paging.next.is_some() {
             sidebar = sidebar.child(gh_design_system::control(
                 "viewer-more-files",
                 "Load more files",
@@ -230,8 +247,8 @@ impl Viewer {
                 move |cx| update(id, cx, |view| view.state.next(Resource::Files)),
             ));
         }
-        if self.state.file_threads.paging.next.is_some()
-            || self.state.errors.contains_key(&Resource::FileThreads)
+        if shown.file_threads.paging.next.is_some()
+            || shown.errors.contains_key(&Resource::FileThreads)
         {
             sidebar = sidebar.child(gh_design_system::control(
                 "viewer-file-threads",
@@ -321,7 +338,7 @@ impl Viewer {
                     }
                     continue;
                 }
-                Node::File(index) => &self.state.files.rows[*index],
+                Node::File(index) => &self.state.shown().files.rows[*index],
             };
             let path = file.path.clone();
             let viewed = file.viewer_viewed_state == "VIEWED";
@@ -331,7 +348,7 @@ impl Viewer {
             let control = row_control(key, path.clone(), p, move |cx| {
                 update(id, cx, |view| {
                     view.follow_visible_file(&path);
-                    view.state.focus_file(path.clone());
+                    view.state.shown_mut().focus_file(path.clone());
                 });
             });
             let trailing = if viewed {

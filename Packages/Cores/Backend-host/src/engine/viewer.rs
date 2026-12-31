@@ -282,8 +282,11 @@ impl Engine {
                 Expected::Patch(_) if !self.feeds.contains_key(&read.scope) => {
                     Err("expiredReference")
                 }
-                Expected::Patch(key) => viewer::patches(&event.bytes)
-                    .map(|bytes| session.dashboard.patches.start((read.scope, key), bytes)),
+                Expected::Patch(key) => match key.is_commit() {
+                    true => Ok(event.bytes.to_vec()),
+                    false => viewer::patches(&event.bytes),
+                }
+                .map(|bytes| session.dashboard.patches.start((read.scope, key), bytes)),
                 expected => match self
                     .feeds
                     .get(&read.scope)

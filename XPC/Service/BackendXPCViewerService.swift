@@ -208,6 +208,8 @@ actor BackendXPCViewerService {
             throw BackendXPCFailure.invalidMessage
         }
         let key = BackendXPCViewerPatchTransfers.Key(address: address, page: page, generation: generation)
+        // The Swift reference runtime has no commit reads.
+        guard page.commit == nil else { throw BackendXPCFailure.unavailable }
         if offset == 0 {
             let result = try await backend.diffPatches(address, page: page.number, expected: page.revision)
             try Task.checkCancellation()

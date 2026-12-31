@@ -7,7 +7,7 @@ use gh_rust_github_core::dashboard_details::{
 };
 use gh_rust_github_core::reads::{Completion, LimitKind, ReadError, ReadScope};
 use gh_rust_github_core::viewer::{
-    DiffRevision, ViewerError, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
+    DiffRevision, PatchSource, ViewerError, ViewerFilesEndpoints, ViewerFilesError, ViewerFilesSubscription,
     ViewerRead, ViewerReads, ViewerRequest, ViewerScope,
 };
 use std::sync::Arc;
@@ -195,12 +195,25 @@ impl Bridge {
             PATCH => {
                 let Some(number) = input.byte() else { return INVALID };
                 let (Some(id), Some(base), Some(head)) = (input.text(), input.text(), input.text()) else { return INVALID };
+                // The commit list or one commit, instead of the files of the pull request.
+                let commit = match input.0.is_empty() {
+                    true => None,
+                    false => match input.text() {
+                        Some(commit) => Some(commit),
+                        None => return INVALID,
+                    },
+                };
+                let Some(source) = PatchSource::parse(commit) else { return INVALID };
                 if !input.0.is_empty() { return INVALID; }
                 let revision = DiffRevision { id: id.into(), base: base.into(), head: head.into() };
                 if bound.reads.diff_revision() != Some(&revision) {
                     Err(ViewerError::DiffRevisionChanged)
                 } else {
-                    bound.reads.request_patch(usize::from(number))
+                    let number = usize::from(number);
+                    match source {
+                        PatchSource::PullRequest => bound.reads.request_patch(number),
+                        source => bound.reads.request_commit_page(source, number),
+                    }
                         .and_then(|request| request.ok_or(ViewerError::InvalidPatchPage))
                 }
             }
@@ -268,7 +281,7 @@ impl Bridge {
         match bound.reads.complete_files_read(&work.subscription, completion, generation, &self.coordinator) {
             Ok(Some(request)) => self.next_viewer(scope, token, work.binding, request, raw, command),
             Ok(None) => {
-                let payload = work.staged.or(raw).expect("successful viewer reply has bytes");
+                let payload = bound.reads.take_payload().or(work.staged).or(raw).expect("successful viewer reply has bytes");
                 self.emit_terminal(scope, token, 0, 0, payload);
             }
             Err(error) => self.viewer_error(command, scope, token, error, overflow, work.graphql),

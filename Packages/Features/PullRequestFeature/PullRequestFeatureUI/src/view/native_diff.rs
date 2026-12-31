@@ -109,6 +109,7 @@ pub struct NativeDiff {
     parsed: BTreeMap<SharedString, Parsed>,
     /// The unmodified lines that are open, by file.
     opened: BTreeMap<SharedString, separators::Opened>,
+    expandable: bool,
     parsing: Vec<Task<()>>,
     /// The versions of the files and patches, and the number of patches that the view has.
     received: ([u64; 3], usize),
@@ -155,8 +156,17 @@ impl Viewer {
         view.update(cx, |view, cx| {
             view.set_layout(self.style == "split", self.hide_whitespace);
             view.writes = self.host.writes;
+            // One commit has no Viewed and no comments on lines.
+            if self.state.commits.choice.is_some() {
+                (view.writes.viewed, view.writes.lines) = (false, false);
+            }
             view.set_pictures(pictures, shots);
-            view.sync(&self.state, &self.sidebar.paths, self.sidebar.epoch(), cx);
+            view.sync(
+                self.state.shown(),
+                &self.sidebar.paths,
+                self.sidebar.epoch(),
+                cx,
+            );
         });
         view
     }
@@ -174,6 +184,7 @@ impl NativeDiff {
             tops: vec![TOP],
             parsed: BTreeMap::new(),
             opened: BTreeMap::new(),
+            expandable: true,
             parsing: Vec::new(),
             received: ([0; 3], 0),
             failed: false,
@@ -270,6 +281,11 @@ impl NativeDiff {
         self.reveal();
         self.report_visible_file(cx);
         cx.notify();
+    }
+
+    /// Takes the files again, also if nothing changed, when this view returns.
+    pub(super) fn resync(&mut self) {
+        self.stamp = None;
     }
 
     /// The person chose a change of the files, so the diff no longer looks for its start.

@@ -6,6 +6,8 @@ struct BackendXPCViewerPatchPage: Codable, Equatable, Sendable {
     let id: UUID
     let number: Int
     let revision: PRDiffRevision
+    /// Absent for the patches of the pull request, empty for its commits, else a commit's object ID.
+    var commit: String? = nil
 
     static let maximumBytes = 32 * 1024 * 1024
 }
