@@ -15,6 +15,8 @@ pub(super) struct Hit {
     pub file: usize,
     pub line: usize,
     pub column: usize,
+    /// The visual line of a wrapped line.
+    pub part: usize,
     /// The horizontal position in the column.
     pub x: f32,
     pub on_number: bool,
@@ -47,10 +49,13 @@ impl NativeDiff {
         };
         let columns = self.columns(diff, layout);
         let (column, x) = columns.at(position.x.into())?;
+        let y = (y - body) as f32;
+        let line = layout.line_at(y)?;
         Some(Hit {
             file,
-            line: layout.line_at((y - body) as f32)?,
+            line,
             column,
+            part: layout.part_at(line, y),
             x,
             on_number: x < columns.gutter,
         })
@@ -73,10 +78,12 @@ impl NativeDiff {
         let columns = self.columns(diff, layout);
         let x = f32::from(position.x);
         let column = column.unwrap_or(usize::from(columns.count > 1 && x >= columns.x(1)));
+        let line = layout.nearest(y as f32);
         Some(Hit {
             file,
-            line: layout.nearest(y as f32),
+            line,
             column,
+            part: layout.part_at(line, y as f32),
             x: x - columns.x(column),
             on_number: false,
         })
@@ -128,7 +135,13 @@ impl NativeDiff {
         }
         let hit = inside.then(|| self.hit(event.position)).flatten();
         let hit = hit.filter(|hit| self.address(*hit).is_some());
-        let place = |hit: Option<Hit>| hit.map(|hit| Hit { x: 0., ..hit });
+        let place = |hit: Option<Hit>| {
+            hit.map(|hit| Hit {
+                x: 0.,
+                part: 0,
+                ..hit
+            })
+        };
         if place(hit) != place(self.pointer.hover) {
             cx.notify();
         }

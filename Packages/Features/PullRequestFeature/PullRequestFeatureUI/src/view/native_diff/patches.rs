@@ -1,5 +1,9 @@
 //! Takes the patches of the files. A background task reads the text.
-use super::{NativeDiff, highlight};
+use super::{
+    NativeDiff,
+    columns::{layout_of, wrap_step},
+    highlight,
+};
 use crate::state::State;
 use gh_backend::viewer::Patch;
 use gpui::{AppContext, Bounds, Context, Pixels, SharedString};
@@ -25,7 +29,7 @@ pub(super) struct Parsed {
 }
 
 impl Parsed {
-    fn new(patch: &Patch, split: bool, hide_whitespace: bool) -> Self {
+    fn new(patch: &Patch, split: bool, hide_whitespace: bool, wrap: Option<f32>) -> Self {
         let text = patch.patch.as_deref();
         let diff = text.and_then(FileDiff::parse);
         let unreadable = text.is_some() && diff.is_none();
@@ -40,7 +44,7 @@ impl Parsed {
             left: 0.,
             stale: false,
         };
-        parsed.lay_out(split, hide_whitespace, None);
+        parsed.lay_out(split, hide_whitespace, wrap, None);
         parsed
     }
 
@@ -49,6 +53,7 @@ impl Parsed {
         &mut self,
         split: bool,
         hide_whitespace: bool,
+        wrap: Option<f32>,
         opened: Option<(&str, &Reveals)>,
     ) {
         let (file, reveals) = opened.unzip();
@@ -56,7 +61,7 @@ impl Parsed {
         self.diff = self.base.as_ref().and_then(|base| {
             let none = Reveals::new();
             let diff = base.arranged(hide_whitespace, file, reveals.unwrap_or(&none))?;
-            let layout = Arc::new(Layout::new(&diff, split));
+            let layout = Arc::new(layout_of(&diff, split, wrap));
             Some((diff, layout))
         });
     }
@@ -102,10 +107,10 @@ impl NativeDiff {
     }
 
     fn parse(&mut self, patches: Vec<Patch>, cx: &mut Context<Self>) {
-        let (split, hide) = (self.split, self.hide_whitespace);
+        let (split, hide, wrap) = (self.split, self.hide_whitespace, self.wrap_view());
         let work = cx.background_spawn(async move {
             let read = |patch: Patch| {
-                let parsed = Parsed::new(&patch, split, hide);
+                let parsed = Parsed::new(&patch, split, hide, wrap);
                 (SharedString::from(patch.filename), parsed)
             };
             patches.into_iter().map(read).collect::<Vec<_>>()
@@ -113,9 +118,10 @@ impl NativeDiff {
         self.parsing.push(cx.spawn(async move |view, cx| {
             let mut parsed = work.await;
             let _ = view.update(cx, |view, cx| {
-                if (view.split, view.hide_whitespace) != (split, hide) {
+                let now = view.wrap_view();
+                if (view.split, view.hide_whitespace) != (split, hide) || now != wrap {
                     for (_, one) in &mut parsed {
-                        one.lay_out(view.split, view.hide_whitespace, None);
+                        one.lay_out(view.split, view.hide_whitespace, now, None);
                     }
                 }
                 for (path, _) in &parsed {
@@ -140,8 +146,14 @@ impl NativeDiff {
         if self.bounds == bounds {
             return;
         }
-        self.bounds = bounds;
         let width = f32::from(bounds.size.width);
+        let step = |view: &Self| view.wrap_view().map(|width| wrap_step(view.split, width));
+        let before = step(self);
+        self.bounds = bounds;
+        if step(self) != before {
+            // The old bounds are gone, so the anchor comes from the old layout.
+            self.relayout(|_| {});
+        }
         for parsed in self.parsed.values_mut().filter(|parsed| parsed.left > 0.) {
             if let Some((diff, layout)) = &parsed.diff {
                 let end = super::columns::Columns::new(diff, layout, width).end(diff);

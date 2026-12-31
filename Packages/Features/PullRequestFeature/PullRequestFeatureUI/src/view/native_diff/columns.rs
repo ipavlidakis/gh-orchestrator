@@ -46,14 +46,38 @@ pub(super) struct Columns {
     pub gutter: f32,
 }
 
+/// The number of columns and the width of each one.
+fn split_view(split: bool, view: f32) -> (usize, f32) {
+    let all = view - 2. * f32::from(INSET);
+    match split {
+        true => (2, ((all - SPACE) / 2.).floor()),
+        false => (1, all),
+    }
+}
+
+/// Changes when the number of code columns that the view can show changes.
+pub(super) fn wrap_step(split: bool, view: f32) -> i32 {
+    ((split_view(split, view).1 - 2.) / advance()).floor() as i32
+}
+
+/// The layout of a diff. With the width of the view, long lines break inside their column.
+pub(super) fn layout_of(diff: &FileDiff, split: bool, wrap: Option<f32>) -> Layout {
+    let columns = wrap.map(|view| {
+        let columns = Columns::sized(diff, split, view);
+        // The code has one column of space on each side.
+        ((columns.width - columns.gutter) / advance() - 2.).max(1.) as usize
+    });
+    Layout::with(diff, split, columns)
+}
+
 impl Columns {
     pub fn new(diff: &FileDiff, layout: &Layout, view: f32) -> Self {
+        Self::sized(diff, layout.is_split(), view)
+    }
+
+    fn sized(diff: &FileDiff, split: bool, view: f32) -> Self {
         let digits = diff.largest_number.max(1).ilog10() + 1;
-        let all = view - 2. * f32::from(INSET);
-        let (count, width) = match layout.is_split() {
-            true => (2, ((all - SPACE) / 2.).floor()),
-            false => (1, all),
-        };
+        let (count, width) = split_view(split, view);
         Self {
             count,
             width,

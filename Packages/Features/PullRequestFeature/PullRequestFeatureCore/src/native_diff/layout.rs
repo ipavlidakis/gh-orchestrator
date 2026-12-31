@@ -1,5 +1,5 @@
 //! Where the rows of a diff are drawn: below each other, or with the old file beside the new one.
-use super::{FileDiff, GAP, LINE_HEIGHT, RowKind, SEPARATOR_HEIGHT};
+use super::{FileDiff, GAP, LINE_HEIGHT, RowKind, SEPARATOR_HEIGHT, wrap::visual_lines};
 use crate::review::Side;
 use std::ops::Range;
 
@@ -23,10 +23,21 @@ pub struct Layout {
     /// The top of the separator below the last hunk.
     pub trailing: Option<f32>,
     pub height: f32,
+    /// The columns at which lines break, and the visual lines above each line. Absent if each
+    /// line is one visual line.
+    wrap: Option<(usize, Vec<u32>)>,
 }
 
 impl Layout {
     pub fn new(diff: &FileDiff, split: bool) -> Self {
+        Self::with(diff, split, None)
+    }
+
+    /// `wrap` is the number of columns of code that a column of the view shows.
+    /// ponytail: with `wrap`, each call reads each line. That is about 0.1 s for 100,000 lines of
+    /// 200 characters on each change of the columns. Keep the counts per width if that occurs.
+    pub fn with(diff: &FileDiff, split: bool, wrap: Option<usize>) -> Self {
+        let mut wrap = wrap.map(|width| (width, vec![0_u32]));
         let mut pairs = split.then(Vec::new);
         let (mut bands, mut height) = (Vec::with_capacity(diff.hunks.len()), 0.);
         for (index, hunk) in diff.hunks.iter().enumerate() {
@@ -43,7 +54,25 @@ impl Layout {
                 }
             };
             let top = height;
-            height += lines.len() as f32 * LINE_HEIGHT;
+            let mut visual = lines.len();
+            if let Some((width, starts)) = &mut wrap {
+                let above = starts[lines.start];
+                for line in lines.clone() {
+                    let cells = match &pairs {
+                        None => [Some(line), None],
+                        Some(pairs) => pairs[line],
+                    };
+                    let count = cells
+                        .into_iter()
+                        .flatten()
+                        .map(|row| visual_lines(diff.line(diff.rows[row]), *width))
+                        .max()
+                        .unwrap_or(1);
+                    starts.push(starts[line].saturating_add(count as u32));
+                }
+                visual = (starts[lines.end] - above) as usize;
+            }
+            height += visual as f32 * LINE_HEIGHT;
             bands.push(Band { lines, top });
         }
         let trailing = diff.trailing.map(|_| {
@@ -56,6 +85,46 @@ impl Layout {
             bands,
             trailing,
             height: height + GAP,
+            wrap,
+        }
+    }
+
+    /// The columns at which lines break.
+    pub fn wrap(&self) -> Option<usize> {
+        self.wrap.as_ref().map(|(width, _)| *width)
+    }
+
+    /// The visual lines above a line, or above the end of the last line.
+    fn visual(&self, line: usize) -> usize {
+        self.wrap
+            .as_ref()
+            .map_or(line, |(_, starts)| starts[line] as usize)
+    }
+
+    pub fn line_height(&self, line: usize) -> f32 {
+        (self.visual(line + 1) - self.visual(line)) as f32 * LINE_HEIGHT
+    }
+
+    /// The visual line of a line at a vertical position of the file body.
+    pub fn part_at(&self, line: usize, y: f32) -> usize {
+        let part = ((y - self.top(line)) / LINE_HEIGHT).max(0.) as usize;
+        part.min(self.visual(line + 1) - self.visual(line) - 1)
+    }
+
+    fn bottom(&self, band: &Band) -> f32 {
+        let count = self.visual(band.lines.end) - self.visual(band.lines.start);
+        band.top + count as f32 * LINE_HEIGHT
+    }
+
+    /// The number of lines of a band that start before a visual line of the band.
+    fn starting_before(&self, band: &Band, visual: usize) -> usize {
+        match &self.wrap {
+            None => visual.min(band.lines.len()),
+            Some((_, starts)) => {
+                let above = starts[band.lines.start] as usize;
+                starts[band.lines.clone()]
+                    .partition_point(|start| (*start as usize - above) < visual)
+            }
         }
     }
 
@@ -84,9 +153,7 @@ impl Layout {
 
     /// The bands that touch a vertical range of the file body, with their separators.
     pub fn bands_in(&self, top: f32, bottom: f32) -> Range<usize> {
-        let first = self
-            .bands
-            .partition_point(|band| band.top + band.lines.len() as f32 * LINE_HEIGHT <= top);
+        let first = self.bands.partition_point(|band| self.bottom(band) <= top);
         let end = self
             .bands
             .partition_point(|band| band.top - SEPARATOR_HEIGHT - GAP < bottom);
@@ -94,24 +161,31 @@ impl Layout {
     }
 
     /// The lines of one band that touch a vertical range of the file body.
-    pub fn lines_in(band: &Band, top: f32, bottom: f32) -> Range<usize> {
-        let count = band.lines.len();
-        let first = (((top - band.top) / LINE_HEIGHT).floor().max(0.) as usize).min(count);
-        let end = (((bottom - band.top) / LINE_HEIGHT).ceil().max(0.) as usize).min(count);
+    pub fn lines_in(&self, band: &Band, top: f32, bottom: f32) -> Range<usize> {
+        let count = self.visual(band.lines.end) - self.visual(band.lines.start);
+        let visual = ((top - band.top) / LINE_HEIGHT).floor().max(0.) as usize;
+        let first = match visual < count {
+            // The line that has this visual line.
+            true => self.starting_before(band, visual + 1).saturating_sub(1),
+            false => band.lines.len(),
+        };
+        let end = ((bottom - band.top) / LINE_HEIGHT).ceil().max(0.) as usize;
+        let end = self.starting_before(band, end);
         band.lines.start + first..band.lines.start + end.max(first)
     }
 
     /// The line at a vertical position, or nothing between two hunks.
     pub fn line_at(&self, y: f32) -> Option<usize> {
         let band = &self.bands[self.bands_in(y, y).next()?];
-        (y >= band.top).then(|| Self::lines_in(band, y, y + 1.).next())?
+        (y >= band.top).then(|| self.lines_in(band, y, y + 1.).next())?
     }
 
     /// The line at or above a vertical position, or the first line.
     pub fn nearest(&self, y: f32) -> usize {
         let after = self.bands.partition_point(|band| band.top <= y);
         let band = &self.bands[after.saturating_sub(1)];
-        let line = ((y - band.top) / LINE_HEIGHT).max(0.) as usize;
+        let visual = ((y - band.top) / LINE_HEIGHT).max(0.) as usize;
+        let line = self.starting_before(band, visual + 1).saturating_sub(1);
         (band.lines.start + line).min(band.lines.end.saturating_sub(1))
     }
 
@@ -121,7 +195,7 @@ impl Layout {
             .partition_point(|band| band.lines.end <= line)
             .min(self.bands.len() - 1);
         let band = &self.bands[band];
-        band.top + (line - band.lines.start) as f32 * LINE_HEIGHT
+        band.top + (self.visual(line) - self.visual(band.lines.start)) as f32 * LINE_HEIGHT
     }
 
     /// The line with a number of the old or the new file.

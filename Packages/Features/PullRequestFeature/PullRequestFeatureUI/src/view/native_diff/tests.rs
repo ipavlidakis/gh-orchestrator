@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use std::rc::Rc;
 
 mod opening;
+mod wrapping;
 
 const PATH: &str = "Sources/Branches.swift";
 const NEXT: &str = "Tests/BranchCache/Fixtures/BranchCacheTests.swift";
@@ -175,6 +176,7 @@ fn first() -> pointer::Hit {
         file: 0,
         line: 0,
         column: 0,
+        part: 0,
         x: 0.,
         on_number: true,
     }

@@ -4,10 +4,12 @@ mod expand;
 mod layout;
 mod whitespace;
 mod words;
+mod wrap;
 
 pub use expand::{EXPAND_LINES, Gap, Reveals, Toward, reveal};
 pub use layout::{Band, Layout};
 pub use words::changed_words;
+pub use wrap::{TAB, wrap_points};
 
 use crate::review::Side;
 use std::{ops::Range, sync::Arc};

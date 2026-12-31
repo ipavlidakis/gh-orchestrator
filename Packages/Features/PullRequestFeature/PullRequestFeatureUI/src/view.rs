@@ -99,6 +99,8 @@ pub struct Viewer {
     reread: bool,
     style: &'static str,
     hide_whitespace: bool,
+    /// Long lines of the diff break inside their column.
+    wrap: bool,
     pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
     commits: commit_view::CommitView,
 }
@@ -146,6 +148,7 @@ impl Viewer {
             reread: false,
             style: "unified",
             hide_whitespace: false,
+            wrap: false,
             native_diff: None,
             commits: Default::default(),
         }
