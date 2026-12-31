@@ -7,6 +7,7 @@ impl State {
         }
         self.pending = None;
         self.navigation += 1;
+        self.card_focus = None;
         self.selected = Some(FileFocus { path, lines: None });
         self.load_selected_patch();
     }

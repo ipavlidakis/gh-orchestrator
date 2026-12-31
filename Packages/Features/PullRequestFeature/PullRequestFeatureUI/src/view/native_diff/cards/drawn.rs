@@ -11,17 +11,21 @@ use gh_design_system::{
     row, status_chip, typography,
 };
 use gpui::{
-    AnyElement, App, Context, Div, Entity, FontWeight, SharedString, Window, canvas, div,
-    prelude::*, px,
+    AnyElement, App, Context, Div, Entity, FocusHandle, FontWeight, SharedString, Window, canvas,
+    div, prelude::*, px,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+/// What a button of a card does.
+type Run = Rc<dyn Fn(&mut Window, &mut App)>;
+
 #[derive(Default)]
 pub(super) struct Drawn {
     pub bodies: ThreadBodies,
-    collapsed: BTreeSet<SharedString>,
+    /// The focus of the header of each card.
+    headers: BTreeMap<SharedString, FocusHandle>,
     actions: BTreeMap<String, Actions>,
 }
 
@@ -64,6 +68,15 @@ impl Drawn {
         };
         let shown: BTreeSet<_> = cards.iter().filter_map(thread).collect();
         self.bodies.retain(|id| shown.contains(id));
+        let mut old = std::mem::take(&mut self.headers);
+        for card in cards {
+            if let Some(id) = card["id"].as_str() {
+                let id = SharedString::from(id.to_owned());
+                let focus = old.remove(&id);
+                let focus = focus.unwrap_or_else(|| cx.focus_handle().tab_stop(true));
+                self.headers.insert(id, focus);
+            }
+        }
         self.actions = shown
             .iter()
             .filter_map(|id| Some((id.clone(), Actions::of(state, id)?)))
@@ -139,7 +152,8 @@ impl NativeDiff {
         view: &Entity<Self>,
     ) -> AnyElement {
         let text = |key: &str| card[key].as_str().unwrap_or_default();
-        let expanded = !self.cards.drawn.collapsed.contains(id);
+        let expanded = card["expanded"] != false;
+        let focus = self.cards.drawn.headers.get(id);
         let key = |part: &str| SharedString::from(format!("viewer-thread-{part}:{id}"));
         let (target, toggled) = (view.clone(), id.clone());
         let toggle = gh_design_system::inset_row_control(
@@ -154,6 +168,7 @@ impl NativeDiff {
         .min_w_0()
         .justify_start()
         .gap_1()
+        .when_some(focus, |toggle, focus| toggle.track_focus(focus))
         .child(
             icon(
                 if expanded {
@@ -212,7 +227,7 @@ impl NativeDiff {
         body = body.children(self.cards.drawn.bodies.get(&thread));
         let footer = match pending {
             Some(annotation) => self.pending_footer(annotation, card, &key, p),
-            None => self.thread_footer(&thread, text("location"), &key, p),
+            None => self.thread_footer(&thread, text("location"), focus, &key, p),
         };
         let (loading, error) = (card["loading"] == true, card["error"].as_str());
         if loading || error.is_some() || card["hasMore"] == true {
@@ -271,6 +286,7 @@ impl NativeDiff {
         &self,
         thread: &str,
         place: &str,
+        header: Option<&FocusHandle>,
         key: &impl Fn(&str) -> SharedString,
         p: Palette,
     ) -> Option<Div> {
@@ -282,7 +298,7 @@ impl NativeDiff {
             return None;
         }
         let (viewer, idle) = (self.viewer, actions.idle);
-        let button = |part: &str, title: &'static str, run: Rc<dyn Fn(&mut App)>| {
+        let button = |part: &str, title: &'static str, run: Run| {
             button_with_accessible_name(
                 key(part),
                 title,
@@ -290,9 +306,10 @@ impl NativeDiff {
                 ButtonStyle::Regular,
                 idle,
                 p,
-                move |_, cx| run(cx),
+                move |window, cx| run(window, cx),
             )
         };
+        let header = header.cloned();
         let (answered, resolved) = (thread.to_owned(), thread.to_owned());
         Some(
             row()
@@ -300,7 +317,7 @@ impl NativeDiff {
                 .pt_2()
                 .gap_2()
                 .when(reply, |row| {
-                    let run = move |cx: &mut App| {
+                    let run = move |_: &mut Window, cx: &mut App| {
                         let reply = Target::Reply(answered.clone());
                         cx.defer(move |cx| {
                             update(viewer, cx, |view| view.state.writes.open(reply))
@@ -309,7 +326,11 @@ impl NativeDiff {
                     row.child(button("reply", "Reply…", Rc::new(run)))
                 })
                 .children(resolve.map(|title| {
-                    let run = move |cx: &mut App| {
+                    let run = move |window: &mut Window, cx: &mut App| {
+                        // The card folds and takes this button with it.
+                        if let Some(header) = &header {
+                            window.focus(header, cx);
+                        }
                         let thread = resolved.clone();
                         cx.defer(move |cx| resolve_thread(viewer, &thread, cx));
                     };
@@ -324,13 +345,6 @@ impl NativeDiff {
                     ))
                 }),
         )
-    }
-
-    fn toggle_card(&mut self, id: &SharedString, cx: &mut Context<Self>) {
-        if !self.cards.drawn.collapsed.remove(id) {
-            self.cards.drawn.collapsed.insert(id.clone());
-        }
-        cx.notify();
     }
 
     /// The height that a card took in the last layout.
@@ -469,6 +483,9 @@ mod tests {
             viewer.state.touch_comments();
             cx.notify();
         });
+        // The resolved thread folded its card.
+        let diff = viewer.read_with(cx, |viewer, _| viewer.native_diff.clone().unwrap());
+        diff.update(cx, |diff, cx| diff.toggle_card("file-thread:thread-3", cx));
         let shown = tree(cx);
         assert!(!shown.contains("\"Reply "), "a Reply without the right");
         assert!(shown.contains("\"Unresolve conversation "), "no Unresolve");

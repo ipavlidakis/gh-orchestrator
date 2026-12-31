@@ -245,6 +245,9 @@ impl NativeDiff {
             })
         });
         let files = files.collect();
+        if self.navigation != Some(state.navigation) {
+            self.cards.jump = cards::Jump::of(state);
+        }
         self.sync_cards(state, paths, cx);
         self.arrange(|view| view.files = files);
         if self.navigation != Some(state.navigation) {
