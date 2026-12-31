@@ -13,8 +13,8 @@ fn the_drawn_viewer_says_when_it_refreshes(cx: &mut TestAppContext) {
     let mut state = State::new(link);
     answer(&mut state, "h1", Some(&[]));
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_accessibility_activation();
     let spoken = |cx: &mut gpui::VisualTestContext| {

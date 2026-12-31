@@ -60,6 +60,7 @@ Run only the Debug `xcodebuild` invocation from [macOS app](#macos-app) against 
 Both fixtures start in [quiet mode](#quiet-mode).
 
 - Use `status`, `review`, `all-open` and `loading` for the dashboard. Use `checks` to open the first pull request's checks. Use `settings-shortcut` after opening the dashboard, then `account-pane`, `notifications-pane` or `diagnostics-pane`. Use `diagnostics-history` to seed synthetic requests.
+- Use `windows-menu` to print the windows menu, which AppKit also shows in the Dock menu. `windows-menu <text>` then chooses the items with that text.
 - Use `viewer-preference-in-app` followed by `open-viewer`, then `viewer-conversation`, `viewer-checks` or `viewer-files`. Use `viewer-tall` to show the whole sidebar.
 - Set `GHO_FRONTEND_CONTROL_GALLERY=1` for the shared controls. Send `capture components` to write the sample PNG into the fixture directory.
 - Capture the running task-owned window for native glass and menus. Match synthetic data, dimensions and appearance across comparisons. Keep task-only evidence in AgentArtifacts. Run all native focus and capture checks serially.

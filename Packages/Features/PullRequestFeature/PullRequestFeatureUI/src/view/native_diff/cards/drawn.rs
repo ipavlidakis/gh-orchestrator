@@ -401,9 +401,8 @@ mod tests {
         );
         answer(&mut state, "h1", Some(&[patch]));
         let (viewer, cx) = cx.add_window_view(|_, cx| {
-            let [focus, document, footer] =
-                [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-            Viewer::new(1, state, focus, document, footer, drawn_host())
+            let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+            Viewer::new(1, state, focus, footer, drawn_host())
         });
         cx.simulate_resize(size(px(1180.), px(1000.)));
         let frames = |cx: &mut gpui::VisualTestContext| {
@@ -452,9 +451,8 @@ mod tests {
         thread.viewer_can_reply = Some(true);
         thread.viewer_can_resolve = Some(true);
         let (viewer, cx) = cx.add_window_view(|_, cx| {
-            let [focus, document, footer] =
-                [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-            Viewer::new(1, state, focus, document, footer, drawn_host())
+            let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+            Viewer::new(1, state, focus, footer, drawn_host())
         });
         cx.simulate_resize(size(px(1180.), px(1000.)));
         cx.simulate_accessibility_activation();

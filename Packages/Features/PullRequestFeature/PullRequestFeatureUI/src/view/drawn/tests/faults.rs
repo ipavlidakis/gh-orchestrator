@@ -21,8 +21,8 @@ fn open(cx: &mut TestAppContext) -> (gpui::Entity<Viewer>, &mut VisualTestContex
     let mut state = State::new(link);
     answer(&mut state, "h1", None);
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [(); 3].map(|()| cx.focus_handle());
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [(); 2].map(|()| cx.focus_handle());
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(360.)));
     cx.simulate_accessibility_activation();

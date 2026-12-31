@@ -4,37 +4,28 @@ use gh_platform_macos::viewer as native;
 use gpui::{Bounds, Pixels};
 use pull_request_feature_ui::host::{NativeHost, TextServices};
 
-pub use native::{digest, focus_native, install, retire};
 #[cfg(feature = "render-fixture")]
 pub use native::{
     fixture_accessibility, fixture_arm_footer_menu, fixture_click, fixture_close, fixture_copy,
     fixture_drag, fixture_footer, fixture_press_link, fixture_report, fixture_review,
     fixture_space,
 };
+pub use native::{focus_native, install, retire};
 
 pub fn host(relative_time: fn(f64) -> String) -> NativeHost {
     NativeHost {
         drawn: false,
-        // Read once, when the app starts.
-        pages: !native::web_conversation(),
         writes: pull_request_feature_ui::host::Writes::ALL,
         supports_toolbar_glass: native::supports_toolbar_glass,
         layout_toolbar_glass: |id, leading, bounds, variant| {
             native::layout_toolbar_glass(id, leading, bounds.map(rectangle), variant)
         },
         draw_toolbar_outline: native::draw_toolbar_outline,
-        layout: |window, id, section, bounds| {
-            native::layout(window, id, section, rectangle(bounds))
-        },
-        document: |window, id, section, generation, value| {
-            native::document(window, id, section, generation, &value.to_string());
-        },
         review_sheet: |id, value| native::review_sheet(id, &value.to_string()),
         ask_delete: native::ask_delete,
         layout_file_footer: |id, bounds, value| {
             native::layout_file_footer(id, rectangle(bounds), &value.to_string());
         },
-        focus: native::focus,
         focus_footer: native::focus_footer,
         focus_native: native::focus_native,
         hide_file_footer: native::hide_file_footer,
@@ -43,7 +34,7 @@ pub fn host(relative_time: fn(f64) -> String) -> NativeHost {
         thread_title: native::thread_title,
         announce: native::announce,
         load_avatar: native::load_avatar,
-        // The composition sets this: the drawn views ask it, and the web page does not.
+        // The composition sets this: the drawn views ask it.
         load_image: |_, _| {},
         copy_rich: Some(gh_platform_macos::copy_rich),
         text_services: Some(TextServices {

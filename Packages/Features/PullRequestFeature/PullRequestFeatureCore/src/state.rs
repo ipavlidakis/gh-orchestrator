@@ -271,7 +271,6 @@ pub struct State {
     pub patch_data_epoch: u64,
     anchor_replies: usize,
     pub errors: BTreeMap<Resource, String>,
-    pub renderer_error: Option<String>,
     pending: Option<Anchor>,
     order: Vec<Read>,
     active: BTreeMap<Resource, u64>,
@@ -293,6 +292,15 @@ impl State {
             self.link.address.repository.full_name(),
             self.link.address.number
         )
+    }
+
+    /// The window title where the system lists open windows, such as the Dock menu.
+    pub fn listed_title(&self) -> String {
+        let number = self.window_title();
+        match &self.summary {
+            Some(summary) => format!("{} · {number}", summary.title),
+            None => number,
+        }
     }
 
     pub fn new(link: Link) -> Self {
@@ -339,7 +347,6 @@ impl State {
             patch_data_epoch: 0,
             anchor_replies: 0,
             errors: BTreeMap::new(),
-            renderer_error: None,
             order: Vec::new(),
             active: BTreeMap::new(),
             serial: 0,

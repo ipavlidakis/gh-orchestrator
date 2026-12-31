@@ -15,8 +15,8 @@ pub type MountCard = fn(
 
 pub type DrawCard = fn(u64, &str, [f32; 2], f32) -> Option<std::sync::Arc<gpui::RenderImage>>;
 
-/// Native presentation services for the viewer. The host receives documents
-/// and layout coordinates, and the app routes its validated callbacks.
+/// Native presentation services for the viewer. The host receives models and
+/// layout coordinates, and the app routes its validated callbacks.
 /// The changes to a pull request that a system has the controls for.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Writes {
@@ -107,21 +107,16 @@ pub struct NativeHost {
     /// toolbar row, its text fields, the thread comments and the footer of the file
     /// tree itself, and shows no inline cards.
     pub drawn: bool,
-    /// The viewer draws the Conversation itself, with no document renderer.
-    pub pages: bool,
     /// The changes that the viewer offers.
     pub writes: Writes,
     pub supports_toolbar_glass: fn(u64) -> bool,
     pub layout_toolbar_glass: fn(u64, bool, Option<Bounds<Pixels>>, u8),
     pub draw_toolbar_outline: fn(u64, bool, u8, u32),
-    pub layout: fn(&Window, u64, i32, Bounds<Pixels>),
-    pub document: fn(&Window, u64, i32, u64, &Value),
     pub review_sheet: fn(u64, &Value),
     /// Asks with the alert of the system before a comment of a viewer is deleted, and
     /// reports the yes as a `delete-comment` event. A drawn system asks itself.
     pub ask_delete: fn(u64, &str),
     pub layout_file_footer: fn(u64, Bounds<Pixels>, &Value),
-    pub focus: fn(&Window, u64, i32, bool) -> bool,
     pub focus_footer: fn(u64, bool),
     pub focus_native: fn(&Window),
     pub hide_file_footer: fn(u64),
@@ -156,7 +151,6 @@ pub struct NativeHost {
 pub const fn drawn_host() -> NativeHost {
     NativeHost {
         drawn: true,
-        pages: true,
         writes: Writes {
             viewed: true,
             resolve: true,
@@ -175,12 +169,9 @@ pub const fn drawn_host() -> NativeHost {
         supports_toolbar_glass: |_| false,
         layout_toolbar_glass: |_, _, _, _| {},
         draw_toolbar_outline: |_, _, _, _| {},
-        layout: |_, _, _, _| {},
-        document: |_, _, _, _, _| {},
         review_sheet: |_, _| {},
         ask_delete: |_, _| {},
         layout_file_footer: |_, _, _| {},
-        focus: |_, _, _, _| false,
         focus_footer: |_, _| {},
         focus_native: |_| {},
         hide_file_footer: |_| {},

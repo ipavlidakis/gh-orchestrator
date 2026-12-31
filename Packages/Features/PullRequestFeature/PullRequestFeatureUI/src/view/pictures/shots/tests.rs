@@ -85,7 +85,6 @@ fn pushed_out_and_closed_pictures_are_freed(cx: &mut TestAppContext) {
             State::new(link),
             cx.focus_handle(),
             cx.focus_handle().tab_stop(true),
-            cx.focus_handle().tab_stop(true),
             host,
         );
         viewer.shots = Rc::new(Shots {

@@ -70,8 +70,8 @@ impl<'a> Test<'a> {
         summary.repository = serde_json::from_value(json!({"viewerPermission":"TRIAGE"})).ok();
         let host = test_commands().native_host;
         let window = cx.add_window(|_, cx| {
-            let [focus, document, footer] = [(); 3].map(|()| cx.focus_handle());
-            Viewer::new(1, state, focus, document, footer, host)
+            let [focus, footer] = [(); 2].map(|()| cx.focus_handle());
+            Viewer::new(1, state, focus, footer, host)
         });
         cx.update(|cx| cx.set_global(Shown(window)));
         let view = window.root(cx).unwrap();
