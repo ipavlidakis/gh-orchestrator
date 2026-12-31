@@ -4,9 +4,9 @@ use crate::{commands::update, state::State};
 use gh_design_system::{Palette, icon, label, tooltip, typography};
 use gpui::{AnyElement, Div, Role, SharedString, Stateful, div, prelude::*, px};
 use pull_request_feature_core::native_diff::{
-    EXPAND_LINES, GAP, Gap, Layout, Reveals, SEPARATOR_HEIGHT, Toward,
+    EXPAND_LINES, GAP, Gap, Reveals, SEPARATOR_HEIGHT, Toward,
 };
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 /// What the person opened in one file, as the state has it.
 #[derive(Default)]
@@ -14,15 +14,21 @@ pub(super) struct Opened {
     text: Option<Arc<str>>,
     reveals: Reveals,
     /// The gap and the direction that wait for the file.
-    waiting: Option<(usize, Toward)>,
+    waiting: Option<(Gap, Toward)>,
     loading: bool,
     error: Option<SharedString>,
+}
+
+impl Opened {
+    /// The text of the file and its opened lines, once both are here.
+    pub fn lines(&self) -> Option<(&str, &Reveals)> {
+        Some((self.text.as_deref()?, &self.reveals))
+    }
 }
 
 /// One bar: the gap, its hidden lines, and its top in the body without cards.
 struct Bar {
     gap: Gap,
-    hidden: u32,
     top: f32,
     /// There is a hunk below the gap.
     below: bool,
@@ -65,32 +71,27 @@ impl NativeDiff {
         let Some(parsed) = self.parsed.get(path) else {
             return;
         };
-        let Some(base) = parsed.base.clone() else {
-            return;
-        };
-        let opened = self.opened.get(path);
-        let want = opened.and_then(|opened| Some((opened.text.clone()?, opened.reveals.clone())));
-        if parsed.applied.as_ref() == want.as_ref().map(|(_, reveals)| reveals) {
+        if parsed.base.is_none() {
             return;
         }
-        let diff = want
-            .as_ref()
-            .and_then(|(text, reveals)| base.expanded(text, reveals))
-            .map_or(base, Arc::new);
+        let want = self.opened.get(path).and_then(Opened::lines);
+        let want = want.map(|(_, reveals)| reveals);
+        if parsed.applied.as_ref() == want {
+            return;
+        }
         // Lines that appear above the view must not move the code in it.
         let anchor = self.file(path).and_then(|index| {
             (self.scroll > 0. && self.file_at(self.scroll) == Some(index))
-                .then(|| self.line_below_change(index, want.as_ref().map(|want| &want.1)))?
+                .then(|| self.line_below_change(index, want))?
         });
-        let layout = Arc::new(Layout::new(&diff, self.split));
         self.styles.remove(path);
         // The selection counts the drawn lines.
         self.text.take_if(|text| text.path == *path);
-        let applied = want.map(|(_, reveals)| reveals);
+        let (split, hide) = (self.split, self.hide_whitespace);
         self.arrange(|view| {
             if let Some(parsed) = view.parsed.get_mut(path) {
-                parsed.diff = Some((diff, layout));
-                parsed.applied = applied;
+                let opened = view.opened.get(path).and_then(Opened::lines);
+                parsed.lay_out(split, hide, opened);
             }
         });
         if let Some((index, address, rest)) = anchor
@@ -109,11 +110,12 @@ impl NativeDiff {
     ) -> Option<(usize, super::lines::Address, f64)> {
         let file = &self.files[index];
         let old = self.parsed[&file.path].applied.as_ref();
-        let reveal =
-            |reveals: Option<&Reveals>, gap| reveals.and_then(|all| all.get(&gap)).copied();
-        let bar = bars(file)
-            .into_iter()
-            .find(|bar| reveal(old, bar.gap.index) != reveal(reveals, bar.gap.index))?;
+        let added = |lines: &&Range<u32>| !old.is_some_and(|old| old.contains(lines));
+        let bar = bars(file).into_iter().find(|bar| {
+            let end = bar.gap.start + bar.gap.size;
+            let mut new = reveals.into_iter().flatten().filter(added);
+            new.any(|lines| lines.start < end && bar.gap.start < lines.end)
+        })?;
         let super::cards::Place::Line(y) = file.place(self.scroll - self.tops[index]) else {
             return None;
         };
@@ -151,10 +153,14 @@ impl NativeDiff {
         let file = &self.files[index];
         let opened = self.opened.get(&file.path);
         let loading = opened.is_some_and(|opened| opened.loading);
-        let here = |opened: &&Opened| opened.waiting.is_some_and(|(gap, _)| gap == bar.gap.index);
+        let here = |opened: &&Opened| {
+            opened
+                .waiting
+                .is_some_and(|(gap, _)| gap.index == bar.gap.index)
+        };
         let waiting = opened.filter(here);
         let error = waiting.and_then(|opened| opened.error.clone());
-        let count = skipped(bar.hidden);
+        let count = skipped(bar.gap.size);
         let text: SharedString = match &error {
             Some(error) => error.clone(),
             None if loading && waiting.is_some() => "Loading lines…".into(),
@@ -166,7 +172,7 @@ impl NativeDiff {
             let (viewer, path) = (self.viewer, file.path.clone());
             let id = SharedString::from(format!("native-diff-gap-{index}-{}-{id}", bar.gap.index));
             let name = SharedString::from(format!("{name}, {count}"));
-            let gap = bar.gap.index;
+            let gap = bar.gap;
             header_button(id, name, !loading, move |cx| {
                 update(viewer, cx, |view| {
                     view.state.expand_lines(&path, gap, toward)
@@ -180,7 +186,7 @@ impl NativeDiff {
             .border_color(p.accent.opacity(0.))
             .focus_visible(move |style| style.border_color(p.accent))
         };
-        let more = bar.hidden.min(EXPAND_LINES);
+        let more = bar.gap.size.min(EXPAND_LINES);
         let lines = if more == 1 { "line" } else { "lines" };
         let arrow = |direction: &str, symbol: &'static str, toward| {
             let name = format!("Expand {more} {lines}{direction}");
@@ -194,7 +200,7 @@ impl NativeDiff {
                 .border_color(base)
                 .child(tooltip(button, SharedString::from(name.clone()), p))
         };
-        let (first, chunked) = (bar.gap.index == 0, bar.gap.size > EXPAND_LINES);
+        let (first, chunked) = (bar.gap.start == 1, bar.gap.size > EXPAND_LINES);
         let mut arrows = Vec::new();
         match (chunked, first, bar.below) {
             (false, false, true) => {
@@ -268,14 +274,12 @@ fn bars(file: &super::File) -> Vec<Bar> {
         .filter(|(hunk, _)| hunk.skipped > 0)
         .map(|(hunk, band)| Bar {
             gap: hunk.gap,
-            hidden: hunk.skipped,
             top: band.top - GAP - SEPARATOR_HEIGHT,
             below: true,
         })
         .collect();
     bars.extend(diff.trailing.zip(layout.trailing).map(|(gap, top)| Bar {
         gap,
-        hidden: diff.hidden_below,
         top,
         below: false,
     }));

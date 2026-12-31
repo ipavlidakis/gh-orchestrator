@@ -431,8 +431,8 @@ for failure in writes uncertain; do
         # The Files changed section, then Viewed on the first file.
         click 770 25 8
         # The status line of a change without an answer moves the files down.
-        y=81
-        [[ $failure != uncertain ]] || y=117
+        y=115
+        [[ $failure != uncertain ]] || y=151
         click 1122 "$y"
         shot "$failure-viewed"
     fi
@@ -519,13 +519,13 @@ serve writes
 if open_viewer "-lines"; then
     sleep 3
     click 770 25 8
-    front "$viewer" && xdotool mousemove --window "$viewer" 297 114 mousedown 1 mousemove --window "$viewer" 297 154 mouseup 1 ||
+    front "$viewer" && xdotool mousemove --window "$viewer" 297 148 mousedown 1 mousemove --window "$viewer" 297 188 mouseup 1 ||
         failures+=("select a range")
     sleep 1
     # The "+" at the end of the gutter, on the last line of the range.
-    front "$viewer" && xdotool mousemove --window "$viewer" 310 154 || failures+=("hover the line")
+    front "$viewer" && xdotool mousemove --window "$viewer" 310 188 || failures+=("hover the line")
     sleep 1
-    click 310 154
+    click 310 188
     front "$viewer" && say 'Name the branch.'
     shot line-sheet
     press Tab Tab Return

@@ -8,6 +8,7 @@ mod composer;
 mod conversation;
 pub mod conversation_native;
 mod delete;
+mod diff_bar;
 mod diff_settings;
 mod drawn;
 mod excerpts;
@@ -96,6 +97,7 @@ pub struct Viewer {
     /// A refused picture has made the viewer read once again.
     reread: bool,
     style: &'static str,
+    hide_whitespace: bool,
     pub native_diff: Option<gpui::Entity<native_diff::NativeDiff>>,
 }
 
@@ -141,6 +143,7 @@ impl Viewer {
             shots: std::rc::Rc::new(pictures::Shots::new(id, host.load_image)),
             reread: false,
             style: "unified",
+            hide_whitespace: false,
             native_diff: None,
         }
     }
@@ -315,7 +318,14 @@ impl gpui::Render for Viewer {
                         .child(self.file_divider(p, width, cx));
                 }
                 let diff = self.native_document(cx);
-                split = split.child(div().flex_1().min_w_0().min_h_0().child(diff));
+                let column = gh_design_system::column()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .gap_0()
+                    .child(self.diff_bar(p))
+                    .child(div().flex_1().min_h_0().child(diff));
+                split = split.child(column);
                 body = body.child(split);
             }
         }

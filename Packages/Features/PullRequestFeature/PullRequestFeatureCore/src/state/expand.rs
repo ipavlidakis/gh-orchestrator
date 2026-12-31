@@ -1,6 +1,6 @@
 //! The unmodified lines that the person opened in the files of one head commit.
 use super::*;
-use crate::native_diff::{FileDiff, Reveals, Toward};
+use crate::native_diff::{FileDiff, Gap, Reveals, Toward, reveal};
 use std::sync::Arc;
 
 /// The text must fit in one message to the app.
@@ -12,7 +12,7 @@ pub struct Expansion {
     /// The new version of the file, once it agreed with the patch.
     pub text: Option<Arc<str>>,
     /// The gap and the direction that wait for the file.
-    pub waiting: Option<(usize, Toward)>,
+    pub waiting: Option<(Gap, Toward)>,
     /// Changes with each new state.
     pub version: u64,
 }
@@ -36,7 +36,7 @@ impl State {
 
     /// Shows more lines of a gap. The first press reads the file; a press while it reads does
     /// nothing, and a press after a failure reads it again.
-    pub fn expand_lines(&mut self, path: &str, gap: usize, toward: Toward) {
+    pub fn expand_lines(&mut self, path: &str, gap: Gap, toward: Toward) {
         let Some(read) = self.file_text_read(path) else {
             return;
         };
@@ -45,7 +45,7 @@ impl State {
         }
         let expansion = self.expansions.entry(path.into()).or_default();
         if expansion.text.is_some() {
-            expansion.reveals.entry(gap).or_default().grow(toward);
+            reveal(&mut expansion.reveals, gap, toward);
         } else {
             expansion.waiting = Some((gap, toward));
             self.queue(read, None);
@@ -84,7 +84,7 @@ impl State {
             .and_then(FileDiff::parse)
             .ok_or("The diff of this file is not loaded.")?;
         patch
-            .expanded(&text, &Reveals::default())
+            .expanded(Some(&text), &Reveals::new())
             .ok_or("The file does not agree with the diff.")?;
         let Some(expansion) = self.expansions.get_mut(path) else {
             return Ok(());
@@ -93,7 +93,7 @@ impl State {
         // unviewed files if reviews open hundreds of large ones.
         expansion.text = Some(text.into());
         if let Some((gap, toward)) = expansion.waiting.take() {
-            expansion.reveals.entry(gap).or_default().grow(toward);
+            reveal(&mut expansion.reveals, gap, toward);
         }
         self.expansion_changed(path);
         Ok(())

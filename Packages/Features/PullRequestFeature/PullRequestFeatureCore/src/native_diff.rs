@@ -2,9 +2,10 @@
 
 mod expand;
 mod layout;
+mod whitespace;
 mod words;
 
-pub use expand::{EXPAND_LINES, Gap, Reveal, Reveals, Toward};
+pub use expand::{EXPAND_LINES, Gap, Reveals, Toward, reveal};
 pub use layout::{Band, Layout};
 pub use words::changed_words;
 
@@ -53,6 +54,8 @@ pub struct Hunk {
     pub skipped: u32,
     /// The gap above this hunk.
     pub gap: Gap,
+    /// Whitespace is hidden and the hunk then has no change.
+    quiet: bool,
     /// The numbers that the hunk covers in the old and the new file.
     old: Range<u32>,
     new: Range<u32>,
@@ -68,8 +71,6 @@ pub struct FileDiff {
     pub largest_number: u32,
     /// The gap below the last hunk, when the file is known.
     pub trailing: Option<Gap>,
-    /// The lines of that gap that are not shown.
-    pub hidden_below: u32,
     /// The end of the patch in `text`. Inserted lines follow it.
     patch: usize,
 }
@@ -85,7 +86,6 @@ impl FileDiff {
             columns: 0,
             largest_number: 0,
             trailing: None,
-            hidden_below: 0,
             patch: text.len(),
         };
         let (mut old, mut new, mut old_left, mut new_left) = (0, 0, 0, 0);
@@ -102,8 +102,10 @@ impl FileDiff {
                 diff.hunks.push(Hunk {
                     rows,
                     skipped,
+                    quiet: false,
                     gap: Gap {
                         index: diff.hunks.len(),
+                        start: new.max(1),
                         size: skipped,
                     },
                     old: old_first..old_first.saturating_add(old_range.1),

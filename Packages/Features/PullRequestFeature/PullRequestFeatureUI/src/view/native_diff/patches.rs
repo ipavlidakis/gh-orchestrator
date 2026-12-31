@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub(super) struct Parsed {
     /// The value is absent if GitHub sent no text or the text is not a patch.
     pub diff: Option<(Arc<FileDiff>, Arc<Layout>)>,
-    /// The patch without opened lines.
+    /// The patch as parsed, with all whitespace and without opened lines.
     pub base: Option<Arc<FileDiff>>,
     /// The opened lines that `diff` has, or nothing for the patch alone.
     pub applied: Option<Reveals>,
@@ -25,29 +25,44 @@ pub(super) struct Parsed {
 }
 
 impl Parsed {
-    fn new(patch: &Patch, split: bool) -> Self {
+    fn new(patch: &Patch, split: bool, hide_whitespace: bool) -> Self {
         let text = patch.patch.as_deref();
         let diff = text.and_then(FileDiff::parse);
         let unreadable = text.is_some() && diff.is_none();
         let unavailable = patch.unavailable.as_ref().map(SharedString::from);
-        let diff = diff.map(|diff| {
-            let layout = Layout::new(&diff, split);
-            (Arc::new(diff), Arc::new(layout))
-        });
-        Self {
-            base: diff.as_ref().map(|(diff, _)| diff.clone()),
+        let mut parsed = Self {
+            diff: None,
+            base: diff.map(Arc::new),
             applied: None,
-            diff,
             unavailable: unavailable
                 .or(unreadable.then(|| "The diff from GitHub could not be read".into())),
             lang: highlight::language(&patch.filename),
             left: 0.,
             stale: false,
-        }
+        };
+        parsed.lay_out(split, hide_whitespace, None);
+        parsed
+    }
+
+    /// Makes the shown diff from the patch and the opened lines of the file.
+    pub fn lay_out(
+        &mut self,
+        split: bool,
+        hide_whitespace: bool,
+        opened: Option<(&str, &Reveals)>,
+    ) {
+        let (file, reveals) = opened.unzip();
+        self.applied = reveals.cloned();
+        self.diff = self.base.as_ref().and_then(|base| {
+            let none = Reveals::new();
+            let diff = base.arranged(hide_whitespace, file, reveals.unwrap_or(&none))?;
+            let layout = Arc::new(Layout::new(&diff, split));
+            Some((diff, layout))
+        });
     }
 
     fn shows(&self, patch: &Patch) -> bool {
-        let text = self.diff.as_ref().map(|(diff, _)| diff.text());
+        let text = self.base.as_ref().map(|diff| diff.text());
         text == patch.patch.as_deref()
             && self.unavailable.as_deref() == patch.unavailable.as_deref()
     }
@@ -87,10 +102,10 @@ impl NativeDiff {
     }
 
     fn parse(&mut self, patches: Vec<Patch>, cx: &mut Context<Self>) {
-        let split = self.split;
+        let (split, hide) = (self.split, self.hide_whitespace);
         let work = cx.background_spawn(async move {
             let read = |patch: Patch| {
-                let parsed = Parsed::new(&patch, split);
+                let parsed = Parsed::new(&patch, split, hide);
                 (SharedString::from(patch.filename), parsed)
             };
             patches.into_iter().map(read).collect::<Vec<_>>()
@@ -98,10 +113,9 @@ impl NativeDiff {
         self.parsing.push(cx.spawn(async move |view, cx| {
             let mut parsed = work.await;
             let _ = view.update(cx, |view, cx| {
-                if view.split != split {
-                    for (diff, layout) in parsed.iter_mut().filter_map(|(_, one)| one.diff.as_mut())
-                    {
-                        *layout = Arc::new(Layout::new(diff, view.split));
+                if (view.split, view.hide_whitespace) != (split, hide) {
+                    for (_, one) in &mut parsed {
+                        one.lay_out(view.split, view.hide_whitespace, None);
                     }
                 }
                 for (path, _) in &parsed {

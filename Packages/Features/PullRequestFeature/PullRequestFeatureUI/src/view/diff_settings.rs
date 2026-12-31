@@ -1,40 +1,72 @@
-//! The gear of Files changed: one or two columns, and the files on GitHub.
+//! The gear of Files changed: how the diff looks, and the files on GitHub.
+use super::menus::item;
 use super::*;
 use gh_design_system::{IconButtonKind, toolbar_icon_button};
 use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use std::{cell::Cell, rc::Rc};
 
 impl Viewer {
+    fn diff_menu(&self) -> Menu {
+        let all_collapsed = self.state.all_collapsed(&self.sidebar.paths);
+        let fold = if all_collapsed {
+            item("expand", "Expand all files", false)
+        } else {
+            item("collapse", "Collapse all files", false)
+        };
+        Menu {
+            title: "Diff settings".into(),
+            entries: vec![
+                item("unified", "Unified diff", self.style == "unified"),
+                item("split", "Split diff", self.style == "split"),
+                MenuEntry::Separator,
+                item(
+                    "whitespace",
+                    "Hide whitespace changes",
+                    self.hide_whitespace,
+                ),
+                item("tests", "Hide test files", self.sidebar.hides_tests()),
+                MenuEntry::Separator,
+                fold,
+                MenuEntry::Separator,
+                MenuEntry::Item(MenuItem {
+                    id: "viewed".into(),
+                    title: "Manage viewed on GitHub".into(),
+                    checked: false,
+                    enabled: self.state.selected.is_some(),
+                    shortcut: None,
+                }),
+            ],
+        }
+    }
+
+    /// Applies a choice of the gear. Returns false for a choice that changes nothing here.
+    fn choose_diff_setting(&mut self, choice: &str, cx: &mut Context<Self>) -> bool {
+        match choice {
+            "unified" if self.style != "unified" => self.style = "unified",
+            "split" if self.style != "split" => self.style = "split",
+            "whitespace" => self.hide_whitespace = !self.hide_whitespace,
+            "tests" => self.sidebar.set_hide_tests(!self.sidebar.hides_tests()),
+            "collapse" | "expand" => {
+                // The diff keeps its place, and does not look for a file to open at again.
+                if let Some(diff) = &self.native_diff {
+                    diff.update(cx, |diff, _| diff.keep_place());
+                }
+                if choice == "collapse" {
+                    self.state.collapse_all();
+                } else {
+                    self.state.expand_all();
+                }
+                return true;
+            }
+            _ => return false,
+        }
+        self.state.files_version += 1;
+        true
+    }
+
     pub(super) fn diff_settings(&self, p: Palette, glass: bool) -> Div {
         let id = self.id;
-        let mut model = Menu {
-            title: "Diff settings".into(),
-            entries: [
-                ("unified", "Unified diff", self.style == "unified"),
-                ("split", "Split diff", self.style == "split"),
-            ]
-            .into_iter()
-            .map(|(id, title, checked)| {
-                MenuEntry::Item(MenuItem {
-                    id: id.into(),
-                    title: title.into(),
-                    checked,
-                    enabled: true,
-                    shortcut: None,
-                })
-            })
-            .collect(),
-        };
-        model.entries.extend([
-            MenuEntry::Separator,
-            MenuEntry::Item(MenuItem {
-                id: "viewed".into(),
-                title: "Manage viewed on GitHub".into(),
-                checked: false,
-                enabled: self.state.selected.is_some(),
-                shortcut: None,
-            }),
-        ]);
+        let model = self.diff_menu();
         let viewed_url = self.state.selected.as_ref().map(|selection| {
             (self.host.digest)(&selection.path).map_or_else(
                 || self.state.link.canonical_url(Section::Files),
@@ -61,23 +93,19 @@ impl Viewer {
                             window,
                             Box::new(move |choice, cx| {
                                 let Some(choice) = choice else { return };
+                                let Some(handle) = crate::commands::handle(id, cx) else {
+                                    return;
+                                };
                                 let mut browser = None;
-                                update(id, cx, |view| {
+                                let _ = handle.update(cx, |view, _, cx| {
                                     if view.state.section != Section::Files {
                                         return;
                                     }
-                                    match choice.as_str() {
-                                        "unified" if view.style != "unified" => {
-                                            view.style = "unified"
-                                        }
-                                        "split" if view.style != "split" => view.style = "split",
-                                        "viewed" => {
-                                            browser = viewed_url;
-                                            return;
-                                        }
-                                        _ => return,
+                                    if choice == "viewed" {
+                                        browser = viewed_url;
+                                    } else if view.choose_diff_setting(&choice, cx) {
+                                        cx.notify();
                                     }
-                                    view.state.files_version += 1;
                                 });
                                 if let Some(url) = browser {
                                     open_browser(&url, cx);

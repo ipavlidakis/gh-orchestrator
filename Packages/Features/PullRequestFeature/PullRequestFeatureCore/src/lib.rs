@@ -16,5 +16,6 @@ pub mod reviewers;
 pub mod sheet;
 pub mod sidebar;
 pub mod state;
+pub mod test_files;
 
 use gh_backend::viewer as wire;

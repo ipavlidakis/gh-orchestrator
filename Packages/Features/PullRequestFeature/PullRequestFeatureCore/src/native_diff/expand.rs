@@ -1,24 +1,18 @@
 //! Puts unmodified lines of the new file between the hunks of a patch.
 use super::{FileDiff, Hunk, Row, RowKind};
-use std::{collections::BTreeMap, ops::Range};
+use std::{ops::Range, sync::Arc};
 
 /// The lines that one press shows. A larger gap opens from each end, or as a whole.
 pub const EXPAND_LINES: u32 = 100;
 
-/// The unmodified lines above a hunk, or below the last one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Gap {
-    /// The position of the gap between the hunks of the patch.
-    pub index: usize,
-    /// All lines of the gap, shown or not.
-    pub size: u32,
-}
-
-/// The shown lines of a gap, from its first line and from its last one.
+/// A run of unmodified lines that are not shown, above a hunk or below the last one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Reveal {
-    first: u32,
-    last: u32,
+pub struct Gap {
+    /// The hunk of the patch at which the run ends. It names the gap while lines of it open.
+    pub index: usize,
+    /// The number of the first line in the new file.
+    pub start: u32,
+    pub size: u32,
 }
 
 /// The end of a gap that shows more lines.
@@ -32,132 +26,180 @@ pub enum Toward {
     All,
 }
 
-pub type Reveals = BTreeMap<usize, Reveal>;
+/// The opened lines of one file, as numbers of the new file. They stay the same when the diff
+/// hides or shows whitespace.
+pub type Reveals = Vec<Range<u32>>;
 
-impl Reveal {
-    pub fn grow(&mut self, toward: Toward) {
-        let more = |lines: &mut u32| *lines = lines.saturating_add(EXPAND_LINES);
-        match toward {
-            Toward::Start => more(&mut self.first),
-            Toward::End => more(&mut self.last),
-            Toward::Both => {
-                more(&mut self.first);
-                more(&mut self.last);
-            }
-            Toward::All => self.first = u32::MAX,
+/// Opens more lines of a gap.
+pub fn reveal(reveals: &mut Reveals, gap: Gap, toward: Toward) {
+    let end = gap.start.saturating_add(gap.size);
+    let lines = gap.size.min(EXPAND_LINES);
+    let (first, last) = (gap.start..gap.start + lines, end - lines..end);
+    match toward {
+        Toward::Start => reveals.push(first),
+        Toward::End => reveals.push(last),
+        Toward::Both => reveals.extend([first, last]),
+        Toward::All => reveals.push(gap.start..end),
+    }
+}
+
+/// The hunks that are on screen, while they are made.
+struct Shown {
+    diff: FileDiff,
+    hunk: Option<Hunk>,
+    /// The first line of the new file after the last shown one, and the next line to decide.
+    hidden: u32,
+    next: u32,
+}
+
+impl Shown {
+    fn push(&mut self, index: usize, row: Row) {
+        let (rows, start) = (self.diff.rows.len(), self.hidden);
+        let size = self.next - start;
+        let hunk = self.hunk.get_or_insert(Hunk {
+            rows: rows..rows,
+            skipped: size,
+            gap: Gap { index, start, size },
+            quiet: false,
+            old: 0..0,
+            new: 0..0,
+        });
+        self.diff.rows.push(row);
+        hunk.rows.end = self.diff.rows.len();
+        self.diff.largest_number = self.diff.largest_number.max(row.old).max(row.new);
+        if row.new > 0 {
+            (self.hidden, self.next) = (row.new + 1, row.new + 1);
         }
+    }
+
+    fn skip(&mut self, line: u32) {
+        self.diff.hunks.extend(self.hunk.take());
+        self.next = line + 1;
     }
 }
 
 impl FileDiff {
-    /// A copy of a parsed patch with lines of `file`, the new version. Returns `None` if the
-    /// file does not agree with the patch.
-    pub fn expanded(&self, file: &str, reveals: &Reveals) -> Option<Self> {
-        let lines: Vec<&str> = match file.strip_suffix('\n').unwrap_or(file) {
-            "" if file.is_empty() => Vec::new(),
-            body => body
+    /// A copy with the opened lines of `file`, the new version, and without the hunks that have
+    /// no change to show. Gaps come from the lines that are left. Returns `None` if the file
+    /// does not agree with the patch.
+    pub fn expanded(&self, file: Option<&str>, reveals: &Reveals) -> Option<Self> {
+        let lines: Vec<&str> = match file {
+            None | Some("") => Vec::new(),
+            Some(file) => file
+                .strip_suffix('\n')
+                .unwrap_or(file)
                 .split('\n')
                 .map(|line| line.strip_suffix('\r').unwrap_or(line))
                 .collect(),
         };
-        self.agrees(file, &lines)?;
+        if let Some(file) = file {
+            self.agrees(file, &lines)?;
+        }
+        let open = |line: u32| reveals.iter().any(|range| range.contains(&line));
         let mut text = self.text().to_owned();
-        let mut out = Self {
-            text: "".into(),
-            rows: Vec::with_capacity(self.rows.len()),
-            hunks: Vec::with_capacity(self.hunks.len()),
-            columns: self.columns,
-            largest_number: self.largest_number,
-            trailing: None,
-            hidden_below: 0,
-            patch: self.patch,
+        let mut out = Shown {
+            diff: Self {
+                text: "".into(),
+                rows: Vec::with_capacity(self.rows.len()),
+                hunks: Vec::with_capacity(self.hunks.len()),
+                columns: self.columns,
+                largest_number: self.largest_number,
+                trailing: None,
+                patch: self.patch,
+            },
+            hunk: None,
+            hidden: 1,
+            next: 1,
         };
-        let mut current: Option<Hunk> = None;
+        // The old and the new number after the hunk before.
         let (mut old_end, mut new_end) = (1, 1);
         for index in 0..=self.hunks.len() {
             let next = self.hunks.get(index);
-            let (size, offset) = match next {
+            let (gap_end, offset) = match next {
                 Some(hunk) => {
-                    let size = hunk.new.start.checked_sub(new_end)?;
                     // Both files have the same lines in a gap.
+                    let size = hunk.new.start.checked_sub(new_end)?;
                     if hunk.old.start.checked_sub(old_end)? != size {
                         return None;
                     }
-                    (size, i64::from(hunk.new.start) - i64::from(hunk.old.start))
+                    let offset = i64::from(hunk.new.start) - i64::from(hunk.old.start);
+                    (hunk.new.start, offset)
                 }
                 None => (
-                    (lines.len() as u32 + 1).checked_sub(new_end)?,
+                    file.map_or(new_end, |_| lines.len() as u32 + 1),
                     i64::from(new_end) - i64::from(old_end),
                 ),
             };
-            let reveal = reveals.get(&index).copied().unwrap_or_default();
-            let mut first = reveal.first.min(size);
-            let mut last = reveal.last.min(size - first);
-            let hidden = size - first - last;
-            // Without a hunk on one side, or without hidden lines, one hunk takes all.
-            if next.is_none() {
-                (first, last) = (first + last, 0);
-            } else if index == 0 || hidden == 0 {
-                (first, last) = (0, first + last);
+            if gap_end < new_end {
+                return None;
             }
-            let mut insert = |out: &mut Self, hunk: &mut Hunk, numbers: Range<u32>| {
-                for new in numbers {
-                    let line = lines[new as usize - 1];
-                    let old = u32::try_from(i64::from(new) - offset).ok()?;
-                    text.push('\n');
-                    let start = u32::try_from(text.len()).ok()?;
-                    text.push_str(line);
-                    out.push(
-                        hunk,
-                        Row {
-                            kind: RowKind::Context,
-                            old,
-                            new,
-                            start,
-                            end: u32::try_from(text.len()).ok()?,
-                        },
-                    );
-                    hunk.old.end = old + 1;
-                    hunk.new.end = new + 1;
+            for new in new_end..gap_end {
+                let Some(line) = lines.get(new as usize - 1).filter(|_| open(new)) else {
+                    out.skip(new);
+                    continue;
+                };
+                let old = u32::try_from(i64::from(new) - offset).ok()?;
+                text.push('\n');
+                let start = u32::try_from(text.len()).ok()?;
+                text.push_str(line);
+                let end = u32::try_from(text.len()).ok()?;
+                let kind = RowKind::Context;
+                out.push(
+                    index,
+                    Row {
+                        kind,
+                        old,
+                        new,
+                        start,
+                        end,
+                    },
+                );
+            }
+            let Some(next) = next else { break };
+            for &row in &self.rows[next.rows.clone()] {
+                // A line of a hunk without a change is shown only if it was opened.
+                match row.kind {
+                    _ if !next.quiet => out.push(index, row),
+                    RowKind::NoNewline if out.hunk.is_some() => out.push(index, row),
+                    RowKind::NoNewline => {}
+                    _ if open(row.new) => out.push(index, row),
+                    _ => out.skip(row.new),
                 }
-                Some(())
-            };
-            if first > 0 {
-                insert(&mut out, current.as_mut()?, new_end..new_end + first)?;
             }
-            let Some(next) = next else {
-                out.trailing = (size > 0).then_some(Gap { index, size });
-                out.hidden_below = hidden;
-                break;
-            };
-            if current.is_none() || hidden > 0 {
-                out.hunks.extend(current.take());
-                let top = next.new.start - last;
-                current = Some(Hunk {
-                    rows: out.rows.len()..out.rows.len(),
-                    skipped: hidden,
-                    gap: Gap { index, size },
-                    old: (i64::from(top) - offset) as u32..next.old.start,
-                    new: top..next.new.start,
-                });
-            }
-            let hunk = current.as_mut()?;
-            insert(&mut out, hunk, next.new.start - last..next.new.start)?;
-            for row in &self.rows[next.rows.clone()] {
-                out.push(hunk, *row);
-            }
-            (hunk.old.end, hunk.new.end) = (next.old.end, next.new.end);
             (old_end, new_end) = (next.old.end, next.new.end);
         }
-        out.hunks.extend(current);
-        out.text = text.into();
-        Some(out)
+        let Shown {
+            mut diff,
+            hunk,
+            hidden,
+            next,
+        } = out;
+        diff.hunks.extend(hunk);
+        // Without the file, the number of lines below the patch is not known.
+        diff.trailing = (file.is_some() && next > hidden).then(|| Gap {
+            index: self.hunks.len(),
+            start: hidden,
+            size: next - hidden,
+        });
+        diff.text = text.into();
+        Some(diff)
     }
 
-    fn push(&mut self, hunk: &mut Hunk, row: Row) {
-        self.rows.push(row);
-        hunk.rows.end = self.rows.len();
-        self.largest_number = self.largest_number.max(row.old).max(row.new);
+    /// The diff to draw. `None` if whitespace is hidden and no change is left.
+    pub fn arranged(
+        self: &Arc<Self>,
+        hide_whitespace: bool,
+        file: Option<&str>,
+        reveals: &Reveals,
+    ) -> Option<Arc<Self>> {
+        if !hide_whitespace {
+            let opened = file.and_then(|file| self.expanded(Some(file), reveals));
+            return Some(opened.map_or_else(|| self.clone(), Arc::new));
+        }
+        let settled = self.ignoring_whitespace()?;
+        file.and_then(|file| settled.expanded(Some(file), reveals))
+            .or_else(|| settled.expanded(None, &Reveals::new()))
+            .map(Arc::new)
     }
 
     /// Each line of the new side of the patch is in the file.

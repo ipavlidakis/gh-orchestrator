@@ -5,6 +5,7 @@ use gh_presentation::{Lines, Link};
 use gpui::{ClipboardItem, ScrollDelta, TestAppContext, VisualTestContext, point, size};
 use pull_request_feature_core::{
     fixture::{self, base64},
+    native_diff::Toward,
     review::Side,
 };
 use serde_json::{Value, json};
@@ -343,7 +344,7 @@ fn a_deleted_file_copies_in_two_columns(cx: &mut TestAppContext) {
     let copied = |cx: &mut VisualTestContext| cx.read_from_clipboard().unwrap().text().unwrap();
     test.cx.update(|window, cx| {
         view.update(cx, |view, cx| {
-            view.set_split(true);
+            view.set_layout(true, false);
             let hit = pointer::Hit {
                 column: 1,
                 ..first()
@@ -386,4 +387,34 @@ fn a_scroll_over_a_card_moves_the_diff_and_cards_go_with_their_thread(cx: &mut T
     test.state.files_version += 1;
     test.sync();
     assert!(test.read(|view| view.files[0].slots.is_empty()));
+}
+
+#[gpui::test]
+fn opened_lines_at_the_top_stay_when_the_layout_changes(cx: &mut TestAppContext) {
+    let patches = [(PATH, "@@ -300 +300 @@\n-old\n+l300".to_owned())];
+    let mut test = Test::new(cx, &patches);
+    let gap = test.read(|view| match &view.files[0].body {
+        Body::Diff(diff, _) => diff.hunks[0].gap,
+        Body::Message(text) => panic!("{text}"),
+    });
+    test.state.expand_lines(PATH, gap, Toward::All);
+    for read in test.state.drain() {
+        if matches!(read.resource, Resource::FileText(..)) {
+            let text: String = (1..=400).map(|line| format!("l{line}\n")).collect();
+            test.state.complete(read, Ok(json!({ "text": text })));
+        }
+    }
+    test.sync();
+    test.view.update(test.cx, |view, cx| {
+        view.keep_place();
+        view.scroll_to(2_000., cx);
+    });
+    assert_eq!(test.read(|view| view.scroll), 2_000.);
+    for (split, hide_whitespace) in [(true, false), (false, true), (false, false)] {
+        test.view
+            .update(test.cx, |view, _| view.set_layout(split, hide_whitespace));
+        test.state.files_version += 1;
+        test.sync();
+        assert_eq!(test.read(|view| view.scroll), 2_000.);
+    }
 }

@@ -1,8 +1,16 @@
 use super::*;
-use crate::fixture::response;
+use crate::{fixture::response, native_diff::Gap};
 use serde_json::json;
 
 const PATH: &str = "Sources/Branches.swift";
+
+fn gap(index: usize) -> Gap {
+    Gap {
+        index,
+        start: 4 + index as u32 * 10,
+        size: 3,
+    }
+}
 
 fn files() -> State {
     let link = Link::parse("https://github.com/octo-labs/workbench/pull/42/files").unwrap();
@@ -24,8 +32,8 @@ fn read(state: &mut State) -> Option<Read> {
 #[test]
 fn one_read_opens_the_gap_and_the_next_press_needs_none() {
     let mut state = files();
-    state.expand_lines(PATH, 1, Toward::Start);
-    state.expand_lines(PATH, 1, Toward::Start);
+    state.expand_lines(PATH, gap(1), Toward::Start);
+    state.expand_lines(PATH, gap(1), Toward::Start);
     let first = read(&mut state).unwrap();
     assert_eq!(first.operation().1["path"], PATH);
     assert_eq!(state.drain().len(), 0);
@@ -35,7 +43,7 @@ fn one_read_opens_the_gap_and_the_next_press_needs_none() {
     assert!(expansion.text.is_some() && expansion.waiting.is_none());
     assert_eq!(expansion.reveals.len(), 1);
     let version = expansion.version;
-    state.expand_lines(PATH, 0, Toward::End);
+    state.expand_lines(PATH, gap(0), Toward::End);
     assert!(read(&mut state).is_none());
     assert_eq!(state.expansions[PATH].reveals.len(), 2);
     assert!(state.expansions[PATH].version > version);
@@ -59,11 +67,14 @@ fn a_reply_that_cannot_be_shown_stays_an_error_until_the_next_press() {
     ];
     let mut state = files();
     for (reply, message) in replies {
-        state.expand_lines(PATH, 1, Toward::Start);
+        state.expand_lines(PATH, gap(1), Toward::Start);
         let file = read(&mut state).unwrap();
         state.complete(file.clone(), Ok(reply));
         assert_eq!(state.errors[&file.resource], message);
         assert!(state.expansions[PATH].text.is_none());
-        assert_eq!(state.expansions[PATH].waiting, Some((1, Toward::Start)));
+        assert_eq!(
+            state.expansions[PATH].waiting,
+            Some((gap(1), Toward::Start))
+        );
     }
 }
