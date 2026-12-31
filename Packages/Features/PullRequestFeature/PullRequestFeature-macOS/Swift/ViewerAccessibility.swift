@@ -2,7 +2,7 @@ import AppKit
 import ObjectiveC
 
 /// AccessKit answers for the content view of a GPUI window and names only the elements that GPUI draws.
-/// This adds the AppKit views in the window: the comment cards and the file filter.
+/// This adds the AppKit views in the window, such as the file filter.
 @MainActor
 enum ViewerAccessibility {
     private static var extended: Set<ObjectIdentifier> = []

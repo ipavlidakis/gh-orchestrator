@@ -2,9 +2,7 @@
 use super::*;
 use crate::{commands::Commands, host::NativeHost};
 use gh_presentation::{Lines, Link};
-use gpui::{
-    ClipboardItem, RenderImage, ScrollDelta, TestAppContext, VisualTestContext, point, size,
-};
+use gpui::{ClipboardItem, ScrollDelta, TestAppContext, VisualTestContext, point, size};
 use pull_request_feature_core::{
     fixture::{self, base64},
     review::Side,
@@ -35,10 +33,7 @@ pub(crate) fn test_commands() -> Commands {
         relative_time: |_| String::new(),
         thread_title: str::to_owned,
         announce: |_| {},
-        cards: |_, _, _| {},
-        card: |_, _, _, _, _| None,
-        draw_card: |_, _, _, _| None,
-        drop_card: |_, _| {},
+        comment_html: |_| String::new(),
         copy_rich: None,
         text_services: None,
         frame: |content, _, _| content,
@@ -369,22 +364,26 @@ fn a_deleted_file_copies_in_two_columns(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn cards_scroll_the_code_and_go_away_with_the_last_thread(cx: &mut TestAppContext) {
+fn a_scroll_over_a_card_moves_the_diff_and_cards_go_with_their_thread(cx: &mut TestAppContext) {
     let mut test = Test::new(cx, &[(PATH, added(40, &"x".repeat(200)))]);
-    let id = test.read(|view| view.files[0].slots[0].id.clone());
-    test.view.update(test.cx, |view, cx| {
-        view.card_scroll(&id, (-90., 10.), cx);
-        assert_eq!((view.parsed[PATH].left, view.scroll), (90., 0.));
-        view.card_scroll(&id, (-5., -70.), cx);
-        assert_eq!((view.parsed[PATH].left, view.scroll), (90., 70.));
+    test.cx.run_until_parked();
+    let at = test.read(|view| {
+        let (_, y, _) = view.visible_slots(0., 600.).next().unwrap();
+        point(px(200.), px(y as f32 + 20.))
     });
-    // A picture stands for the native view, which only the real host can make.
-    test.view.update(test.cx, |view, _| {
-        let picture = Arc::new(RenderImage::new(Vec::new()));
-        view.cards.pictures.insert(id, picture);
-    });
+    for delta in [point(px(-90.), px(10.)), point(px(-5.), px(-70.))] {
+        test.cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(delta),
+            ..Default::default()
+        });
+    }
+    assert_eq!(
+        test.read(|view| (view.parsed[PATH].left, view.scroll)),
+        (90., 70.)
+    );
     test.state.file_threads.rows.clear();
     test.state.files_version += 1;
     test.sync();
-    assert!(test.read(|view| view.cards.pictures.is_empty()));
+    assert!(test.read(|view| view.files[0].slots.is_empty()));
 }

@@ -1,4 +1,4 @@
-use super::{handle, open_browser, state::Resource, update};
+use super::{handle, update};
 use crate::{platform, sync_settings_visibility};
 use gh_design_system::{TextFieldHandle, TextFieldModel};
 use gpui::{App, Context, Window};
@@ -80,26 +80,12 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             update(id, cx, pull_request_feature_ui::Viewer::refresh);
             return;
         }
-        if let Ok(Some(diff)) = window.update(cx, |viewer, _, _| viewer.native_diff.clone()) {
-            match (kind, value["id"].as_str(), value["y"].as_f64()) {
-                ("card-resized", Some(card), _) => {
-                    diff.update(cx, |diff, cx| diff.card_resized(card, cx));
-                    return;
-                }
-                ("card-scroll", Some(card), Some(y)) => {
-                    let x = value["x"].as_f64().unwrap_or_default();
-                    diff.update(cx, |diff, cx| diff.card_scroll(card, (x, y), cx));
-                    return;
-                }
-                _ => {}
-            }
-        }
         if section == -3 {
             super::review_flow::sheet_action(composition, id, generation, &value, cx);
             return;
         }
         // The delete alert answers for the window, not for a revision of the diff.
-        if section == -1 && kind == "delete-comment" {
+        if section == -1 && matches!(kind, "delete-comment" | "remove-inline-annotation") {
             super::review_flow::document_action(composition, id, kind, &value, cx);
             return;
         }
@@ -127,24 +113,6 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
             return;
         }
         match kind {
-            "reply" | "resolve" | "delete-comment" if section == 1 => {
-                super::review_flow::document_action(composition, id, kind, &value, cx);
-            }
-            "remove-inline-annotation" if section == 1 => {
-                super::review_flow::document_action(composition, id, kind, &value, cx);
-            }
-            "browser" => {
-                if let Some(url) = value["url"].as_str() {
-                    open_browser(composition, url, cx);
-                }
-            }
-            "file-replies" => {
-                if let Some(thread) = value["id"].as_str() {
-                    update(id, cx, |viewer| {
-                        viewer.state.next(Resource::FileReplies(thread.to_owned()));
-                    });
-                }
-            }
             "file-search" if section == -2 => {
                 if let Some(query) = value["query"].as_str() {
                     window

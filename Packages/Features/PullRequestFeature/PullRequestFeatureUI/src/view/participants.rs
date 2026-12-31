@@ -7,6 +7,7 @@ use crate::review::{LifecycleChange, Phase, Target};
 use gh_backend::public_pictures::{NoPicture, Picture};
 use gh_design_system::{icon, label, row_control, typography};
 use gpui::{Image, ImageFormat, PromptButton, PromptLevel};
+use pull_request_feature_core::document;
 use std::sync::Arc;
 
 const AVATAR: f32 = 26.;
@@ -56,6 +57,10 @@ impl Viewer {
         let comments = replies.flat_map(|list| &list.rows);
         let threads = state.threads.rows.iter().chain(&state.file_threads.rows);
         let first = threads.flat_map(|thread| &thread.comments.nodes);
+        // A comment that waits for its review has the face of the signed in person.
+        let waiting = state.inline_review_annotations().iter();
+        let waiting =
+            waiting.filter_map(|annotation| document::pending(state, annotation).avatar_url);
         let addresses: Vec<_> = summary
             .chain(rows.filter_map(|row| row.author.as_ref()))
             .chain(
@@ -64,6 +69,7 @@ impl Viewer {
                     .filter_map(|comment| comment.author.as_ref()),
             )
             .filter_map(|author| author.avatar_url.clone())
+            .chain(waiting)
             .collect();
         self.ask_pictures(addresses);
     }

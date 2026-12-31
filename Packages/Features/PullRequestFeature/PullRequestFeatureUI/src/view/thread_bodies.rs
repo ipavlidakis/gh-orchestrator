@@ -29,6 +29,8 @@ impl ThreadBodies {
         let menu = commands(cx).show_menu;
         let open = Rc::new(|url: &str, cx: &mut App| match url.strip_prefix(BROWSER) {
             Some(url) => super::open_browser(url, cx),
+            // A link in a card of macOS goes to the browser.
+            None if !commands(cx).native_host.drawn => super::open_browser(url, cx),
             None => crate::commands::open_link(url, cx),
         });
         let (pictures, shots) = (self.pictures.clone(), self.shots.clone());

@@ -46,6 +46,7 @@
 - 2026-12-28: The owner decided that the native diff replaces the web view in Files changed, and that the app does not ship both. This extends the approval of `rune-highlights` and its helper crates `procwatch` and `rune-unicode`, at the same revision, to the shipped app. The web diff leaves the app after comments, drafts, selection with copy, side by side, links and VoiceOver work in the native view. Line wrap is dropped.
 - 2026-12-28: The comment cards of the native diff stay AppKit views. A GPUI build can show an AppKit view one or two frames before the code around it, so GPUI draws a picture of each visible card while the document moves, and shows the view again 150 ms after the last movement. The picture is part of the frame of the code.
 - 2026-12-28: The owner tested the native diff and asked for it as the only view. The menu item that changed the view, "Wrap lines" and the build switch are removed. The diff settings menu has "Unified diff", "Split diff" and "Manage viewed on GitHub".
+- 2026-12-31: The owner approved for release 0.9.15 that the comment cards of Files changed show GitHub's formatted comment on macOS. GPUI draws them on every system, as on Linux and Windows. This replaces the AppKit cards and their pictures of 2026-12-28.
 
 ## Starting point before the redesign
 

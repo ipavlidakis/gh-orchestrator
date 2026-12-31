@@ -62,6 +62,7 @@ pub(super) fn answers(state: &State, writes: Writes, viewer: u64) -> Answers {
             let menu = CommentMenu {
                 url,
                 can_delete,
+                permalink: false,
                 deleting: state.is_deleting(id),
                 unconfirmed: state.writes.phase() == Some(crate::review::Phase::Uncertain),
             };

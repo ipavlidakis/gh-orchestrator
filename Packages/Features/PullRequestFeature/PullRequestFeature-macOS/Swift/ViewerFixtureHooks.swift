@@ -108,8 +108,7 @@ private func fixtureDescribe(_ element: Any, depth: Int) {
     for child in node.accessibilityChildren() ?? [] { fixtureDescribe(child, depth: depth + 1) }
 }
 
-/// Drives review controls: `menu <comment>`, `delete <comment>`,
-/// `key tab|back-tab|space|return|down`, `accessibility`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
+/// Drives review controls: `key tab|back-tab|space|return|down`, `accessibility`, `command-r`, `backstage`, `discard` and `sheet-key submit|tab|escape`.
 @_cdecl("gh_viewer_fixture_review")
 func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
     MainActor.assumeIsolated {
@@ -126,7 +125,6 @@ func ghViewerFixtureReview(_ id: UInt64, _ command: UnsafePointer<CChar>) {
         }
         let parts = String(cString: command).split(separator: " ", maxSplits: 1).map(String.init)
         let value = parts.count == 2 ? parts[1] : ""
-        ViewerNativeCards.of(id).fixture(parts[0], value)
         switch parts[0] {
         case "discard": (mount.reviewSheet as? ViewerFinishReviewSheet)?.fixtureDiscard()
         case "sheet-key":
@@ -215,9 +213,6 @@ func ghViewerFixtureReport(_ root: UnsafeMutableRawPointer) {
             }
             if let footer = mount.fileFooter, !footer.isHidden {
                 try? FileHandle.standardError.write(contentsOf: Data((footer.fixtureReport + "\n").utf8))
-            }
-            for line in ViewerNativeCards.of(mount.id).fixtureAccessibility {
-                try? FileHandle.standardError.write(contentsOf: Data((line + "\n").utf8))
             }
         }
     }

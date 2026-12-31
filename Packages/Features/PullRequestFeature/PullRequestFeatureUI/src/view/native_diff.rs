@@ -355,7 +355,6 @@ impl NativeDiff {
             self.scroll = scroll;
             self.pointer.hover = None;
             cx.notify();
-            self.cards_move(cx);
         }
         self.report_visible_file(cx);
     }

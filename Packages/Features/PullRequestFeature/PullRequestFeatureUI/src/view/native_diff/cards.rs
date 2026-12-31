@@ -1,32 +1,20 @@
-//! The comment cards of the diff. AppKit draws a card, and GPUI places it between two lines.
-//! Without a document renderer, GPUI draws the card too.
+//! The comment cards of the diff. Each one stands between two lines.
 mod drawn;
 mod folds;
 
 use super::{Body, File, HEADER, INSET, MESSAGE, NativeDiff};
 use crate::commands::commands;
 use crate::view::answers::answers;
+use crate::view::conversation_native::CommentMenu;
 use folds::Fold;
 pub(super) use folds::Jump;
-use gpui::{
-    Bounds, Context, Focusable, NativeView, Pixels, RenderImage, SharedString, Task, Window, div,
-    fill, img, point, prelude::*, px, size,
-};
+use gpui::{Bounds, Context, Pixels, SharedString, Window, fill, point, px, size};
 use pull_request_feature_core::{document, native_diff::LINE_HEIGHT, review::Side, state::State};
 use serde_json::Value;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    ops::Range,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeMap, ops::Range};
 
 /// The height of a card that no measurement knows yet.
 const EXPECTED: f32 = 180.;
-/// The time without movement before the views replace the pictures.
-const REST: Duration = Duration::from_millis(150);
-/// Cards outside the view that one frame may build.
-const AHEAD: usize = 2;
 
 /// The space for one card in a file body.
 pub(super) struct Slot {
@@ -53,16 +41,6 @@ pub(super) struct Cards {
     anchors: BTreeMap<String, Vec<Anchor>>,
     contents: BTreeMap<SharedString, Value>,
     heights: BTreeMap<SharedString, f32>,
-    /// Cards with a height for older contents or another width.
-    stale: BTreeSet<SharedString>,
-    /// The views, and whether they show that the line is not in the diff.
-    views: BTreeMap<SharedString, (NativeView, bool)>,
-    /// Pictures of the cards while the document moves. AppKit and Metal can show a change in
-    /// different frames, but a picture is part of the same frame as the code.
-    pub pictures: BTreeMap<SharedString, Arc<RenderImage>>,
-    moving: Option<Task<()>>,
-    /// The width of the view that the heights belong to.
-    pub width: f32,
     drawn: drawn::Drawn,
     folds: BTreeMap<SharedString, Fold>,
     /// The comment that a jump goes to, until its card is here.
@@ -174,11 +152,6 @@ impl Cards {
         slots
     }
 
-    /// Measures a card again in the next frame.
-    pub fn resized(&mut self, id: &str) {
-        self.stale.insert(SharedString::from(id));
-    }
-
     pub fn name(&self, id: &str) -> String {
         let card = self.contents.get(id);
         card.map_or("", |card| card["label"].as_str().unwrap_or_default())
@@ -214,13 +187,12 @@ impl NativeDiff {
             placed.entry(text("path")).or_default().push(row);
         }
         self.cards.fold(&mut contents, &placed);
-        if host.drawn {
-            self.cards.drawn.sync(state, &contents, cx);
-            let answers = answers(state, self.writes, self.viewer);
-            self.cards.drawn.bodies.answer(answers, cx);
-        } else {
-            (host.cards)(self.viewer, state.file_document, &contents);
+        self.cards.drawn.sync(state, &contents, cx);
+        let mut answers = answers(state, self.writes, self.viewer);
+        if !host.drawn {
+            link_times(&contents, &mut answers.menus);
         }
+        self.cards.drawn.bodies.answer(answers, cx);
         let mut rows = BTreeMap::new();
         for card in contents.as_array().into_iter().flatten() {
             if let Some(id) = card["id"].as_str() {
@@ -228,12 +200,9 @@ impl NativeDiff {
             }
         }
         let cards = &mut self.cards;
+        // The height of a folded card says nothing about the open one.
         for (id, card) in &rows {
             let old = cards.contents.get(id);
-            if old != Some(card) {
-                cards.stale.insert(id.clone());
-            }
-            // The height of a folded card says nothing about the open one.
             if old.is_some_and(|old| old["expanded"] != card["expanded"]) {
                 cards.heights.remove(id);
             }
@@ -242,58 +211,27 @@ impl NativeDiff {
         cards
             .heights
             .retain(|id, _| cards.contents.contains_key(id));
-        cards.stale.retain(|id| cards.contents.contains_key(id));
         cards.anchors = placed;
     }
 
-    /// Shows pictures of the cards until the document rests.
-    pub(super) fn cards_move(&mut self, cx: &mut Context<Self>) {
-        if self.cards.contents.is_empty() {
-            return;
-        }
-        self.cards.moving = Some(cx.spawn(async |view, cx| {
-            cx.background_executor().timer(REST).await;
-            let _ = view.update(cx, |view, cx| {
-                view.cards.moving = None;
-                cx.notify();
-            });
-        }));
-    }
-
-    fn draw_pictures(&mut self, height: f64, window: &mut Window, cx: &mut Context<Self>) {
-        let mut pictures = std::mem::take(&mut self.cards.pictures);
-        let mut current = BTreeMap::new();
-        if self.cards.moving.is_some() {
-            let host = commands(cx).native_host;
-            for (index, _, slot) in self.visible_slots(0., height) {
-                let size = [self.card_columns(index, slot.column).1, slot.height];
-                let picture = pictures.remove(&slot.id).or_else(|| {
-                    (host.draw_card)(self.viewer, &slot.id, size, window.scale_factor())
-                });
-                if let Some(picture) = picture {
-                    current.insert(slot.id.clone(), picture);
-                }
+    /// The height that a card took in the last layout.
+    fn card_measured(&mut self, id: SharedString, height: f32, cx: &mut Context<Self>) {
+        // A card that is first measured with its end in view keeps its end there, so the
+        // code below it does not move after a jump into the middle of a file.
+        let top = self.file_at(self.scroll).map(|index| {
+            let place = self.scroll - self.tops[index];
+            self.files[index].place(place)
+        });
+        let expected = self.cards.height(&id);
+        let entered = !self.cards.heights.contains_key(&id)
+            && matches!(&top, Some(Place::Card(card, offset)) if *card == id && *offset > 0.);
+        if self.cards.heights.insert(id, height) != Some(height) {
+            self.arrange(|_| {});
+            if entered {
+                self.scroll = (self.scroll + f64::from(height - expected)).max(0.);
             }
+            cx.notify();
         }
-        for picture in pictures.into_values() {
-            let _ = window.drop_image(picture);
-        }
-        self.cards.pictures = current;
-    }
-
-    /// Moves the document, or the code below the card, for a scroll on a card.
-    pub fn card_scroll(&mut self, id: &str, (x, y): (f64, f64), cx: &mut Context<Self>) {
-        let has = |file: &File| file.slots.iter().any(|slot| slot.id == id);
-        if x.abs() <= y.abs() {
-            self.scroll_to(self.scroll - y, cx);
-        } else if let Some(index) = self.files.iter().position(has) {
-            self.pan(index, x as f32, cx);
-        }
-    }
-
-    pub fn card_resized(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.cards.resized(id);
-        cx.notify();
     }
 
     /// Calls for each part of a file body in a range of the view, with the position of its
@@ -353,65 +291,6 @@ impl NativeDiff {
         (left, content.min((view / 2.).max(480.)).floor())
     }
 
-    /// Builds and measures the cards in and near the view, and releases distant ones.
-    fn mount_cards(&mut self, height: f64, window: &mut Window, cx: &mut Context<Self>) {
-        let width = f32::from(self.bounds.size.width);
-        if self.cards.width != width {
-            self.cards.width = width;
-            self.cards.stale.extend(self.cards.contents.keys().cloned());
-        }
-        let host = commands(cx).native_host;
-        let (mut ahead, mut near, mut wanted) = (0, BTreeSet::new(), Vec::new());
-        for (index, y, slot) in self.visible_slots(-2. * height, 3. * height) {
-            near.insert(slot.id.clone());
-            let visible = y < height && y + f64::from(slot.height) > 0.;
-            let ready = !self.cards.stale.contains(&slot.id)
-                && self
-                    .cards
-                    .views
-                    .get(&slot.id)
-                    .is_some_and(|view| view.1 == slot.file_level);
-            if !ready && (visible || y > -height && y < 2. * height) {
-                ahead += usize::from(!visible);
-                if visible || ahead <= AHEAD {
-                    let width = self.card_columns(index, slot.column).1;
-                    wanted.push((slot.id.clone(), slot.file_level, width));
-                }
-            }
-        }
-        self.cards.views.retain(|id, _| {
-            let keep = near.contains(id);
-            if !keep {
-                (host.drop_card)(self.viewer, id);
-            }
-            keep
-        });
-        if wanted.is_empty() {
-            return;
-        }
-        let mut built = false;
-        for (id, file_level, width) in wanted {
-            let mut view = self.cards.views.remove(&id).map(|(view, _)| view);
-            let card = (self.viewer, id.as_ref(), file_level);
-            // A card that the host cannot build keeps its space until another frame.
-            self.cards.stale.remove(&id);
-            self.cards.pictures.remove(&id);
-            if let Some(height) = (host.card)(card, width, &mut view, window, cx) {
-                self.cards.heights.insert(id.clone(), height);
-                built = true;
-            }
-            if let Some(view) = view {
-                self.cards.views.insert(id, (view, file_level));
-            }
-        }
-        if !built {
-            return;
-        }
-        self.arrange(|_| {});
-        // The new heights can bring other cards near.
-        cx.defer_in(window, |_, _, cx| cx.notify());
-    }
-
     pub(super) fn paint_slots(&self, bounds: Bounds<Pixels>, window: &mut Window) {
         let width = bounds.size.width - INSET * 2.;
         for (_, y, slot) in self.visible_slots(0., f64::from(bounds.size.height)) {
@@ -420,46 +299,16 @@ impl NativeDiff {
             window.paint_quad(fill(space, self.theme.slot));
         }
     }
+}
 
-    /// The visible cards and their files, at positions in the view.
-    pub(super) fn cards(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<(usize, gpui::AnyElement)> {
-        let height = f64::from(self.bounds.size.height);
-        if height == 0. {
-            return Vec::new();
+/// The time of a comment in a card of macOS opens it on GitHub.
+fn link_times(cards: &Value, menus: &mut BTreeMap<String, CommentMenu>) {
+    let cards = cards.as_array().into_iter().flatten();
+    let comments = cards.flat_map(|card| card["comments"].as_array().into_iter().flatten());
+    for comment in comments {
+        if let Some(menu) = comment["id"].as_str().and_then(|id| menus.get_mut(id)) {
+            menu.permalink = true;
         }
-        if commands(cx).native_host.drawn {
-            return self.drawn_cards(height, window, cx);
-        }
-        self.mount_cards(height, window, cx);
-        self.draw_pictures(height, window, cx);
-        self.visible_slots(0., height)
-            .filter_map(|(index, y, slot)| {
-                let view = self.cards.views.get(&slot.id)?.0.clone();
-                let (left, width) = self.card_columns(index, slot.column);
-                let place = div()
-                    .absolute()
-                    .left(px(left))
-                    .top(px(y as f32))
-                    .w(px(width))
-                    .h(px(slot.height));
-                let picture = self.cards.pictures.get(&slot.id).map(|picture| {
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .bg(self.theme.slot)
-                        .child(img(picture.clone()).size_full())
-                });
-                // Tab goes to the card, and the card gives the focus to its first control.
-                let focus = view.focus_handle(cx).tab_stop(true);
-                let view = view.into_element().track_focus(&focus);
-                let card = place.child(view).children(picture);
-                Some((index, card.into_any_element()))
-            })
-            .collect()
     }
 }
 
