@@ -53,9 +53,10 @@ pub fn status_card_event(id: u64, kind: &str, value: &str, cx: &mut App) {
             let action = crate::commands::handle(id, cx)
                 .and_then(|handle| handle.read(cx).ok())
                 .filter(|view| view.state.writes.phase().is_none())
-                .and_then(|view| status_action(&view.state, view.merge.method, view.merge.bypass))
+                .into_iter()
+                .flat_map(|view| status_action(&view.state, view.merge.method, view.merge.bypass))
                 // The document can still show the action of an earlier state.
-                .filter(|action| action.title() == value);
+                .find(|action| action.title() == value);
             match action {
                 Some(StatusAction::Merge(_, Some(request))) => {
                     update(id, cx, |view| view.state.open_merge(request));

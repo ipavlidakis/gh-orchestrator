@@ -76,6 +76,34 @@ fn every_status_offers_only_the_action_that_the_merge_status_section_allows() {
 }
 
 #[test]
+fn a_draft_with_conflicts_can_also_be_marked_ready() {
+    let read_only = json!({"viewerPermission":"READ"});
+    #[rustfmt::skip]
+    let cases = [
+        (json!({"isDraft":true, "viewerDidAuthor":true}), Some("Ready for review")),
+        (json!({"isDraft":true, "viewerDidAuthor":false, "repository":read_only}), None),
+        (json!({"isDraft":false, "viewerDidAuthor":true}), None),
+    ];
+    for (mut overrides, second) in cases {
+        overrides["mergeable"] = "CONFLICTING".into();
+        let card = status(&plain(overrides.clone()), None, false);
+        assert_eq!(card["action"]["title"], "Resolve conflicts", "{overrides}");
+        assert_eq!(card["second"]["title"].as_str(), second, "{overrides}");
+        assert_eq!(card["second"]["enabled"] == true, second.is_some());
+        assert_eq!(
+            card["reason"],
+            "Resolve the merge conflicts before this can merge."
+        );
+        assert_eq!(
+            card["link"]["url"],
+            "https://github.com/octo-labs/workbench/pull/42/conflicts"
+        );
+    }
+    let card = status(&plain(json!({})), None, false);
+    assert!(card["second"].is_null() && card["link"].is_null());
+}
+
+#[test]
 fn the_card_follows_the_chosen_method_and_the_bypass_choice() {
     let ready = plain(json!({}));
     let card = status(&ready, Some(MergeMethod::Rebase), true);

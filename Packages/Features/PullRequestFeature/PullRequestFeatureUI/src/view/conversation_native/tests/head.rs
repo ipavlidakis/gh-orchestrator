@@ -128,3 +128,29 @@ fn the_action_of_the_status_card_is_a_button(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(opened.borrow().as_slice(), ["action:Squash and merge"]);
 }
+
+#[gpui::test]
+fn the_conflicts_link_and_both_buttons_take_tab_in_order(cx: &mut TestAppContext) {
+    let (view, opened, cx) = open("<p>x</p>", cx);
+    let page = "https://e.test/pull/42/conflicts";
+    let mut source = head();
+    if let Some(head) = &mut source.head {
+        head.status["reason"] = "Resolve the merge conflicts before this can merge.".into();
+        head.status["link"] = json!({"words":"merge conflicts", "url":page});
+        head.status["action"] = json!({"title":"Resolve conflicts","enabled":true});
+        head.status["second"] = json!({"title":"Ready for review","enabled":true});
+    }
+    view.update(cx, |view, cx| view.set_sources(&[source], cx));
+    let stops = view.read_with(cx, |view, _| {
+        let urls = view.stops().into_iter().filter_map(|stop| view.url(stop));
+        urls.map(|url| url.to_string()).collect::<Vec<_>>()
+    });
+    let at = stops.iter().position(|url| url == page).expect("the link");
+    assert_eq!(
+        stops[at + 1..at + 3],
+        ["action:Resolve conflicts", "action:Ready for review"]
+    );
+    view.update(cx, |view, cx| view.follow(0, page, cx));
+    cx.run_until_parked();
+    assert_eq!(opened.borrow().as_slice(), [format!("browser:{page}")]);
+}

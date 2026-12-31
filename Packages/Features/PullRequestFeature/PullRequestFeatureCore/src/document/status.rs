@@ -9,7 +9,7 @@ use gh_models::checks::CheckStatus;
 use gh_presentation::Section;
 use serde_json::{Value, json};
 
-/// The one action the card offers. The Merge status section has the others.
+/// An action of the card. The Merge status section has the others.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StatusAction {
     /// The request is absent while GitHub would refuse the merge.
@@ -27,12 +27,28 @@ impl StatusAction {
     }
 }
 
-/// `chosen` and `bypass` are the choices the viewer made in the Merge status section.
+/// The buttons of the card, in their order: one at most, but a draft with
+/// conflicts can also be marked ready. `chosen` and `bypass` are the choices the
+/// viewer made in the Merge status section.
 pub fn status_action(
     state: &State,
     chosen: Option<MergeMethod>,
     bypass: bool,
-) -> Option<StatusAction> {
+) -> Vec<StatusAction> {
+    let first = first_action(state, chosen, bypass);
+    let draft = state
+        .summary
+        .as_ref()
+        .is_some_and(|summary| summary.is_draft);
+    let ready = LifecycleChange::ReadyForReview;
+    let ready = (state.merge_status() == MergeStatus::Conflicts
+        && draft
+        && state.lifecycle_changes().contains(&ready))
+    .then_some(StatusAction::Lifecycle(ready));
+    first.into_iter().chain(ready).collect()
+}
+
+fn first_action(state: &State, chosen: Option<MergeMethod>, bypass: bool) -> Option<StatusAction> {
     let summary = state.summary.as_ref()?;
     let lifecycle = |change| {
         let allowed = state.lifecycle_changes().contains(&change);
@@ -85,7 +101,7 @@ fn reason(state: &State, status: MergeStatus) -> String {
         return "Auto-merge is on. GitHub merges when the requirements are met.".into();
     }
     match status {
-        MergeStatus::Conflicts => format!("Resolve the conflicts with {base} before you merge."),
+        MergeStatus::Conflicts => "Resolve the merge conflicts before this can merge.".into(),
         MergeStatus::Merged => format!("This pull request was merged into {base}."),
         MergeStatus::Ready
             if summary.is_some_and(|summary| summary.is_merge_queue_enabled == Some(true)) =>
@@ -267,8 +283,9 @@ pub fn status(state: &State, chosen: Option<MergeMethod>, bypass: bool) -> Value
     };
     let scheduled = summary.auto_merge_request.is_some();
     let status = state.merge_status();
-    let action = status_action(state, chosen, bypass).map(|action| {
-        let idle = state.writes.phase().is_none();
+    let idle = state.writes.phase().is_none();
+    let mut actions = status_action(state, chosen, bypass).into_iter();
+    let action = actions.next().map(|action| {
         let (enabled, methods) = match &action {
             StatusAction::Merge(_, request) => (
                 idle && request.is_some(),
@@ -290,6 +307,14 @@ pub fn status(state: &State, chosen: Option<MergeMethod>, bypass: bool) -> Value
             "browser":matches!(action, StatusAction::Browser(..)),
         })
     });
+    let second = actions
+        .next()
+        .map(|action| json!({"title":action.title(), "enabled":idle}));
+    // The words of the reason that open the page of the conflicts.
+    let link = (status == MergeStatus::Conflicts).then(|| {
+        let url = state.link.canonical_url(Section::Conversation);
+        json!({"words":"merge conflicts", "url":format!("{url}/conflicts")})
+    });
     let (symbol, tint) = match status {
         MergeStatus::Ready => ("ready", "success"),
         MergeStatus::Blocked => ("blocked", "warning"),
@@ -301,7 +326,7 @@ pub fn status(state: &State, chosen: Option<MergeMethod>, bypass: bool) -> Value
     };
     json!({
         "symbol":symbol, "tint":tint, "title":status.label(), "reason":reason(state, status),
-        "action":action,
+        "action":action, "second":second, "link":link,
         "tiles":[checks_tile(state), comments_tile(state), approvals_tile(state)],
     })
 }
