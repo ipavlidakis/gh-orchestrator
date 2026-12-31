@@ -204,6 +204,40 @@ pub fn ask_delete(id: u64, comment: &str) {
     }
 }
 
+pub fn look_up(window: &impl HasWindowHandle, text: &str, [x, y]: [f32; 2]) {
+    if let Ok(text) = CString::new(text) {
+        unsafe { gh_viewer_look_up(view(window), text.as_ptr(), x.into(), y.into()) };
+    }
+}
+
+pub fn share(window: &impl HasWindowHandle, text: &str, [x, y]: [f32; 2]) {
+    if let Ok(text) = CString::new(text) {
+        unsafe { gh_viewer_share(view(window), text.as_ptr(), x.into(), y.into()) };
+    }
+}
+
+pub fn speak(text: &str) {
+    if let Ok(text) = CString::new(text) {
+        unsafe { gh_viewer_speak(text.as_ptr()) };
+    }
+}
+
+pub fn stop_speaking() {
+    unsafe { gh_viewer_stop_speaking() };
+}
+
+pub fn speaking() -> bool {
+    unsafe { gh_viewer_speaking() }
+}
+
+unsafe extern "C" {
+    fn gh_viewer_look_up(view: *mut c_void, text: *const c_char, x: f64, y: f64);
+    fn gh_viewer_share(view: *mut c_void, text: *const c_char, x: f64, y: f64);
+    fn gh_viewer_speak(text: *const c_char);
+    fn gh_viewer_stop_speaking();
+    fn gh_viewer_speaking() -> bool;
+}
+
 pub fn layout_file_footer(id: u64, [x, y, width, height]: [f64; 4], value: &str) {
     if let Ok(payload) = CString::new(value) {
         unsafe { gh_viewer_layout_footer(id, x, y, width, height, payload.as_ptr()) };

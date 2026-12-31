@@ -2,7 +2,7 @@
 
 use gh_platform_macos::viewer as native;
 use gpui::{Bounds, Pixels};
-use pull_request_feature_ui::host::NativeHost;
+use pull_request_feature_ui::host::{NativeHost, TextServices};
 
 pub use native::{digest, focus_native, install, retire};
 #[cfg(feature = "render-fixture")]
@@ -45,6 +45,13 @@ pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
         // The composition sets this: the drawn views ask it, and the web page does not.
         load_image: |_, _| {},
         copy_rich: Some(gh_platform_macos::copy_rich),
+        text_services: Some(TextServices {
+            look_up: native::look_up,
+            share: native::share,
+            speak: native::speak,
+            stop_speaking: native::stop_speaking,
+            speaking: native::speaking,
+        }),
         frame: |content, _, _| content,
         cards: |id, generation, value| native::cards(id, generation, &value.to_string()),
         card,

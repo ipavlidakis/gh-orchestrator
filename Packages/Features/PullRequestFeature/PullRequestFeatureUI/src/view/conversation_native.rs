@@ -18,6 +18,7 @@ mod select;
 mod slots;
 mod tasks;
 mod text;
+mod text_menu;
 mod update;
 
 #[cfg(test)]
@@ -32,10 +33,9 @@ use super::pictures::{Pictures, Shots};
 use crate::commands::ShowMenu;
 use crate::view::scroll_bar::ScrollBar;
 use gh_design_system::{BackTab, Copy, Palette, Press, SelectAll, Tab};
-use gh_presentation::menu::{Menu, MenuEntry, MenuItem};
 use gpui::{
-    App, Bounds, Context, CursorStyle, DispatchPhase, FocusHandle, ListAlignment, ListState,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Window, canvas, div, prelude::*, px, size,
+    App, Context, CursorStyle, DispatchPhase, FocusHandle, ListAlignment, ListState, MouseButton,
+    MouseMoveEvent, Window, canvas, div, prelude::*, px,
 };
 use model::{Body, Shows, row::CARD};
 use render::Marks;
@@ -330,34 +330,6 @@ impl ConversationView {
         } else if let Some(url) = self.url((card, text, link)) {
             self.follow_key(card, &url, window, cx);
         }
-    }
-
-    /// The menu of a right click, which copies the selection.
-    fn context_menu(
-        &mut self,
-        event: &MouseDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        window.focus(&self.focus, cx);
-        let model = Menu {
-            title: "Selection".into(),
-            entries: vec![MenuEntry::Item(MenuItem {
-                id: "copy".into(),
-                title: "Copy".into(),
-                checked: false,
-                enabled: self.selected_text().is_some(),
-                shortcut: None,
-            })],
-        };
-        let view = cx.weak_entity();
-        let complete = move |choice: Option<String>, cx: &mut App| {
-            if choice.as_deref() == Some("copy") {
-                view.update(cx, |view, cx| view.write_selection(cx)).ok();
-            }
-        };
-        let anchor = Bounds::new(event.position, size(px(0.), px(0.)));
-        (self.menu)(&model, anchor, window, Box::new(complete), cx);
     }
 
     fn write_selection(&self, cx: &mut App) {
