@@ -55,8 +55,8 @@ fn the_dialog_keeps_the_draft_until_github_has_the_title(cx: &mut TestAppContext
     state.select_section(Section::Conversation);
     state.summary.as_mut().unwrap().viewer_can_update = Some(true);
     let window = cx.add_window(|_, cx| {
-        let [focus, document, footer] = [(); 3].map(|()| cx.focus_handle());
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [(); 2].map(|()| cx.focus_handle());
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.update(|cx| cx.set_global(Shown(window)));
     let view = window.root(cx).unwrap();

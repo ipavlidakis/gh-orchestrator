@@ -27,9 +27,8 @@ fn every_section_draws_without_the_native_services(cx: &mut TestAppContext) {
     let mut state = State::new(link);
     answer(&mut state, "h1", None);
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let focus = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        let [focus, document, footer] = focus;
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(820.)));
     for section in [
@@ -55,7 +54,6 @@ fn every_section_draws_without_the_native_services(cx: &mut TestAppContext) {
         let expected = "head summary issue-99 review-7 thread-root issue-1";
         assert_eq!(ids.join(" "), expected);
         assert!(viewer.conversation_view.is_some());
-        assert!(viewer.conversation_sent.is_none(), "no document was sent");
     });
 }
 
@@ -71,8 +69,8 @@ fn drawn_names(host: crate::host::NativeHost, cx: &mut TestAppContext) -> String
     let mut state = State::new(link);
     answer(&mut state, "h1", None);
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, host)
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, host)
     });
     cx.simulate_resize(size(px(1180.), px(2000.)));
     cx.simulate_accessibility_activation();
@@ -149,8 +147,8 @@ fn a_failed_read_is_a_named_status(cx: &mut TestAppContext) {
         .errors
         .insert(Resource::Threads, "The rate limit is reached.".into());
     let (_, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_accessibility_activation();
     cx.run_until_parked();
@@ -176,8 +174,8 @@ fn a_reviewer_read_without_its_scope_says_so(cx: &mut TestAppContext) {
         "GitHub CLI cannot read teams.".into(),
     );
     let (_, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(820.)));
     cx.simulate_accessibility_activation();
@@ -202,8 +200,8 @@ fn a_failed_first_read_offers_only_to_try_again(cx: &mut TestAppContext) {
             .insert(resource, "Could not reach GitHub.".into());
     }
     let (_, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(820.)));
     cx.simulate_accessibility_activation();
@@ -229,8 +227,8 @@ fn a_thread_is_drawn_at_its_line_and_in_comments(cx: &mut TestAppContext) {
     );
     answer(&mut state, "h1", Some(&[patch]));
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(1000.)));
     cx.simulate_accessibility_activation();
@@ -288,8 +286,8 @@ fn merge_cards(host: crate::host::NativeHost, cx: &mut TestAppContext) -> Vec<St
         .unwrap(),
     );
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, host)
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, host)
     });
     cx.simulate_resize(size(px(1180.), px(2000.)));
     cx.simulate_accessibility_activation();
@@ -377,8 +375,8 @@ fn each_picture_of_the_drawn_views_is_asked_once(cx: &mut TestAppContext) {
         row.author = Some(actor("writer"));
     }
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, host)
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, host)
     });
     cx.run_until_parked();
     viewer.update(cx, |_, cx| cx.notify());
@@ -420,8 +418,8 @@ fn the_drawn_tree_filters_by_text_and_by_extension(cx: &mut TestAppContext) {
     state.select_section(Section::Files);
     answer(&mut state, "h1", None);
     let (viewer, cx) = cx.add_window_view(|_, cx| {
-        let [focus, document, footer] = [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()];
-        Viewer::new(1, state, focus, document, footer, drawn_host())
+        let [focus, footer] = [cx.focus_handle(), cx.focus_handle()];
+        Viewer::new(1, state, focus, footer, drawn_host())
     });
     cx.simulate_resize(size(px(1180.), px(820.)));
     cx.simulate_accessibility_activation();

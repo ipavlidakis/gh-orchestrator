@@ -1,6 +1,5 @@
 import AppKit
 import CryptoKit
-import WebKit
 
 typealias ViewerCallback = @convention(c) (UInt64, Int32, UInt64, UnsafePointer<CChar>) -> Void
 
@@ -18,16 +17,13 @@ func ghViewerAnnounce(_ message: UnsafePointer<CChar>) {
     }
 }
 
-/// AppKit owns the native mounting surface. Each document belongs to a single
-/// Rust window and revision and receives only presentation data.
+/// The AppKit views of one viewer window: the file footer, the sheets and the toolbar glass.
 @MainActor
 final class ViewerMount {
     static var mounts: [UInt64: ViewerMount] = [:]
     let id: UInt64
     weak var root: NSView?
     let callback: ViewerCallback
-    var documents: [Int32: ViewerDocument] = [:]
-    var visible: Int32 = -1
     var fileFooter: ViewerFileFooter?
     var reviewSheet: (any ViewerSheet)?
     var footerEpoch: UInt64 = 0
@@ -64,7 +60,7 @@ final class ViewerMount {
             guard let self, let window = self.root?.window, let target = event.window,
                   target === window || target === window.attachedSheet else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            // Handled before the web view and the text fields see it, also in a sheet of this window.
+            // Handled before the text fields see it, also in a sheet of this window.
             if modifiers == .command, event.charactersIgnoringModifiers == "r" {
                 if !event.isARepeat { self.emit(["kind": "refresh"], section: -1, generation: 0) }
                 return nil
@@ -84,11 +80,6 @@ final class ViewerMount {
             }
             guard modifiers.intersection([.command, .control, .option]).isEmpty else { return event }
             if self.fileFooter?.handleKey(event, firstResponder: window.firstResponder) == true {
-                return nil
-            }
-            guard let document = self.documents[self.visible], let responder = window.firstResponder as? NSView,
-                  responder.isDescendant(of: document.container) else { return event }
-            if event.keyCode == 48, document.advanceFocus(backwards: event.modifierFlags.contains(.shift)) {
                 return nil
             }
             return event
@@ -118,8 +109,6 @@ final class ViewerMount {
         keyboardMonitor = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
-        for document in documents.values { document.retire() }
-        documents.removeAll()
         reviewSheet?.close(restoreFocus: false)
         reviewSheet = nil
         hideFileFooter()
@@ -127,37 +116,6 @@ final class ViewerMount {
         toolbarGlass.values.forEach { $0.removeFromSuperview() }
         toolbarGlass.removeAll()
         ViewerNativeCards.retire(id)
-    }
-
-    func document(section: Int32, generation: UInt64, baseURL: URL?) -> ViewerDocument? {
-        guard let root else { return nil }
-        if let document = documents[section], document.generation == generation { return document }
-        documents.removeValue(forKey: section)?.retire()
-        let document = ViewerDocument(mount: self, section: section, generation: generation, baseURL: baseURL)
-        documents[section] = document
-        root.addSubview(document.container, positioned: .above, relativeTo: nil)
-        document.container.isHidden = section != visible
-        document.load()
-        return document
-    }
-
-    func layout(section: Int32, x: Double, y: Double, width: Double, height: Double) {
-        guard let root else { return }
-        if visible != section {
-            let previous = documents[visible]
-            if let previous, let responder = root.window?.firstResponder as? NSView,
-               responder.isDescendant(of: previous.container) {
-                root.window?.makeFirstResponder(root)
-            }
-            visible = section
-            for (key, document) in documents { document.container.isHidden = key != section }
-        }
-        let origin = root.isFlipped ? y : root.bounds.height - y - height
-        let frame = NSRect(x: x, y: origin, width: width, height: height)
-        if let document = documents[section], document.container.frame != frame {
-            document.container.frame = frame
-            document.web.frame = document.container.bounds
-        }
     }
 
     func layoutFileFooter(x: Double, y: Double, width: Double, height: Double, controls: ViewerFileFooter.Controls) {
@@ -207,7 +165,7 @@ final class ViewerMount {
         }
     }
 
-    /// The delete question of a drawn page, as the alert that the document asks with.
+    /// The delete question of a drawn page, as the alert of the system.
     func askToDelete(_ comment: String) {
         ViewerCommentActions.confirmDeletion(pending: false, in: root?.window) { [weak self] in
             self?.emit(["kind": "delete-comment", "id": comment], section: -1, generation: 0)
@@ -221,9 +179,7 @@ final class ViewerMount {
         // GPUI may be updating its element tree when AppKit generates a notification.
         DispatchQueue.main.async { [weak self] in
             guard let self, Self.mounts[id] === self else { return }
-            if section >= 0 {
-                guard visible == section, documents[section]?.generation == generation else { return }
-            } else if section == -2 {
+            if section == -2 {
                 guard fileFooter?.isHidden == false, generation == footerEpoch,
                       searchRevision == nil || searchRevision == footerSearchRevision else { return }
             }
@@ -245,26 +201,6 @@ func ghViewerInstall(_ root: UnsafeMutableRawPointer, _ id: UInt64, _ callback: 
 @_cdecl("gh_viewer_retire")
 func ghViewerRetire(_ root: UnsafeMutableRawPointer, _ id: UInt64) {
     MainActor.assumeIsolated { ViewerMount.mounts.removeValue(forKey: id)?.retire() }
-}
-
-@_cdecl("gh_viewer_layout")
-func ghViewerLayout(_ root: UnsafeMutableRawPointer, _ id: UInt64, _ section: Int32, _ x: Double, _ y: Double, _ width: Double, _ height: Double) {
-    MainActor.assumeIsolated { ViewerMount.mounts[id]?.layout(section: section, x: x, y: y, width: width, height: height) }
-}
-
-@_cdecl("gh_viewer_document")
-func ghViewerDocument(_ root: UnsafeMutableRawPointer, _ id: UInt64, _ section: Int32, _ generation: UInt64, _ json: UnsafePointer<CChar>) {
-    MainActor.assumeIsolated {
-        let data = Data(String(cString: json).utf8)
-        guard let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        let baseURL = (payload["baseURL"] as? String).flatMap(URL.init(string:))
-        ViewerMount.mounts[id]?.document(section: section, generation: generation, baseURL: baseURL)?.update(payload)
-    }
-}
-
-@_cdecl("gh_viewer_focus")
-func ghViewerFocus(_ root: UnsafeMutableRawPointer, _ id: UInt64, _ section: Int32, _ backwards: Bool) -> Bool {
-    MainActor.assumeIsolated { ViewerMount.mounts[id]?.documents[section]?.focus(backwards: backwards) == true }
 }
 
 @_cdecl("gh_viewer_layout_footer")
@@ -295,13 +231,6 @@ func ghViewerLoadAvatar(_ id: UInt64, _ address: UnsafePointer<CChar>) {
             ["kind": "avatar", "url": address, "data": png.base64EncodedString()], section: -1, generation: 0
         )
     }
-}
-
-/// The way back to the web page for one release, if the drawn page does not serve a person.
-/// Remove it, and the web page, in 0.9.15.
-@_cdecl("gh_viewer_web_conversation")
-func ghViewerWebConversation() -> Bool {
-    UserDefaults.standard.string(forKey: "ConversationPage") == "web"
 }
 
 @_cdecl("gh_viewer_focus_native")
