@@ -54,7 +54,10 @@ impl Viewer {
                 show_tests.map(|button| row().flex_none().gap(px(8.)).child(dot()).child(button)),
             )
             .children(loaded.then(|| {
-                let viewed = format!("{} / {total} viewed", self.sidebar.viewed);
+                // The tree can be the one of a commit, which has no viewed files.
+                let rows = self.state.files.rows.iter();
+                let viewed = rows.filter(|file| file.viewer_viewed_state == "VIEWED");
+                let viewed = format!("{} / {total} viewed", viewed.count());
                 row()
                     .flex_none()
                     .gap(px(8.))

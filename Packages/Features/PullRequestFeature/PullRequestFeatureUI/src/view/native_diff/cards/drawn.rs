@@ -326,6 +326,8 @@ impl NativeDiff {
                 .px_3()
                 .pt_2()
                 .gap_2()
+                // A narrow column of a split diff takes one button in each row.
+                .flex_wrap()
                 .when(reply, |row| {
                     let run = move |_: &mut Window, cx: &mut App| {
                         let reply = Target::Reply(answered.clone());
