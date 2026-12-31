@@ -92,9 +92,12 @@ impl Writes {
 
 #[derive(Clone, Copy)]
 pub struct NativeHost {
-    /// The system has no document renderer. The viewer draws the Conversation and the
-    /// thread comments and the footer of the file tree itself, and shows no inline cards.
+    /// The system has no native controls for the viewer. It draws its sheets, its
+    /// toolbar row, its text fields, the thread comments and the footer of the file
+    /// tree itself, and shows no inline cards.
     pub drawn: bool,
+    /// The viewer draws the Conversation itself, with no document renderer.
+    pub pages: bool,
     /// The changes that the viewer offers.
     pub writes: Writes,
     pub supports_toolbar_glass: fn(u64) -> bool,
@@ -103,6 +106,9 @@ pub struct NativeHost {
     pub layout: fn(&Window, u64, i32, Bounds<Pixels>),
     pub document: fn(&Window, u64, i32, u64, &Value),
     pub review_sheet: fn(u64, &Value),
+    /// Asks with the alert of the system before a comment of a viewer is deleted, and
+    /// reports the yes as a `delete-comment` event. A drawn system asks itself.
+    pub ask_delete: fn(u64, &str),
     pub layout_file_footer: fn(u64, Bounds<Pixels>, &Value),
     pub focus: fn(&Window, u64, i32, bool) -> bool,
     pub focus_footer: fn(u64, bool),
@@ -125,6 +131,9 @@ pub struct NativeHost {
     pub load_avatar: fn(u64, &str),
     /// Loads one picture of a body, and answers with `Viewer::set_image`.
     pub load_image: fn(u64, &str),
+    /// Puts plain text and its HTML on the clipboard. Without it, a copy is
+    /// plain text.
+    pub copy_rich: Option<fn(&str, &str)>,
     /// Puts the window of a system that draws no title bar around the viewer.
     pub frame: fn(AnyElement, SharedString, &mut Window) -> AnyElement,
 }
@@ -134,6 +143,7 @@ pub struct NativeHost {
 pub const fn drawn_host() -> NativeHost {
     NativeHost {
         drawn: true,
+        pages: true,
         writes: Writes {
             viewed: true,
             resolve: true,
@@ -155,6 +165,7 @@ pub const fn drawn_host() -> NativeHost {
         layout: |_, _, _, _| {},
         document: |_, _, _, _, _| {},
         review_sheet: |_, _| {},
+        ask_delete: |_, _| {},
         layout_file_footer: |_, _, _| {},
         focus: |_, _, _, _| false,
         focus_footer: |_, _| {},
@@ -172,6 +183,7 @@ pub const fn drawn_host() -> NativeHost {
         // ponytail: faces stay as initials. A portable image read is a later step.
         load_avatar: |_, _| {},
         load_image: |_, _| {},
+        copy_rich: None,
         frame: |content, _, _| content,
     }
 }

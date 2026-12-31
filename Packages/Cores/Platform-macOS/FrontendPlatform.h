@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 void gh_macos_frontend_run(uint64_t backend, const char *settings_path);
+void gh_macos_copy_rich(const char *pasteboard, const char *text, const char *html);
 void gh_macos_install(void (*event)(int32_t));
 void gh_macos_watch(void *view, bool dashboard);
 bool gh_macos_dashboard(void *view, bool show, double height, bool restore_focus);

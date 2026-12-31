@@ -28,6 +28,7 @@ fn file(body: Body) -> File {
         retry: false,
         error: None,
         collapsed: false,
+        open: true,
         empty: "".into(),
         body,
         slots,

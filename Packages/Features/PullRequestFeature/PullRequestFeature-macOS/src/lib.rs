@@ -15,6 +15,7 @@ pub use native::{
 pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
     NativeHost {
         drawn: false,
+        pages: false,
         writes: pull_request_feature_ui::host::Writes::ALL,
         supports_toolbar_glass: native::supports_toolbar_glass,
         layout_toolbar_glass: |id, leading, bounds, variant| {
@@ -28,6 +29,7 @@ pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
             native::document(window, id, section, generation, &value.to_string());
         },
         review_sheet: |id, value| native::review_sheet(id, &value.to_string()),
+        ask_delete: native::ask_delete,
         layout_file_footer: |id, bounds, value| {
             native::layout_file_footer(id, rectangle(bounds), &value.to_string());
         },
@@ -40,8 +42,9 @@ pub const fn host(relative_time: fn(f64) -> String) -> NativeHost {
         thread_title: native::thread_title,
         announce: native::announce,
         load_avatar: native::load_avatar,
-        // The document of this system loads the pictures of its bodies.
+        // The composition sets this: the drawn views ask it, and the web page does not.
         load_image: |_, _| {},
+        copy_rich: Some(gh_platform_macos::copy_rich),
         frame: |content, _, _| content,
         cards: |id, generation, value| native::cards(id, generation, &value.to_string()),
         card,

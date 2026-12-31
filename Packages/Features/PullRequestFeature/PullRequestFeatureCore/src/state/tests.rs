@@ -318,6 +318,7 @@ mod ended;
 mod merge;
 mod reactions;
 mod refresh;
+mod start;
 
 #[test]
 fn signed_activity_rows_load_alongside_summary_threads_and_checks() {

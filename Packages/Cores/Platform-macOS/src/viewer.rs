@@ -195,6 +195,15 @@ pub fn focus_native(window: &impl HasWindowHandle) {
     unsafe { gh_viewer_focus_native(view(window)) };
 }
 
+pub fn ask_delete(id: u64, comment: &str) {
+    unsafe extern "C" {
+        fn gh_viewer_ask_delete(id: u64, comment: *const c_char);
+    }
+    if let Ok(comment) = CString::new(comment) {
+        unsafe { gh_viewer_ask_delete(id, comment.as_ptr()) };
+    }
+}
+
 pub fn layout_file_footer(id: u64, [x, y, width, height]: [f64; 4], value: &str) {
     if let Ok(payload) = CString::new(value) {
         unsafe { gh_viewer_layout_footer(id, x, y, width, height, payload.as_ptr()) };
@@ -223,6 +232,33 @@ pub fn load_avatar(id: u64, address: &str) {
     if let Ok(address) = CString::new(address) {
         unsafe { gh_viewer_load_avatar(id, address.as_ptr()) };
     }
+}
+
+/// The status and bytes of one anonymous request, without a redirect. `None`
+/// means no answer, or more than `limit` bytes. It blocks, so keep it off the
+/// main thread.
+pub fn fetch_picture(address: &str, limit: usize) -> Option<(u16, Vec<u8>)> {
+    unsafe extern "C" {
+        fn gh_viewer_fetch_picture(
+            address: *const c_char,
+            limit: usize,
+            context: *mut c_void,
+            deliver: unsafe extern "C" fn(*mut c_void, *const u8, usize),
+        ) -> u16;
+    }
+    unsafe extern "C" fn deliver(context: *mut c_void, bytes: *const u8, count: usize) {
+        // SAFETY: `context` is the vector below, and Swift lends `count` bytes.
+        unsafe {
+            (*context.cast::<Vec<u8>>())
+                .extend_from_slice(std::slice::from_raw_parts(bytes, count));
+        }
+    }
+    let address = CString::new(address).ok()?;
+    let mut bytes = Vec::new();
+    let context = (&raw mut bytes).cast();
+    // SAFETY: Swift calls `deliver` before it returns, if at all.
+    let status = unsafe { gh_viewer_fetch_picture(address.as_ptr(), limit, context, deliver) };
+    (status != 0).then_some((status, bytes))
 }
 
 pub fn relative_time(seconds: f64) -> String {

@@ -130,6 +130,12 @@ func ghDesignFieldSet(_ owner: UnsafeMutableRawPointer, _ value: UnsafePointer<U
     Unmanaged<DesignTextBinding>.fromOpaque(owner).takeUnretainedValue().setValue(decode(value, count))
 }
 
+@_cdecl("gh_design_field_set_enabled")
+@MainActor
+func ghDesignFieldSetEnabled(_ owner: UnsafeMutableRawPointer, _ enabled: Bool) {
+    Unmanaged<DesignTextBinding>.fromOpaque(owner).takeUnretainedValue().field.isEnabled = enabled
+}
+
 @_cdecl("gh_design_field_set_background")
 @MainActor
 func ghDesignFieldSetBackground(_ owner: UnsafeMutableRawPointer, _ red: Float, _ green: Float, _ blue: Float) {

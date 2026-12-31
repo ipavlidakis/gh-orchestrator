@@ -4,7 +4,7 @@
 use super::*;
 use crate::commands::{commands, open_link, set_task};
 use crate::wire::Actor;
-use conversation_native::{BROWSER, ConversationView, Head, Source, TASK};
+use conversation_native::{BROWSER, ConversationView, Head, METHOD, Source, TASK};
 use gpui::{AnyElement, Entity, KeyDownEvent};
 use pull_request_feature_core::document::{status, subtitle};
 use status_header::status_card_event;
@@ -13,7 +13,7 @@ use std::rc::Rc;
 impl Viewer {
     /// The document of the Conversation section.
     pub(super) fn conversation_body(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        if !self.host.drawn {
+        if !self.host.pages {
             return self.doc_panel(p).into_any_element();
         }
         div()
@@ -61,7 +61,8 @@ impl Viewer {
             let view = view.clone();
             if *old != shown {
                 let sources = self.sources();
-                view.update(cx, |view, cx| view.set_sources(&sources, cx));
+                let filtered = self.state.activity_filter.is_some();
+                view.update(cx, |view, cx| view.show(&sources, filtered, cx));
                 self.conversation_view = Some((shown, view.clone()));
             }
             self.reveal_focus(&view, cx);
@@ -80,6 +81,8 @@ impl Viewer {
                 status_card_event(id, "status-section", section, cx);
             } else if let Some(title) = url.strip_prefix("action:") {
                 status_card_event(id, "status-action", title, cx);
+            } else if let Some(method) = url.strip_prefix(METHOD) {
+                status_card_event(id, "status-method", method, cx);
             } else if let Some(thread) = url.strip_prefix("thread:") {
                 let thread = thread.to_owned();
                 update(id, cx, move |view| view.open_thread(&thread));

@@ -114,6 +114,7 @@ pub(super) fn under_comment(painter: &mut Painter<'_, '_>, comment: &str) -> Opt
         let pill = Pill {
             on: mine,
             enabled,
+            read_only: !reactions.can_react,
             focus: None,
         };
         Some(tabbed(pill_button(key, spoken, title, pill, p, send)))
@@ -137,6 +138,7 @@ pub(super) fn under_comment(painter: &mut Painter<'_, '_>, comment: &str) -> Opt
         let pill = Pill {
             on: open,
             enabled,
+            read_only: false,
             focus: focus.as_ref(),
         };
         line = line.child(tabbed(pill_button(

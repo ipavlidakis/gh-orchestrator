@@ -1,6 +1,11 @@
 //! The place of the document in the view: links, and the change between one and two columns.
 
 use super::{Body, File, HEADER, NativeDiff, cards, lines};
+use crate::{
+    commands::update,
+    state::{FileFocus, State},
+};
+use gpui::Context;
 use pull_request_feature_core::{native_diff::Layout, review::Side};
 use std::sync::Arc;
 
@@ -43,6 +48,27 @@ impl NativeDiff {
             && let Some(line) = layout.line_of(diff, side, number)
         {
             self.scroll += self.line_y(index, layout.top(line)) - HEADER + rest;
+        }
+    }
+
+    /// Aims at the first file that is not folded, in the order of the diff. With all files
+    /// folded, that is the first file.
+    pub(super) fn choose_start(&mut self, state: &State, cx: &mut Context<Self>) {
+        let open = self.files.iter().position(|file| file.open);
+        let index = open.unwrap_or(0);
+        self.target = (index > 0).then(|| FileFocus {
+            path: self.files[index].path.to_string(),
+            lines: None,
+        });
+        if index == 0 {
+            self.scroll = 0.;
+        }
+        // The state reads the diff of its selected file.
+        if let Some(path) = open.map(|index| self.files[index].path.clone())
+            && (state.selected.as_ref()).is_none_or(|selected| selected.path != *path)
+        {
+            let viewer = self.viewer;
+            cx.defer(move |cx| update(viewer, cx, |view| view.state.start_at(&path)));
         }
     }
 

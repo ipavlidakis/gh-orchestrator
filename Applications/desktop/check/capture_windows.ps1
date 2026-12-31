@@ -66,6 +66,21 @@ function Save-Screen($path) {
     $bitmap.Dispose()
 }
 
+# A menu covers thousands of pixels. Each fourth pixel of each fourth row is compared.
+function Assert-Menu($before, $after) {
+    $first = [System.Drawing.Bitmap]::new($before)
+    $second = [System.Drawing.Bitmap]::new($after)
+    $changed = 0
+    for ($y = 0; $y -lt $first.Height; $y += 4) {
+        for ($x = 0; $x -lt $first.Width; $x += 4) {
+            if ($first.GetPixel($x, $y).ToArgb() -ne $second.GetPixel($x, $y).ToArgb()) { $changed++ }
+        }
+    }
+    $first.Dispose()
+    $second.Dispose()
+    if ($changed -lt 625) { throw "No menu in ${after}: $changed changed samples." }
+}
+
 function Send-Keys($window, $keys) {
     [Check.User32]::SetForegroundWindow($window) | Out-Null
     Start-Sleep -Milliseconds 500
@@ -634,6 +649,15 @@ try {
                 Send-Keys $viewer 'Thanks, this reads well.'
                 Save-Window $viewer "$Out/viewer-$failure-sheet-windows-$scheme.png"
                 if ($failure -eq 'comment') {
+                    # The menu of the field, by keyboard. Escape closes only the menu.
+                    Send-Keys $viewer '^a'
+                    Start-Sleep -Seconds 2
+                    Save-Screen "$Out/viewer-field-selected-windows-$scheme.png"
+                    Send-Keys $viewer '+{F10}'
+                    Start-Sleep -Seconds 2
+                    Save-Screen "$Out/viewer-field-menu-windows-$scheme.png"
+                    Assert-Menu "$Out/viewer-field-selected-windows-$scheme.png" "$Out/viewer-field-menu-windows-$scheme.png"
+                    Send-Keys $viewer '{ESC}'
                     # Closing the window asks first. Escape keeps the draft, then closes the sheet.
                     Send-Keys $viewer '^w'
                     Save-Window $viewer "$Out/viewer-comment-discard-windows-$scheme.png"

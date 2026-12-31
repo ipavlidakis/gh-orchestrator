@@ -452,6 +452,18 @@ for failure in writes uncertain; do
         front "$viewer" && say 'Thanks, this reads well.'
         shot "comment-$failure-sheet"
         if [[ $failure == writes ]]; then
+            # The menu of the field, by the menu key: in Xvfb, xdotool sends Shift+F10 with Alt.
+            press ctrl+a
+            sleep 2
+            shot field-selected
+            press Menu
+            sleep 2
+            shot field-menu
+            # The menu covers some 29,000 pixels. Without it the two pictures are the same.
+            changed=$(compare -metric AE "$out/viewer-field-selected-$backend-$scheme.png" \
+                "$out/viewer-field-menu-$backend-$scheme.png" null: 2>&1) || true
+            awk -v n="${changed%% *}" 'BEGIN { exit !(n + 0 > 10000) }' || failures+=("no field menu: $changed")
+            press Escape
             # Closing the window asks first. Escape keeps the draft, then closes the sheet.
             press ctrl+w
             shot comment-discard

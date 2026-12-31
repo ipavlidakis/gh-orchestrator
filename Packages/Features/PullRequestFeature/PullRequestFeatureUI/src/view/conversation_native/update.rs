@@ -25,6 +25,11 @@ pub(super) struct Key {
 }
 
 impl Key {
+    /// The same card, whatever its content is now.
+    fn same(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+
     pub(super) fn name(&self) -> &str {
         &self.id.0
     }
@@ -115,6 +120,32 @@ fn percent_decode(fragment: &str) -> String {
 }
 
 impl ConversationView {
+    /// `set_sources` below the activity filter. The first filter keeps the reading
+    /// place, and "View all activity" returns to it, as on the page.
+    pub fn show(&mut self, sources: &[Source], filtered: bool, cx: &mut Context<Self>) {
+        if filtered && !self.filtered {
+            let top = self.list.logical_scroll_top();
+            let card = (0..self.keys.len()).find(|&card| self.rows(card).contains(&top.item_ix));
+            self.unfiltered = card.map(|card| {
+                let row = top.item_ix - self.rows(card).start;
+                (self.keys[card].clone(), row, top.offset_in_item)
+            });
+        }
+        let cleared = self.filtered && !filtered;
+        self.filtered = filtered;
+        self.set_sources(sources, cx);
+        let place = cleared.then(|| self.unfiltered.take()).flatten();
+        if let Some((key, row, offset_in_item)) = place
+            && let Some(card) = self.keys.iter().position(|shown| shown.same(&key))
+        {
+            let rows = self.rows(card);
+            self.list.scroll_to(ListOffset {
+                item_ix: (rows.start + row).min(rows.end.saturating_sub(1)),
+                offset_in_item,
+            });
+        }
+    }
+
     /// Shows a refreshed conversation. A comment that did not change keeps its
     /// open `details`, its Tab position and its selection.
     pub fn set_sources(&mut self, sources: &[Source], cx: &mut Context<Self>) {
@@ -218,6 +249,7 @@ impl ConversationView {
             .map(rows::count)
             .sum();
         self.list.splice(replaced, added);
+        self.estimate_heights();
         // The list moves its position past rows that are added before it. A reader at
         // the start, also of an empty view, stays at the start.
         if at_top {

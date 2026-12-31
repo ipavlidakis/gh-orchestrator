@@ -67,7 +67,7 @@ final class ViewerFileFooter: NSView, NSMenuDelegate {
         let allSelected = value.selected.isEmpty
         let symbol = allSelected ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill"
         filter.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
         filter.setAccessibilityValue(allSelected ? "All extensions" : "\(value.selected.count) extensions selected")
         return replacedQuery
     }

@@ -12,6 +12,8 @@ use pull_request_feature_core::{
 use serde_json::{Value, json};
 use std::rc::Rc;
 
+mod opening;
+
 const PATH: &str = "Sources/Branches.swift";
 const NEXT: &str = "Tests/BranchCache/Fixtures/BranchCacheTests.swift";
 
@@ -19,6 +21,7 @@ const NEXT: &str = "Tests/BranchCache/Fixtures/BranchCacheTests.swift";
 pub(crate) fn test_commands() -> Commands {
     let native_host = NativeHost {
         drawn: false,
+        pages: false,
         writes: crate::host::Writes::ALL,
         supports_toolbar_glass: |_| false,
         layout_toolbar_glass: |_, _, _, _| {},
@@ -26,6 +29,7 @@ pub(crate) fn test_commands() -> Commands {
         layout: |_, _, _, _| {},
         document: |_, _, _, _, _| {},
         review_sheet: |_, _| {},
+        ask_delete: |_, _| {},
         layout_file_footer: |_, _, _| {},
         focus: |_, _, _, _| false,
         focus_footer: |_, _| {},
@@ -39,6 +43,7 @@ pub(crate) fn test_commands() -> Commands {
         card: |_, _, _, _, _| None,
         draw_card: |_, _, _, _| None,
         drop_card: |_, _| {},
+        copy_rich: None,
         frame: |content, _, _| content,
         load_avatar: |_, _| {},
         load_image: |_, _| {},
@@ -229,6 +234,8 @@ fn a_link_waits_for_the_text_of_the_new_head(cx: &mut TestAppContext) {
     answer(&mut test.state, "h2", None);
     test.sync();
     test.view.update(test.cx, |view, _| {
+        // As a link does.
+        view.touched = true;
         view.target = Some(FileFocus {
             path: PATH.into(),
             lines: Some(Lines {
@@ -250,7 +257,7 @@ fn a_link_waits_for_the_text_of_the_new_head(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_files_open_at_the_top_whatever_file_the_state_selects(cx: &mut TestAppContext) {
+fn the_files_open_at_an_open_file_whatever_file_the_state_selects(cx: &mut TestAppContext) {
     let mut test = Test::new(cx, &[(PATH, added(400, "a")), (NEXT, added(400, "b"))]);
     // The tree can list the file that GitHub names first below another one.
     let selected = test.state.selected.as_ref().unwrap().path.clone();
@@ -265,7 +272,8 @@ fn the_files_open_at_the_top_whatever_file_the_state_selects(cx: &mut TestAppCon
     let view = test.cx.new(|cx| NativeDiff::new(2, cx));
     view.update(test.cx, |view, cx| {
         view.sync(&test.state, &paths, 0, cx);
-        assert_eq!(view.scroll, 0.);
+        let first = view.files.iter().position(|file| file.open).unwrap();
+        assert_eq!(view.file_at(view.scroll), Some(first));
     });
     test.state.focus_file(selected);
     view.update(test.cx, |view, cx| {

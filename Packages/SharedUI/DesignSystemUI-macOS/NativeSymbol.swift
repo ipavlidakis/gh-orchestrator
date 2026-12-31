@@ -19,13 +19,18 @@ enum DesignNativeSymbol {
 
         bitmap.clear(CGRect(x: 0, y: 0, width: pixels, height: pixels))
         bitmap.scaleBy(x: Double(pixels) / points, y: Double(pixels) / points)
-        let inset = points / 16
-        let ratio = (points - inset) / max(symbol.size.width, symbol.size.height)
+        // SF Symbols keep their own shapes at the size of the text beside them: a chevron stays
+        // small and a gear fills the square. A symbol that is wider than the square shrinks to it.
+        let ratio = min(1, points / max(symbol.size.width, symbol.size.height))
         let width = symbol.size.width * ratio
         let height = symbol.size.height * ratio
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
-        symbol.draw(in: NSRect(x: (points - width) / 2, y: (points - height) / 2, width: width, height: height))
+        // On the pixel grid, so that the edges stay sharp.
+        let scale = Double(pixels) / points
+        let x = ((points - width) / 2 * scale).rounded() / scale
+        let y = ((points - height) / 2 * scale).rounded() / scale
+        symbol.draw(in: NSRect(x: x, y: y, width: width, height: height))
         NSGraphicsContext.restoreGraphicsState()
 
         // Keep only the AppKit glyph's coverage. Rust supplies the appearance token.

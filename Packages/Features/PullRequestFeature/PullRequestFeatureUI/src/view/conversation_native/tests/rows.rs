@@ -150,3 +150,35 @@ fn boxes_that_are_not_the_tasks_of_the_markdown_stay_read_only(cx: &mut TestAppC
         });
     }
 }
+
+#[gpui::test]
+fn view_all_activity_returns_to_the_reading_place(cx: &mut TestAppContext) {
+    let (view, _, cx) = open("<p>x</p>", cx);
+    let all: Vec<_> = (0..60)
+        .map(|at| source(&at.to_string(), RowKind::Card, None, true))
+        .collect();
+    let place = gpui::ListOffset {
+        item_ix: 30,
+        offset_in_item: gpui::px(5.),
+    };
+    view.update(cx, |view, cx| view.show(&all, false, cx));
+    cx.run_until_parked();
+    view.update(cx, |view, _| view.list.scroll_to(place));
+    cx.run_until_parked();
+    let top = |view: &ConversationView| {
+        let top = view.list.logical_scroll_top();
+        let card = view.keys.iter().enumerate();
+        let card = card.filter(|(card, _)| view.rows(*card).contains(&top.item_ix));
+        let name = card.map(|(_, key)| key.name().to_owned()).next();
+        (name, top.offset_in_item)
+    };
+    let read = view.read_with(cx, |view, _| top(view));
+    // A second filter does not replace the place that the first one kept.
+    for some in [&all[..3], &all[40..]] {
+        view.update(cx, |view, cx| view.show(some, true, cx));
+        cx.run_until_parked();
+    }
+    view.update(cx, |view, cx| view.show(&all, false, cx));
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| assert_eq!(top(view), read));
+}

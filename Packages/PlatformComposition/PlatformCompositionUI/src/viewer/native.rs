@@ -17,7 +17,10 @@ fn relative_time(seconds: f64) -> String {
 }
 
 pub(super) fn host() -> pull_request_feature_ui::host::NativeHost {
-    pull_request_feature_macos::host(relative_time)
+    pull_request_feature_ui::host::NativeHost {
+        load_image: super::pictures::load_image,
+        ..pull_request_feature_macos::host(relative_time)
+    }
 }
 
 pub(super) fn mount_text_field(
@@ -80,6 +83,11 @@ fn event(composition: &crate::Composition, id: u64, section: i32, generation: u6
         }
         if section == -3 {
             super::review_flow::sheet_action(composition, id, generation, &value, cx);
+            return;
+        }
+        // The alert of a drawn page answers with no document.
+        if section == -1 && kind == "delete-comment" {
+            super::review_flow::document_action(composition, id, kind, &value, cx);
             return;
         }
         if kind == "avatar" {

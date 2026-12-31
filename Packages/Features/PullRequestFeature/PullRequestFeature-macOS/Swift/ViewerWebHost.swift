@@ -207,6 +207,13 @@ final class ViewerMount {
         }
     }
 
+    /// The delete question of a drawn page, as the alert that the document asks with.
+    func askToDelete(_ comment: String) {
+        ViewerCommentActions.confirmDeletion(pending: false, in: root?.window) { [weak self] in
+            self?.emit(["kind": "delete-comment", "id": comment], section: -1, generation: 0)
+        }
+    }
+
     func emit(_ body: [String: Any], section: Int32, generation: UInt64) {
         guard let data = try? JSONSerialization.data(withJSONObject: body),
               let json = String(data: data, encoding: .utf8) else { return }
@@ -333,4 +340,10 @@ func ghViewerReviewSheet(_ id: UInt64, _ payload: UnsafePointer<CChar>) {
         let model = try? JSONDecoder().decode(ViewerSheetModel?.self, from: data)
         ViewerMount.mounts[id]?.applyReviewSheet(model ?? nil)
     }
+}
+
+@_cdecl("gh_viewer_ask_delete")
+func ghViewerAskDelete(_ id: UInt64, _ comment: UnsafePointer<CChar>) {
+    let comment = String(cString: comment)
+    MainActor.assumeIsolated { ViewerMount.mounts[id]?.askToDelete(comment) }
 }

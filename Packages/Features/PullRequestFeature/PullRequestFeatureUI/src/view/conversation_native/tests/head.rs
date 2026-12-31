@@ -93,34 +93,38 @@ fn a_comment_cannot_copy_or_change_the_section(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn only_an_action_that_opens_github_is_a_button(cx: &mut TestAppContext) {
+fn the_action_of_the_status_card_is_a_button(cx: &mut TestAppContext) {
     let (view, opened, cx) = open("<p>x</p>", cx);
-    let with = |browser: bool| {
+    let with = |action: serde_json::Value| {
         let mut source = head();
         if let Some(head) = &mut source.head {
-            head.status["action"] = json!({"title":"Resolve conflicts","browser":browser});
+            head.status["action"] = action;
         }
         source
     };
-    let stops = |cx: &mut VisualTestContext, browser| {
-        view.update(cx, |view, cx| view.set_sources(&[with(browser)], cx));
+    let stops = |cx: &mut VisualTestContext, action| {
+        view.update(cx, |view, cx| view.set_sources(&[with(action)], cx));
         view.read_with(cx, |view, _| view.stops())
     };
-    let without = stops(cx, false).len();
-    let stops = stops(cx, true);
-    assert_eq!(stops.len(), without + 1);
+    let without = stops(cx, serde_json::Value::Null).len();
+    // One method needs no menu. Two have a second stop.
+    let one = json!({"title":"Squash and merge","enabled":true,"methods":["Squash and merge"]});
+    assert_eq!(stops(cx, one).len(), without + 1);
+    let two = json!({"title":"Squash and merge","enabled":true,"methods":["A","B"]});
+    let stops = stops(cx, two);
+    assert_eq!(stops.len(), without + 2);
     let button = stops
         .into_iter()
         .find(|&(card, text, link)| {
             view.read_with(cx, |view, _| {
                 view.url((card, text, link))
-                    .is_some_and(|url| url == "action:Resolve conflicts")
+                    .is_some_and(|url| url == "action:Squash and merge")
             })
         })
         .expect("the button is a Tab stop");
     view.update(cx, |view, cx| {
-        view.follow(button.0, "action:Resolve conflicts", cx)
+        view.follow(button.0, "action:Squash and merge", cx)
     });
     cx.run_until_parked();
-    assert_eq!(opened.borrow().as_slice(), ["action:Resolve conflicts"]);
+    assert_eq!(opened.borrow().as_slice(), ["action:Squash and merge"]);
 }

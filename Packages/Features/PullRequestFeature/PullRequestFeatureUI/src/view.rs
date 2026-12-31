@@ -8,6 +8,7 @@ mod composer;
 mod conversation;
 pub mod conversation_native;
 mod delete;
+mod diff_settings;
 mod documents;
 mod drawn;
 mod excerpts;
@@ -23,6 +24,7 @@ mod pictures;
 mod question;
 mod rename;
 mod reviewers;
+mod scroll_bar;
 mod status_header;
 mod thread_bodies;
 
@@ -288,7 +290,7 @@ impl gpui::Render for Viewer {
             };
             (self.host.announce)(self.announcement);
         }
-        if !self.host.drawn {
+        if !self.host.pages {
             self.send_documents(window, dark, p);
         }
         (self.host.review_sheet)(self.id, &crate::sheet::sheet(&self.state));
@@ -304,6 +306,10 @@ impl gpui::Render for Viewer {
             .child(gh_design_system::menu_layer());
         match self.state.section {
             Section::Conversation => {
+                // A drawn page covers no native document of another section.
+                if self.host.pages {
+                    (self.host.layout)(window, self.id, -1, Default::default());
+                }
                 self.request_avatars();
                 self.tint_picker(p);
                 let conversation = self.conversation_body(p, cx);

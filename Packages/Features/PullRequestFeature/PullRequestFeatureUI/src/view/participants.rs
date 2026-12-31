@@ -49,7 +49,7 @@ impl Viewer {
 
     /// The authors of what a drawn view shows. A document loads its own.
     pub(super) fn request_drawn_avatars(&mut self) {
-        if !self.host.drawn {
+        if !self.host.pages {
             return;
         }
         let state = &self.state;

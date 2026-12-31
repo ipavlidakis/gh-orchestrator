@@ -170,3 +170,34 @@ fn no_control_makes_a_change_while_one_is_uncertain(cx: &mut TestAppContext) {
         assert_eq!(sent(), [], "{change:?}");
     }
 }
+
+thread_local! {
+    static ASKED: RefCell<Vec<(u64, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+#[gpui::test]
+fn a_system_with_an_alert_asks_with_it_alone(cx: &mut TestAppContext) {
+    let window = open(cx);
+    cx.update(|cx| {
+        cx.set_global(Commands {
+            native_host: crate::host::NativeHost {
+                drawn: false,
+                ask_delete: |id, comment| {
+                    ASKED.with_borrow_mut(|all| all.push((id, comment.into())))
+                },
+                ..drawn_host()
+            },
+            delete_comment: Rc::new(|_, _, _| panic!("deleted without a yes")),
+            ..test_commands()
+        });
+        request(1, "comment-1".into(), cx);
+    });
+    cx.run_until_parked();
+    ASKED.with_borrow(|all| assert_eq!(all, &[(1, "comment-1".to_owned())]));
+    // No drawn question is open beside the alert.
+    assert!(
+        window
+            .update(cx, |viewer, _, _| viewer.delete_question.is_none())
+            .unwrap()
+    );
+}

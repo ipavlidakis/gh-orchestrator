@@ -6,10 +6,11 @@ use super::*;
 use crate::commands::commands;
 use crate::review::{Field, Phase};
 use gh_design_system::{
-    ButtonStyle, TextField, TextFieldKind, TextFieldModel, button, column, live_alert, spinner,
-    typography,
+    ButtonStyle, TextFieldHandle, TextFieldKind, TextFieldModel, button, column, live_alert,
+    spinner, typography,
 };
-use gpui::{Entity, Focusable, SharedString};
+use gpui::SharedString;
+use std::{cell::RefCell, rc::Rc};
 
 gpui::actions!(gh_viewer_rename, [RenameSubmit]);
 
@@ -17,7 +18,10 @@ gpui::actions!(gh_viewer_rename, [RenameSubmit]);
 pub const RENAME: &str = "ViewerRename";
 
 pub(super) struct Rename {
-    field: Entity<TextField>,
+    /// The field of the system, where it has one, for its spelling check and input methods.
+    field: Box<dyn TextFieldHandle>,
+    /// What the field holds.
+    draft: Rc<RefCell<String>>,
     focus: FocusHandle,
     /// Where the keyboard was before.
     opener: Option<FocusHandle>,
@@ -75,11 +79,29 @@ impl Viewer {
             placeholder: "Title".into(),
             value: previous.clone(),
         };
-        let field = cx.new(|cx| TextField::new(&model, Box::new(|_| {}), cx));
+        let draft = Rc::new(RefCell::new(previous.clone()));
+        let edited = draft.clone();
+        let edited = Box::new(move |value: String, _: &mut App| *edited.borrow_mut() = value);
+        let mount = commands(cx).mount_text_field;
+        let Some(field) = mount(&model, edited, window, cx) else {
+            return;
+        };
         let opener = window.focused(cx);
-        window.focus(&field.focus_handle(cx), cx);
+        let focus = field.focus_handle();
+        window.focus(&focus, cx);
+        if let Some(view) = field.native_view() {
+            view.reserve_action::<RenameSubmit>();
+            view.reserve_action::<SheetCancel>();
+            // It joins the window with the next frame, and takes the keyboard of the system then.
+            let focus_native = self.host.focus_native;
+            window.on_next_frame(move |window, cx| {
+                focus_native(window);
+                window.focus(&focus, cx);
+            });
+        }
         self.rename = Some(Rename {
             field,
+            draft,
             focus: cx.focus_handle(),
             opener,
             previous,
@@ -101,7 +123,7 @@ impl Viewer {
         }
         let current = self.state.summary.as_ref()?.title.clone();
         let rename = self.rename.as_mut()?;
-        let title = rename.field.read(cx).value().trim().to_owned();
+        let title = rename.draft.borrow().trim().to_owned();
         if title == current {
             self.close_rename(window, cx);
             return None;
@@ -123,8 +145,12 @@ impl Viewer {
     }
 
     fn close_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(focus) = self.rename.take().and_then(|rename| rename.opener) {
-            window.focus(&focus, cx);
+        if let Some(rename) = self.rename.take() {
+            // A native field keeps the keyboard of the system until the viewer takes it.
+            (self.host.focus_native)(window);
+            if let Some(focus) = rename.opener {
+                window.focus(&focus, cx);
+            }
         }
         cx.notify();
     }
@@ -140,10 +166,7 @@ impl Viewer {
             self.close_rename(window, cx);
         } else if rename.editable == pending {
             rename.editable = !pending;
-            let editable = rename.editable;
-            rename
-                .field
-                .update(cx, |field, cx| field.set_enabled(editable, cx));
+            rename.field.set_enabled(rename.editable, cx);
         }
     }
 
@@ -185,6 +208,7 @@ impl Viewer {
                 p,
                 move |_, cx| submit(id, cx),
             ));
+        rename.field.set_background(p.content);
         let card = column()
             .id("viewer-rename-card")
             .role(Role::Dialog)
@@ -209,7 +233,8 @@ impl Viewer {
                 div()
                     .key_context(RENAME)
                     .on_action(move |_: &RenameSubmit, _, cx| submit(id, cx))
-                    .child(rename.field.clone()),
+                    .h(px(28.))
+                    .child(rename.field.view()),
             )
             .children(message)
             .child(actions);

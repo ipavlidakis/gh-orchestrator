@@ -3,10 +3,13 @@
 //! the comments, and its texts select, copy and take Tab as theirs do.
 
 use super::model::{Body, Face, Kind, Node, Text};
+use gpui::{Bounds, Pixels};
 use pull_request_feature_core::document::Subtitle;
 use serde_json::Value;
+use std::{cell::Cell, rc::Rc};
 
 mod draw;
+mod methods;
 pub(super) use draw::draw;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +31,10 @@ pub(super) const COPY: &str = "copy:";
 pub(super) const SECTION: &str = "section:";
 /// The button of the status card. The title of its action follows.
 pub(super) const ACTION: &str = "action:";
+/// The button beside it that opens the merge methods.
+pub(super) const METHODS: &str = "methods:";
+/// The method that the person chose. Its title follows.
+pub const METHOD: &str = "method:";
 /// The pencil beside the title.
 pub(super) const RENAME: &str = "rename:";
 
@@ -52,6 +59,10 @@ pub(super) struct Status {
     pub title: usize,
     pub reason: usize,
     pub action: Option<usize>,
+    /// The Tab stop of the merge methods, when there are two or more.
+    pub methods: Option<usize>,
+    /// Where the last frame drew its button, for the menu.
+    pub anchor: Rc<Cell<Bounds<Pixels>>>,
     pub tiles: Vec<Tile>,
 }
 
@@ -146,14 +157,16 @@ pub(super) fn body(head: &Head) -> Body {
         let word = |value: &Value| value.as_str().unwrap_or_default().to_owned();
         let title = push("\n\n", &[(&word(&status["title"]), BOLD)], None);
         let reason = push("\n", &[(&word(&status["reason"]), Face::PLAIN)], None);
-        // The drawn viewer only opens pages of GitHub. The other actions are
-        // not drawn, because it cannot run them yet.
         let action = Some(&status["action"])
-            .filter(|action| action["browser"] == true)
+            .filter(|action| action.is_object())
             .map(|action| {
                 let link = format!("{ACTION}{}", word(&action["title"]));
                 push("", &[], Some((0, 0, link)))
             });
+        let several = status["action"]["methods"]
+            .as_array()
+            .is_some_and(|methods| methods.len() > 1);
+        let methods = several.then(|| push("", &[], Some((0, 0, METHODS.into()))));
         let tiles = status["tiles"].as_array().into_iter().flatten();
         let tiles = tiles
             .map(|tile| {
@@ -178,6 +191,8 @@ pub(super) fn body(head: &Head) -> Body {
             title,
             reason,
             action,
+            methods,
+            anchor: Default::default(),
             tiles,
         }
     });

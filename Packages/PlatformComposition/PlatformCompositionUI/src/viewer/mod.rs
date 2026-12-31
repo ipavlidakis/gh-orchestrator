@@ -10,7 +10,8 @@ mod metadata_fixture;
 #[cfg_attr(not(target_os = "macos"), path = "drawn.rs")]
 mod native;
 // A test of any system can draw a viewer with the loader of pictures.
-#[cfg(any(test, not(target_os = "macos")))]
+// The Swift viewer of macOS loads the profile pictures itself.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 mod pictures;
 mod reads;
 // Only the review sheet of macOS starts these writes. The drawn viewer is read-only.

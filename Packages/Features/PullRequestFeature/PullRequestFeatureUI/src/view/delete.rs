@@ -1,12 +1,24 @@
 //! Asks before a comment is deleted, and before a change that ends work on the pull
 //! request where the app draws the question, because the prompt of GPUI on Linux takes no
-//! keys.
+//! keys. A system with an alert asks about a comment with it.
 
 use super::question::Card;
 use super::*;
-use crate::commands::{change_lifecycle, delete_comment};
+use crate::commands::{change_lifecycle, commands, delete_comment};
 use crate::review::LifecycleChange;
 use gh_design_system::{ButtonStyle, button};
+
+const TITLE: &str = "Delete this comment?";
+const DETAIL: &str = "This deletes the comment from GitHub permanently. You can’t undo it.";
+
+/// Asks first, and deletes the comment after a yes.
+pub(super) fn request(id: u64, comment: String, cx: &mut App) {
+    if commands(cx).native_host.drawn {
+        update(id, cx, move |view| view.ask(Asked::Delete(comment)));
+        return;
+    }
+    (commands(cx).native_host.ask_delete)(id, &comment);
+}
 
 #[derive(Clone)]
 pub(super) enum Asked {
@@ -75,11 +87,7 @@ impl Viewer {
         let question = self.delete_question.as_ref()?;
         let focus = question.focus.clone()?;
         let (title, detail, confirm) = match &question.asked {
-            Asked::Delete(_) => (
-                "Delete this comment?",
-                "This deletes the comment from GitHub permanently. You can’t undo it.",
-                "Delete",
-            ),
+            Asked::Delete(_) => (TITLE, DETAIL, "Delete"),
             Asked::Lifecycle(change) => {
                 let (title, detail) = change.confirmation()?;
                 (title, detail, change.title())

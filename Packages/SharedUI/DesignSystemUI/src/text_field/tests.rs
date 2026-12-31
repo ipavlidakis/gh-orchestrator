@@ -197,7 +197,7 @@ fn a_click_in_a_search_field_lands_after_its_magnifying_glass(cx: &mut TestAppCo
     cx.simulate_resize(size(px(200.), px(28.)));
     cx.run_until_parked();
     // The border, the padding, the icon and the gap come before the text.
-    let text_left = px(2. + 8. + 12. + 5.);
+    let text_left = px(2. + 8. + 16. + 5.);
     let before_t = field.read_with(cx, |field, _| {
         let (line, bounds) = field.layout.as_ref().unwrap();
         assert_eq!(bounds.left(), text_left);

@@ -12,7 +12,7 @@ mod paint;
 mod patches;
 mod places;
 mod pointer;
-mod scroll_bar;
+mod scrolls;
 mod styles;
 #[cfg(test)]
 pub(super) mod tests;
@@ -21,6 +21,7 @@ mod theme;
 mod viewed;
 
 use super::Viewer;
+use crate::view::scroll_bar::ScrollBar;
 use crate::{
     commands::handle,
     state::{FileFocus, State},
@@ -59,6 +60,8 @@ struct File {
     retry: bool,
     error: Option<SharedString>,
     collapsed: bool,
+    /// Neither folded nor viewed: the diff can open at it.
+    open: bool,
     /// The message if GitHub sent no text and no reason.
     empty: SharedString,
     body: Body,
@@ -118,11 +121,14 @@ pub struct NativeDiff {
     navigation: Option<u64>,
     /// A file or a line of a link that is not in the view yet.
     target: Option<FileFocus>,
+    /// The person scrolled, clicked or used a key here, or went to a place. Before that the
+    /// diff opens at the first file that is not folded.
+    touched: bool,
     scroll: f64,
     bounds: Bounds<Pixels>,
     visible_file: Option<SharedString>,
     styles: Styles,
-    bar: scroll_bar::ScrollBar,
+    bar: ScrollBar,
     cards: cards::Cards,
     /// The lines that are selected for a comment.
     lines: Option<lines::Selected>,
@@ -173,11 +179,12 @@ impl NativeDiff {
             writes: crate::host::Writes::ALL,
             navigation: None,
             target: None,
+            touched: false,
             scroll: 0.,
             bounds: Bounds::default(),
             visible_file: None,
             styles: Styles::default(),
-            bar: scroll_bar::ScrollBar::default(),
+            bar: ScrollBar::default(),
             cards: cards::Cards::default(),
             lines: None,
             text: None,
@@ -231,6 +238,7 @@ impl NativeDiff {
                     .and_then(|status| status.error)
                     .map(SharedString::from),
                 collapsed: state.is_collapsed(file),
+                open: !state.is_folded(file),
                 empty: empty.into(),
                 body: Body::Message(empty.into()),
                 slots: Vec::new(),
@@ -243,6 +251,11 @@ impl NativeDiff {
             self.navigation = Some(state.navigation);
             // The file that a list selects on its own is no place to go to.
             self.target = state.selected.clone().filter(|_| state.navigation > 0);
+        }
+        // A link, a choice in the list and a change of "Viewed" end the choice of a start.
+        self.touched |= state.navigation > 0 || !statuses.is_empty();
+        if !self.touched {
+            self.choose_start(state, cx);
         }
         self.reveal();
         self.report_visible_file(cx);
@@ -333,7 +346,6 @@ impl NativeDiff {
         if scroll != self.scroll {
             self.scroll = scroll;
             self.pointer.hover = None;
-            self.bar.moved(cx);
             cx.notify();
             self.cards_move(cx);
         }
@@ -365,6 +377,7 @@ impl NativeDiff {
 
     fn wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(px(20.));
+        self.touched = true;
         if delta.x.abs() > delta.y.abs() {
             let y = self.scroll + f64::from(event.position.y - self.bounds.origin.y);
             if let Some(index) = self.file_at(y) {
@@ -436,6 +449,8 @@ impl gpui::Render for NativeDiff {
             .size_full()
             .overflow_hidden()
             .bg(p.content)
+            .capture_any_mouse_down(cx.listener(|view, _, _, _| view.touched = true))
+            .capture_key_down(cx.listener(|view, _, _, _| view.touched = true))
             .on_scroll(cx.listener(Self::wheel))
             .on_key_down(cx.listener(Self::key))
             .on_action(cx.listener(Self::copy))

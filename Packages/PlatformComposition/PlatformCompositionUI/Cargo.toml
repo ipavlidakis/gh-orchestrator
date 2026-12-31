@@ -29,6 +29,7 @@ updater_feature_core = { path = "../../Features/UpdaterFeature/UpdaterFeatureCor
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gh_platform_macos = { path = "../../Cores/Platform-macOS" }
+gh_pictures = { path = "../../Cores/Pictures" }
 gh_design_system_macos = { path = "../../SharedUI/DesignSystemUI-macOS" }
 pull_request_feature_macos = { path = "../../Features/PullRequestFeature/PullRequestFeature-macOS" }
 notifications_feature_macos = { path = "../../Features/NotificationsFeature/NotificationsFeature-macOS" }

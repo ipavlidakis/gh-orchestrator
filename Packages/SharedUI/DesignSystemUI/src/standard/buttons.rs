@@ -68,6 +68,8 @@ pub fn button_with_accessible_name(
 pub struct Pill<'a> {
     pub on: bool,
     pub enabled: bool,
+    /// The person can never press it, so it only states a value and is not dimmed.
+    pub read_only: bool,
     pub focus: Option<&'a FocusHandle>,
 }
 
@@ -82,7 +84,12 @@ pub fn pill_button(
     p: Palette,
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
-    let Pill { on, enabled, focus } = pill;
+    let Pill {
+        on,
+        enabled,
+        read_only,
+        focus,
+    } = pill;
     let name: SharedString = name.into();
     let fill = if on { p.accent.opacity(0.14) } else { p.card };
     let view = surface(p)
@@ -100,7 +107,7 @@ pub fn pill_button(
         .child(content);
     Availability::new(
         tooltip(activate(view, enabled, true, fill, p, action), name, p),
-        enabled,
+        enabled || read_only,
     )
 }
 
@@ -168,9 +175,35 @@ pub fn toolbar_icon_button(
         IconPresentation::Toolbar {
             native_outline,
             tooltip: true,
+            unavailable: None,
         },
         p,
         action,
+    )
+}
+
+/// The leading toolbar toggle where it has nothing to show or hide. It keeps its
+/// place, dimmed, outside the Tab order, and its tooltip says why.
+pub fn unavailable_toolbar_toggle(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    why: impl Into<SharedString>,
+    symbol: &'static str,
+    native_outline: Option<Box<dyn Fn(Rgba)>>,
+    p: Palette,
+) -> impl IntoElement {
+    icon_button_surface(
+        id,
+        title,
+        symbol,
+        IconButtonKind::Toggle(false),
+        IconPresentation::Toolbar {
+            native_outline,
+            tooltip: true,
+            unavailable: Some(why.into()),
+        },
+        p,
+        |_, _| {},
     )
 }
 
@@ -191,6 +224,7 @@ pub fn toolbar_status_button(
         IconPresentation::Toolbar {
             native_outline,
             tooltip: false,
+            unavailable: None,
         },
         p,
         action,
@@ -204,6 +238,8 @@ enum IconPresentation {
     Toolbar {
         native_outline: Option<Box<dyn Fn(Rgba)>>,
         tooltip: bool,
+        /// Why the control cannot be used now.
+        unavailable: Option<SharedString>,
     },
 }
 
@@ -217,7 +253,12 @@ fn icon_button_surface(
     action: impl Fn(&mut Window, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
     let toolbar = matches!(presentation, IconPresentation::Toolbar { .. });
-    let enabled = !matches!(presentation, IconPresentation::Standard { enabled: false });
+    let why = match &presentation {
+        IconPresentation::Toolbar { unavailable, .. } => unavailable.clone(),
+        IconPresentation::Standard { .. } => None,
+    };
+    let enabled =
+        why.is_none() && !matches!(presentation, IconPresentation::Standard { enabled: false });
     let has_tooltip = !matches!(
         presentation,
         IconPresentation::Toolbar { tooltip: false, .. }
@@ -291,7 +332,9 @@ fn icon_button_surface(
             action,
         );
         let control = Availability::new(
-            control.when(has_tooltip, |control| tooltip(control, title, p)),
+            control.when(has_tooltip, |control| {
+                tooltip(control, why.unwrap_or(title), p)
+            }),
             enabled,
         );
         match native_outline {
@@ -324,7 +367,7 @@ pub fn pop_up_button(
                 .size(px(16.))
                 .rounded(px(4.))
                 .bg(primary_fill())
-                .child(glyph("chevron.up.chevron.down", "⌃", rgb(0xffffff), 9.)),
+                .child(glyph("chevron.up.chevron.down", "⌃", rgb(0xffffff), 10.)),
         );
     Availability::new(activate(popup, enabled, true, p.card, p, open), enabled)
 }
@@ -433,7 +476,10 @@ pub(super) fn glyph(
     ScaledIcon(move |scale| {
         let node = div().flex_none().text_color(tint).text_size(px(size));
         match icon_image(symbol, tint, scale) {
-            Some(image) => node.flex().child(image.size(px(size))),
+            Some(image) => {
+                let square = f32::from(crate::icon::icon_square(size as u16));
+                node.flex().child(image.size(px(square)))
+            }
             None => node.line_height(px(size)).child(fallback),
         }
         .into_any_element()

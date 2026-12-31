@@ -424,6 +424,22 @@
   - On macOS: workspace tests, Clippy, architecture check. Tests: no key merges without going to the button, one merge for two Returns, a moved head, a check after a lost answer.
   - Unproven until the Portable run: the merge captures on Linux and Windows against the fixture server.
 
+### P4l: Files Changed Polish of the Viewer and Icon Sizes
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- depends_on: `P4k`
+- goal: the four points that the owner raised after a preview.
+- scope:
+  - The wheel scrolls Files changed with the pointer over a file header.
+  - Files changed opens at the first open file. A link wins, and a person who acted keeps the place.
+  - Octicons draw in a square of 16. The SF Symbols of the Mac app take about the same visible size.
+  - The sidebar toggle stays, unavailable, in the sections without a sidebar.
+- verification:
+  - On macOS: workspace tests, Clippy, architecture check. Tests for each rule of the start file, the wheel over a header, and the toggle.
+  - Mac render fixture, 1x, light and dark: dashboard header and pull request toolbar before and after, with no focus or pointer change.
+  - Linux x11 captures of da0534d9: icons clear, nothing clipped.
+  - Unproven: a real wheel event and the start file in the running Mac fixture (its first file is open), the solid toolbar below macOS 26, 2x.
+
 ### P3a S5: Octicons Icon Source
 - status: `done` (ready for review)
 - owner: `ipavlidakis`
@@ -573,3 +589,13 @@
 - verification:
   - On macOS: tests of the accessibility tree for the names, their order and the article of a comment.
   - Not run: VoiceOver, Orca and Narrator.
+
+### Field Menu and View All Activity
+- status: `in_progress`
+- owner: `ipavlidakis` (worker)
+- goal: two points of the parity check of the drawn viewer.
+- scope: a right click, Shift+F10 and the menu key open a menu in the drawn text fields; "View all activity" returns to the earlier reading place.
+- follow-on notes:
+  - The menu is the drawn menu. An entry is on only when it can do something, so a locked field offers Copy and Select all.
+  - The commit SHA and comment time links were already there.
+  - In Xvfb, xdotool sends Shift+F10 with Alt, so the Linux capture uses the menu key. A test covers both keys.

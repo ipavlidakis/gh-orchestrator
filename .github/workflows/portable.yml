@@ -69,7 +69,7 @@ jobs:
       - name: Test the portable frontend crates
         run: |
           cargo +1.100.0 test --locked \
-            -p gh_models -p gh_settings -p gh_presentation -p gh_backend -p gh_platform \
+            -p gh_models -p gh_settings -p gh_presentation -p gh_backend -p gh_pictures -p gh_platform \
             -p gh_design_system \
             -p pull_request_feature_core -p pull_request_feature_ui \
             -p checks_feature_core -p checks_feature_ui \
